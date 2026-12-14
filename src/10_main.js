@@ -1,0 +1,859 @@
+// ---------- game state and main loop ----------
+// the time of day (game.clock, hours 0 to 24): CYCLE.run lets it run, a whole day in DAY_MINUTES real minutes,
+// at half speed from 17:00 to 19:30 so the sunset and dusk last; CYCLE.speed multiplies that (the debug panel).
+// The title screen holds at SUNSET_HOUR; play starts at START_HOUR, a little before it
+const SUNSET_HOUR = 17.95, START_HOUR = 17.4, DAY_MINUTES = 24;
+const CYCLE = { run: true, speed: 1 };
+const game = {
+  state: 'title', time: 0, cars: [], peds: [], markers: [], decals: [], job: null,
+  heat: 0, lastSeen: -99, seen: false, seenNow: false, arrest: 0, boost: 1, clock: 17.95, sky: null,
+  policeT: 0, mgrT: 0, flowT: 0, markerT: 0, saveT: 10, tipT: 2, shopArmed: false, fade: null, jump: null,
+  attract: { car: null }, trafficTarget: 32, pedTarget: 52, fx: 0, fy: 0,
+  pickups: [], crime: null, starPop: 0, roadT: 6, district: { name: '', t: 0, max: 1, chk: 0 },
+  // police dispatch: eta until the first unit, nextT until the next backup, backupT holds backup up, heliT the helicopter
+  disp: { eta: -1, nextT: 0, backupT: 0, heliT: -1, footT: 0, chasing: 0, freshT: 0, sent: 0, lvl: 0, pullT: 0 }, startCar: null,
+};
+const $ = id => document.getElementById(id);
+function addParked(type, s, color) { const c = new Car(type, s.x, s.y, s.a, color); c.parked = true; c.sleep = true; game.cars.push(c); return c; }
+function resize() {
+  const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+  const dpr = Math.max(0.75, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3.4e6 / (w * h)), view.dprCap));
+  view.w = w; view.h = h; view.dpr = dpr;
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  view.base = clamp(Math.hypot(w, h) / 1650, 0.5, 1.7);
+  view.hud = clamp(Math.min(w, h) / 760, 0.62, 1.12);
+  if (gl) glResize();
+}
+// start-up, in steps behind the loading screen (loadStep): the map (genWorld), then the 3D city, then the
+// first ground textures; once it is all ready the loading screen fades and the title screen takes over
+async function boot(data) {
+  data = data || {};
+  await loadStep('start');
+  loadSave(data);
+  initSprites();
+  await genWorld(SEED);
+  initPickups();
+  resize();
+  await loadStep('city3d');
+  // the 3D engine: shaders, the city's models and the first ground textures (08_gl.js to 08d_render.js)
+  let ok = false;
+  try { ok = glSetup(); } catch (e) { console.error(e); window.__phErr = window.__phErr || String(e.stack || e); gl = null; }
+  if (!ok) { gl = null; $('nogl').hidden = false; }
+  try { const m = localStorage.getItem(SAVE_KEY + '-cam'); if (m === 'top' || m === 'chase' || m === 'close') cam3.mode = m; } catch (e) { /* storage unavailable */ }
+  loadSettings(); applySettings(); syncSettings();
+  // parked cars come and go near the player (manageWorld); your home car (the orange Kestrel to begin with)
+  // waits on the driveway
+  parkHomeCar();
+  spawnPlanes(); initRings();
+  const sp = world.places.spawn;
+  player.x = sp.x; player.y = sp.y; player.dir = sp.dir !== undefined ? sp.dir : -Math.PI / 2;
+  if (typeof data.px === 'number' && typeof data.py === 'number' && isFinite(data.px) && isFinite(data.py)) {
+    const t = tileAt(data.px, data.py);
+    if (t !== SOLID && t !== WATER && !circleVsTiles(data.px, data.py, 6, true, _o)) { player.x = data.px; player.y = data.py; }
+  }
+  updatePP();
+  const pz = world.places.plaza || { x: WORLD / 2, y: WORLD / 2 };
+  cam.x = pz.x; cam.y = pz.y; cam.sz = 0.82; cam.z = view.base * cam.sz; cam.F = 1100 / cam.sz;
+  game.fx = cam.x; game.fy = cam.y;
+  game.sky = computeSky(game.clock);
+  updateCamera(0); computeView();
+  await loadStep('ground');
+  if (gl) primeGround();
+  for (let k = 0; k < 30; k++) spawnTraffic(cam.x, cam.y, true);
+  for (let k = 0; k < 44; k++) spawnPed(cam.x, cam.y, true);
+  refillMarkers();
+  if (window.claude && window.claude.hot && typeof window.claude.hot.snapshot === 'function') {
+    window.claude.hot.snapshot(() => ({ save: JSON.parse(JSON.stringify(save)), px: Math.round(PP.x), py: Math.round(PP.y) }));
+  }
+  requestAnimationFrame(frame);
+  // ready: the loading screen fades away, the title screen's Play works, and the tests may begin (__phReady)
+  await loadStep('ready');
+  game.ready = true; window.__phReady = true;
+  const LS = $('loading'); if (LS) { LS.classList.add('done'); setTimeout(() => { LS.hidden = true; }, 700); }
+  try { $('play').focus(); } catch (e) { /* optional */ }
+}
+// ---------- the title screen ----------
+// The logo (LOGO_URI, 01a_logo.js) over the live city, and a menu chosen with the mouse or the arrow keys.
+// A painted sunset skyline covers the city while its first frames draw (the ground fills in over a second
+// or two), then fades away; without WebGL it simply stays.
+const TITLE_ITEMS = ['play', 'setb', 'ctlb'];
+const title = { sel: 0, t: 0 };
+// the highlighted item also takes the keyboard focus, so Enter always chooses what is highlighted
+function titleSelect(i, focus) {
+  title.sel = (i + TITLE_ITEMS.length) % TITLE_ITEMS.length;
+  TITLE_ITEMS.forEach((id, k) => $(id).classList.toggle('sel', k === title.sel));
+  if (focus) try { $(TITLE_ITEMS[title.sel]).focus({ preventScroll: true }); } catch (e) { /* optional */ }
+}
+function startTitle() {
+  $('logo').src = LOGO_URI; $('loadlogo').src = LOGO_URI;
+  const sh = $('tshine'); sh.style.webkitMaskImage = sh.style.maskImage = 'url(' + LOGO_URI + ')';
+  TITLE_ITEMS.forEach((id, k) => $(id).addEventListener('mouseenter', () => titleSelect(k, true)));
+  titleSelect(0);
+  // up and down (or W and S) move through the menu; Enter or Space choose (a focused button clicks itself)
+  addEventListener('keydown', e => {
+    if (game.state !== 'title' || menuOpen || !$('title').classList.contains('on')) return;
+    const d = e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : 0;
+    if (d) { e.preventDefault(); titleSelect(title.sel + d, true); }
+    else if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat && !(e.target && e.target.tagName === 'BUTTON')) { e.preventDefault(); $(TITLE_ITEMS[title.sel]).click(); }
+  });
+}
+// called every frame on the title screen: once the city has drawn for a while, uncover it
+function updateTitle(dt) {
+  if (!gl || !$('title').classList.contains('loading')) return;
+  title.t += dt;
+  if (title.t > 2.2) $('title').classList.remove('loading');
+}
+function startGame() {
+  if (game.state !== 'title' || !game.ready) return; // (not until the loading screen is done)
+  initAudio();
+  // the title fades out over half a second (it no longer takes clicks meanwhile)
+  const T = $('title'); T.classList.add('out');
+  setTimeout(() => T.classList.remove('on', 'out'), 500);
+  game.state = 'play'; game.clock = START_HOUR;
+  updatePP();
+  game.fx = PP.x; game.fy = PP.y;
+  cam3.yaw = player.dir; cam3.orbit = 0; cam3.trans = 1.4;
+  computeView();
+  for (let k = 0; k < 10; k++) spawnTraffic(PP.x, PP.y, true);
+  for (let k = 0; k < 24; k++) spawnPed(PP.x, PP.y, true);
+  game.tipT = 1.2; lastT = 0;
+  try { canvas.focus({ preventScroll: true }); } catch (e) { /* focus is optional */ }
+}
+let resetArmed = 0, homeArmed = 0;
+function pauseGame() {
+  game.state = 'paused';
+  resetArmed = 0; $('reset').textContent = 'Reset progress';
+  $('pause').classList.add('on');
+  try { $('resume').focus({ preventScroll: true }); } catch (e) { /* optional */ }
+}
+function resumeGame() { closeMenu(); $('pause').classList.remove('on'); game.state = 'play'; lastT = 0; }
+
+// ---------- settings and controls menus ----------
+// opened from the title screen or the pause menu; Back (or Esc) returns to whichever opened them.
+// Settings save under their own key, apart from the progress save.
+// bld: Building detail, how far round the camera the city's buildings are drawn in full detail (BLD_LOD:
+// Low, Medium, High, Ultra), or -1 Auto, which follows the graphics level
+// rd: Render distance, how far the haze is pushed back (RD_MUL: Normal is the game as it always was, Stupid far
+// sees most of the map; spawning of traffic and people stays at the normal distance)
+// tex: Building textures, the materials the shader paints on the buildings (brick, stone, concrete, siding, roofs,
+// weathering; TEX in 08_gl.js): -1 Auto (follows the graphics level), 0 Off, 1 Low, 2 Medium, 3 High, 4 Ultra
+const SETTINGS = { vol: 80, gfx: -1, post: 1, spd: 1, bld: -1, rd: 0, tex: -1 };
+const TEX_NAMES = ['Off', 'Low', 'Medium', 'High', 'Ultra'];
+const RD_NAMES = ['Normal', 'Far', 'Very far', 'Extreme', 'Stupid far'], RD_MUL = [1, 1.7, 2.8, 5, 12];
+// (Stupid far sees the whole region from anywhere: the haze ends past the far corner of the map, RD_ALL, and the
+// city's lamps show as points of light to the horizon at night, drawFarLights)
+const RD_ALL = 60000;
+// push the haze (and so everything drawn) out by the render distance; called right after the camera is placed
+function applyRenderDist() {
+  const C = cam3; C.fogBase = C.fogE;
+  const k = RD_MUL[SETTINGS.rd] || 1;
+  if (k === 1 || C.fixed) return;
+  // the haze starts later and thins slower, so far off reads as distance, not fog
+  C.fogS = C.fogS * (1 + (k - 1) * 0.6); C.fogE *= k;
+  if (SETTINGS.rd === RD_MUL.length - 1) { C.fogS = RD_ALL * 0.3; C.fogE = RD_ALL; }
+}
+const GFX_NAMES = ['Low', 'Medium', 'High', 'Ultra'];
+let menuOpen = null, menuFrom = null;
+function loadSettings() {
+  try { const o = JSON.parse(localStorage.getItem(SAVE_KEY + '-set') || '{}'); for (const k of Object.keys(SETTINGS)) if (typeof o[k] === 'number') SETTINGS[k] = o[k]; } catch (e) { /* storage unavailable */ }
+  SETTINGS.vol = clamp(SETTINGS.vol, 0, 100); if (!(SETTINGS.gfx >= -1 && SETTINGS.gfx <= 3)) SETTINGS.gfx = -1; if (!(SETTINGS.bld >= -1 && SETTINGS.bld <= 3)) SETTINGS.bld = -1; if (!(SETTINGS.rd >= 0 && SETTINGS.rd < RD_MUL.length)) SETTINGS.rd = 0;
+  if (!(SETTINGS.tex >= -1 && SETTINGS.tex <= 4)) SETTINGS.tex = -1;
+}
+function saveSettings() { try { localStorage.setItem(SAVE_KEY + '-set', JSON.stringify(SETTINGS)); } catch (e) { /* storage unavailable */ } }
+function applySettings() {
+  GQ.post = !!SETTINGS.post;
+  if (gl && SETTINGS.gfx >= 0 && GQ.level !== SETTINGS.gfx) { GQ.level = SETTINGS.gfx; GQ.px = 1; applyQuality(); }
+}
+function syncSettings() {
+  $('snd').textContent = save.sound ? 'On' : 'Off';
+  $('vol').value = SETTINGS.vol;
+  $('gfxb').textContent = SETTINGS.gfx < 0 ? 'Auto' : GFX_NAMES[SETTINGS.gfx];
+  $('bldb').textContent = SETTINGS.bld < 0 ? 'Auto' : GFX_NAMES[SETTINGS.bld];
+  $('rdb').textContent = RD_NAMES[SETTINGS.rd];
+  $('texb').textContent = SETTINGS.tex < 0 ? 'Auto' : TEX_NAMES[SETTINGS.tex];
+  $('postb').textContent = SETTINGS.post ? 'On' : 'Off';
+  $('spdb').textContent = SETTINGS.spd ? 'On' : 'Off';
+  syncCamButton();
+}
+function openMenu(id) {
+  if (menuOpen) closeMenu();
+  menuFrom = game.state === 'title' ? 'title' : 'pause';
+  $(menuFrom).classList.remove('on');
+  menuOpen = id; if (id === 'settings') syncSettings();
+  $(id).classList.add('on');
+  try { $(id === 'settings' ? 'setback' : 'ctlback').focus({ preventScroll: true }); } catch (e) { /* optional */ }
+}
+function closeMenu() {
+  if (!menuOpen) return;
+  $(menuOpen).classList.remove('on'); menuOpen = null;
+  if (menuFrom === 'title' && game.state === 'title') $('title').classList.add('on');
+  else if (menuFrom === 'pause' && game.state === 'paused') $('pause').classList.add('on');
+}
+
+// ---------- tune shop ----------
+const UPG = [
+  { key: 'eng', name: 'Engine', desc: 'More power and a higher top speed', costs: [600, 1400, 3000] },
+  { key: 'tire', name: 'Tires', desc: 'More grip through the corners', costs: [450, 1100, 2400] },
+  { key: 'armor', name: 'Armor', desc: 'Every car takes less damage', costs: [400, 1000, 2200] },
+];
+function shopItems() {
+  const c = player.car, items = [];
+  if (!c) return items;
+  const dmg = 1 - c.health / c.maxHp, rep = dmg > 0.001 ? Math.max(10, Math.ceil(dmg * 180)) : 0;
+  items.push({ name: 'Repair', desc: dmg > 0.001 ? 'Body at ' + Math.round(c.health / c.maxHp * 100) + '%' : 'Body is like new', price: rep, label: dmg > 0.001 ? money(rep) : 'Like new', can: dmg > 0.001 && save.cash >= rep, apply: () => { c.health = c.maxHp; c.fire = 0; } });
+  for (const u of UPG) {
+    const lvl = save[u.key], max = lvl >= 3, price = max ? 0 : u.costs[lvl];
+    items.push({ name: u.name, desc: u.desc, lvl, price, label: max ? 'Maxed' : money(price), can: !max && save.cash >= price, apply: () => { save[u.key] = Math.min(3, save[u.key] + 1); } });
+  }
+  items.push({ name: 'Repaint', desc: 'A fresh color for this car', price: 80, label: money(80), can: save.cash >= 80, apply: () => { const k = PAINTS.indexOf(c.color); c.repaint(PAINTS[(k + 1) % PAINTS.length]); } });
+  return items;
+}
+function renderShop() {
+  const c = player.car;
+  $('scar').textContent = c ? c.spec.name : '';
+  $('scash').textContent = money(save.cash);
+  const box = $('sitems');
+  box.textContent = '';
+  shopItems().forEach((it, k) => {
+    const row = document.createElement('div'); row.className = 'item';
+    const left = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span');
+    b.textContent = (k + 1) + '. ' + it.name;
+    if (it.lvl !== undefined) { const pips = document.createElement('i'); pips.className = 'pips'; for (let n = 0; n < 3; n++) { const p = document.createElement('i'); if (n < it.lvl) p.className = 'on'; pips.append(p); } b.append(pips); }
+    sp.textContent = it.desc; left.append(b, sp);
+    const btn = document.createElement('button'); btn.className = 'btn buy'; btn.id = 'buy' + k; btn.textContent = it.label; btn.disabled = !it.can;
+    btn.addEventListener('click', () => buyItem(k));
+    row.append(left, btn); box.append(row);
+  });
+}
+function openShop() {
+  const c = player.car;
+  if (!c) return;
+  c.vx = c.vy = c.w = 0; c.inThr = 0;
+  game.boost = 1; game.state = 'shop';
+  renderShop(); $('shop').classList.add('on'); sfxJob();
+}
+function closeShop() { $('shop').classList.remove('on'); game.state = 'play'; lastT = 0; }
+function buyItem(k) {
+  const it = shopItems()[k];
+  if (!it || !it.can) return;
+  save.cash -= it.price; it.apply(); persist(); sfxBuy(); renderShop();
+}
+
+// ---------- your garage ----------
+// save.garage lists the cars you keep (model, paint, condition); you start with the orange Kestrel. Drive any
+// car except a police car home onto your driveway and stop: it goes into the garage. Open the garage (I, or
+// Garage in the pause menu) to take one out: at home it rolls out onto the driveway, anywhere else it is
+// brought to the nearest street. Each garage car exists once, so taking it out again moves it to you.
+// Tune shop upgrades apply to whichever car you drive; each car keeps its own damage.
+const GARAGE_MAX = 12, GARAGE_NO = { police: 1, riot: 1, tank: 1 };
+const garageOut = i => game.cars.find(c => c.garage === i && !c.dead);
+function makeGarageCar(i, s) {
+  const r = save.garage[i], c = new Car(CAR_TYPES[r.t] ? r.t : 'sedan', s.x, s.y, s.a, r.c);
+  c.parked = true; c.sleep = true; c.garage = i; c.health = Math.max(1, Math.round(c.maxHp * r.h));
+  game.cars.push(c);
+  return c;
+}
+// the home car on the driveway, moved there if it is out somewhere else
+function parkHomeCar() {
+  const s = world.places.startCar, i = save.homeCar;
+  const old = garageOut(i);
+  if (old && old === player.car) return old;
+  if (old) game.cars.splice(game.cars.indexOf(old), 1);
+  for (let k = game.cars.length - 1; k >= 0; k--) { const o = game.cars[k]; if (o !== player.car && Math.hypot(o.x - s.x, o.y - s.y) < 50) game.cars.splice(k, 1); }
+  game.startCar = makeGarageCar(i, s);
+  return game.startCar;
+}
+function updateGarage(dt) {
+  const s = world.places.startCar, c = player.car;
+  // a garage car that is wrecked goes back to the garage, badly damaged
+  for (const o of game.cars) if (o.garage !== undefined && o.dead && !o.garageLost) {
+    o.garageLost = true; save.garage[o.garage].h = 0.25; persist();
+    toast('Your ' + o.spec.name + ' was towed home. It needs repairs', 4);
+  }
+  if (!c || c.dead) { game.garT = 0; return; }
+  const d = Math.hypot(c.x - s.x, c.y - s.y);
+  if (d > 160) c.awayHome = true;
+  if (d > 70 || !c.awayHome) { game.garT = 0; return; }
+  if (GARAGE_NO[c.type]) { toastOnce(c.type === 'tank' ? 'A tank will not fit in your garage' : 'Your garage will not take a police car', 4); return; }
+  if (c.garage === undefined && save.garage.length >= GARAGE_MAX) { toastOnce('Your garage is full (' + GARAGE_MAX + ' cars)', 4); return; }
+  if (c.speed > 45) { toastOnce('Stop on the driveway to put this car in your garage', 4); game.garT = 0; return; }
+  game.garT = (game.garT || 0) + dt;
+  if (game.garT > 1) { game.garT = 0; storeCar(c); }
+}
+function storeCar(c) {
+  const h = clamp(c.health / c.maxHp, 0.05, 1);
+  let i = c.garage;
+  if (i === undefined) { save.garage.push({ t: c.type, c: c.color, h }); i = save.garage.length - 1; }
+  else save.garage[i].h = h;
+  toggleVehicle();
+  if (player.car) return;
+  const k = game.cars.indexOf(c); if (k >= 0) game.cars.splice(k, 1);
+  if (c === game.startCar) game.startCar = null;
+  persist(); sfxJob();
+  bigBanner('In the garage', c.spec.name + ' is home. ' + save.garage.length + ' of ' + GARAGE_MAX + ' spaces used.', '#7fe3ff', 3);
+  toastOnce('Press I, or Garage in the pause menu, to take a car out', 8);
+}
+// takes garage car i out: onto the driveway at home, or to the nearest street anywhere else
+function takeOut(i) {
+  const r = save.garage[i];
+  if (!r) return;
+  const old = garageOut(i);
+  if (old && old === player.car) { toast('You are already driving it', 2.5); return; }
+  if (old) game.cars.splice(game.cars.indexOf(old), 1);
+  const home = world.places.startCar;
+  let at = null;
+  if (Math.hypot(PP.x - home.x, PP.y - home.y) > 700) {
+    const ne = nearestEdge(PP.x, PP.y, 700, e => !e.z && !e.oneway);
+    if (ne) { const o = lanePoint(ne.e, true, 0, clamp(ne.s, 20, ne.e.len - 20), [0, 0, 0, 0, 0]); at = { x: o[0], y: o[1], a: Math.atan2(o[3], o[2]) }; }
+  }
+  closeGarage();
+  if (!at) { save.homeCar = i; persist(); parkHomeCar(); toast(CAR_TYPES[r.t].name + ' is on your driveway', 3); return; }
+  makeGarageCar(i, at);
+  toast(CAR_TYPES[r.t].name + ' is waiting on the street nearby', 3);
+}
+const pips = (v, a, b) => clamp(Math.round(1 + 4 * (v - a) / (b - a)), 1, 5);
+function renderGarage() {
+  $('gacount').textContent = save.garage.length + ' of ' + GARAGE_MAX + ' spaces';
+  const box = $('gaitems');
+  box.textContent = '';
+  save.garage.forEach((r, k) => {
+    const s = CAR_TYPES[r.t] || CAR_TYPES.sedan, out = garageOut(k), mine = out && out === player.car, hm = world.places.startCar;
+    const onDrive = out && !mine && Math.hypot(out.x - hm.x, out.y - hm.y) < 60, atHome = Math.hypot(PP.x - hm.x, PP.y - hm.y) < 700;
+    const row = document.createElement('div'); row.className = 'item';
+    const left = document.createElement('div'), b = document.createElement('b'), sw = document.createElement('i'), sp = document.createElement('span');
+    sw.className = 'swatch'; sw.style.background = r.c;
+    b.append(sw, document.createTextNode((k + 1) + '. ' + s.name));
+    if (out) { const tag = document.createElement('i'); tag.className = 'tag own'; tag.textContent = mine ? 'DRIVING' : onDrive ? 'ON THE DRIVEWAY' : 'OUT'; b.append(tag); }
+    sp.textContent = 'Condition ' + Math.round(r.h * 100) + '%' + (r.h < 0.6 ? ', see the tune shop for repairs' : '') + '. ' + (s.drive || '').toUpperCase() + (s.offroad ? ', good off road' : '') + '.';
+    const stats = document.createElement('div'); stats.className = 'stats';
+    [['Speed', pips(s.vmax, 365, 585)], ['Pick-up', pips(s.accel, 58, 118)], ['Grip', pips(s.grip, 0.88, 1.12)], ['Toughness', pips(s.hp, 90, 170)]].forEach(([label, n]) => {
+      const g = document.createElement('div'), pp = document.createElement('i');
+      g.textContent = label; pp.className = 'pips';
+      for (let m = 0; m < 5; m++) { const p = document.createElement('i'); if (m < n) p.className = 'on'; pp.append(p); }
+      g.append(pp); stats.append(g);
+    });
+    left.append(b, sp, stats);
+    const btn = document.createElement('button'); btn.className = 'btn buy'; btn.id = 'gatake' + k; btn.textContent = mine ? 'Driving' : onDrive && atHome ? 'Ready' : out ? 'Bring it here' : 'Take out'; btn.disabled = !!mine || (onDrive && atHome);
+    btn.addEventListener('click', () => takeOut(k));
+    row.append(left, btn); box.append(row);
+  });
+}
+function openGarage() {
+  if ((game.state !== 'play' && game.state !== 'paused') || game.fade) return;
+  $('pause').classList.remove('on');
+  game.state = 'garage';
+  renderGarage(); $('garage').classList.add('on'); sfxJob();
+}
+function closeGarage() {
+  $('garage').classList.remove('on'); game.state = 'play'; lastT = 0;
+  try { canvas.focus({ preventScroll: true }); } catch (e) { /* focus is optional */ }
+}
+
+// ---------- gun store ----------
+// Opens from the Gun store button or B, anywhere in the city. The game waits while it is open.
+// Every gun in WEAPONS with a price is for sale; once you own it, its row sells ammo packs instead.
+function gunItems() {
+  const items = [];
+  WEAPONS.forEach((w, i) => {
+    if (!w.price) return;
+    const fill = () => { save.ammo[i] = Math.min(w.max, (save.ammo[i] || 0) + w.pickup); };
+    if (!hasGun(i)) {
+      items.push({ w, own: false, desc: w.desc + '. Comes with ' + w.pickup + ' rounds.', price: w.price, label: money(w.price), can: save.cash >= w.price,
+        apply: () => { save.guns |= 1 << i; fill(); player.weapon = i; } });
+    } else {
+      const a = ammoOf(i), full = a >= w.max;
+      items.push({ w, own: true, desc: 'Ammo ' + a + ' of ' + w.max + '. A pack adds ' + w.pickup + '.', price: w.ammoPrice, label: full ? 'Full' : money(w.ammoPrice) + ' ammo', can: !full && save.cash >= w.ammoPrice, apply: fill });
+    }
+  });
+  return items;
+}
+function renderGuns() {
+  $('gcash').textContent = money(save.cash);
+  const box = $('gitems');
+  box.textContent = '';
+  gunItems().forEach((it, k) => {
+    const row = document.createElement('div'); row.className = 'item';
+    const left = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span');
+    b.textContent = (k + 1) + '. ' + it.w.name;
+    if (it.own) { const tag = document.createElement('i'); tag.className = 'tag own'; tag.textContent = 'OWNED'; b.append(tag); }
+    sp.textContent = it.desc;
+    const stats = document.createElement('div'); stats.className = 'stats';
+    ['Power', 'Speed', 'Reach'].forEach((label, n) => {
+      const g = document.createElement('div'), pips = document.createElement('i');
+      g.textContent = label; pips.className = 'pips';
+      for (let m = 0; m < 5; m++) { const p = document.createElement('i'); if (m < it.w.stats[n]) p.className = 'on'; pips.append(p); }
+      g.append(pips); stats.append(g);
+    });
+    left.append(b, sp, stats);
+    const btn = document.createElement('button'); btn.className = 'btn buy'; btn.id = 'gbuy' + k; btn.textContent = it.label; btn.disabled = !it.can;
+    btn.addEventListener('click', () => buyGun(k));
+    row.append(left, btn); box.append(row);
+  });
+}
+function openGuns() {
+  if (game.state !== 'play' || game.fade) return;
+  game.state = 'guns';
+  renderGuns(); $('guns').classList.add('on'); sfxJob();
+}
+function closeGuns() {
+  $('guns').classList.remove('on'); game.state = 'play'; lastT = 0;
+  try { canvas.focus({ preventScroll: true }); } catch (e) { /* focus is optional */ }
+}
+function buyGun(k) {
+  const it = gunItems()[k];
+  if (!it || !it.can) return;
+  save.cash -= it.price; it.apply(); persist(); sfxBuy(); renderGuns();
+}
+// the Gun store and Garage buttons stand on the left under the cash panel, with their keys, and scale with
+// the HUD; they work by click too
+const gunBtn = $('gunbtn'), garBtn = $('garbtn');
+let gunBtnKey = '';
+function syncGunButton() {
+  const on = game.state === 'play' && !game.fade, L = hudLayout(), y = L.btnY;
+  const key = on ? L.hs.toFixed(3) + ',' + y : 'off';
+  if (key === gunBtnKey) return;
+  gunBtnKey = key;
+  gunBtn.classList.toggle('on', on); garBtn.classList.toggle('on', on);
+  if (on) {
+    gunBtn.style.transform = 'translate(' + (14 * L.hs).toFixed(1) + 'px,' + (y * L.hs).toFixed(1) + 'px) scale(' + L.hs.toFixed(3) + ')';
+    garBtn.style.transform = 'translate(' + (14 * L.hs).toFixed(1) + 'px,' + ((y + 44) * L.hs).toFixed(1) + 'px) scale(' + L.hs.toFixed(3) + ')';
+  }
+}
+
+// ---------- input edges ----------
+function handleEdges() {
+  const has = k => pressed.has(k);
+  if (menuOpen) { if (has('Escape') || has('Backspace')) closeMenu(); return; }
+  if (game.state === 'title') return; // the title menu has its own keys (startTitle)
+  if (game.state === 'shop') {
+    if (has('Escape') || has('KeyP') || has('Backspace')) closeShop();
+    for (let k = 1; k <= 5; k++) if (has('Digit' + k) || has('Numpad' + k)) buyItem(k - 1);
+    return;
+  }
+  if (game.state === 'garage') {
+    if (has('Escape') || has('KeyP') || has('Backspace') || has('KeyI')) closeGarage();
+    for (let k = 1; k <= 9; k++) if (has('Digit' + k) || has('Numpad' + k)) takeOut(k - 1);
+    return;
+  }
+  if (game.state === 'guns') {
+    if (has('Escape') || has('KeyP') || has('Backspace') || has('KeyB')) closeGuns();
+    for (let k = 1; k <= 9; k++) if (has('Digit' + k) || has('Numpad' + k)) buyGun(k - 1);
+    return;
+  }
+  if (has('Escape') || has('KeyP')) { if (game.state === 'play') pauseGame(); else if (game.state === 'paused') resumeGame(); else if (game.state === 'map') game.state = 'play'; return; }
+  if (has('Backquote') && game.state !== 'title') { toggleDebug(); return; }
+  if (has('KeyM')) { if (game.state === 'play') openMap(); else if (game.state === 'map') game.state = 'play'; return; }
+  if (has('KeyV') && (game.state === 'play' || game.state === 'paused')) { if (fjIn()) fjToggleView(); else { setCamMode(); syncCamButton(); } }
+  if (game.state !== 'play' || game.fade) return;
+  if (has('KeyE') || has('KeyF') || has('Enter')) toggleVehicle();
+  if (has('KeyR')) { if (player.car) radioNext(); else toastOnce('Get in a car to use the radio', 3); }
+  if (has('KeyX') && game.job) failJob('Job abandoned');
+  if (has('KeyN') && NAV.on) NAV.end(); // (end the route)
+  if (has('KeyG')) {
+    // G twice goes home to St. Charles
+    if (performance.now() - homeArmed < 3000) { homeArmed = 0; goHome(); } else { homeArmed = performance.now(); toast('Press G again to go home to St. Charles', 3); }
+  }
+  if (has('KeyQ')) { if (fjIn()) fjNext(1); else cycleWeapon(1); }
+  if (has('KeyB')) { openGuns(); return; }
+  if (has('KeyI')) { openGarage(); return; }
+  if (has('KeyK')) cycleTarget(1);
+  if (has('KeyL')) cycleTarget(-1);
+  // (in the fighter, 1 to 4 pick its gun, rockets, bombs and missiles)
+  if (fjIn()) { for (let i = 0; i < FJ_W.length; i++) if (has('Digit' + (i + 1)) || has('Numpad' + (i + 1))) fjSelect(i); }
+  else for (let i = 0; i < WEAPONS.length && i < 9; i++) if (has('Digit' + (i + 1)) || has('Numpad' + (i + 1))) selectWeapon(i);
+}
+
+// ---------- simulation ----------
+function update(dt) {
+  game.time += dt;
+  updatePP();
+  if (game.state === 'play') {
+    const c = player.car;
+    if (c) {
+      if (game.fade) { c.inThr = 0; c.inRev = 0; c.inSteer = 0; c.inHand = false; c.inBoost = false; c.inBrake = 0.5; }
+      else { c.inThr = ctl.up; c.inRev = ctl.down; c.inSteer = ctl.steer; c.inHand = ctl.hand; c.inBoost = ctl.boost; c.inBrake = 0; }
+      if (c.boosting) game.boost = Math.max(0, game.boost - dt / 3.2);
+      else game.boost = Math.min(1, game.boost + dt * (0.045 + (c.z <= 0 && c.speed > 120 ? c.slip * 0.22 : 0)));
+      checkRamps(c);
+      if (game.jump && c.z > 0) game.jump.t += dt;
+    } else if (!player.plane) updatePlayerFoot(dt);
+    updatePlanes(dt);
+    updateGarage(dt);
+  }
+  for (const c of game.cars) if (c.ai) c.ai.update(dt);
+  FP.update(dt); // (people out walking and jogging in Forest Park, 08zp_forest.js)
+  FILL.update(dt); // (the trains and the crossing gates, 08z_fill.js)
+  physicsStep(dt);
+  for (const p of game.peds) p.update(dt);
+  if (game.state === 'play') updateHeli(dt);
+  updatePP();
+}
+function frameLogic(dt) {
+  if (game.state === 'title') game.clock = SUNSET_HOUR;
+  if ((DBG.open || DBG.tab !== (game.state !== 'title')) && (DBG.t = (DBG.t || 0) + dt) > 0.2) { DBG.t = 0; DBG.tab = game.state !== 'title'; syncDebug(); }
+  else if (CYCLE.run) { const slow = game.clock > 17 && game.clock < 19.5 ? 0.5 : 1; game.clock = (game.clock + dt * 24 / (DAY_MINUTES * 60) * slow * CYCLE.speed) % 24; }
+  game.sky = computeSky(game.clock);
+  if (game.state === 'title') { updateAttract(); updateTitle(dt); }
+  else { game.fx = PP.x; game.fy = PP.y; }
+  manageWorld(dt);
+  civicFrame(dt); // buses and their stops, the police stations (08y_transit.js)
+  // (fire, smoke and sparks slow down with the rest in the wasted moment)
+  const fxDt = dt * (wastedK() >= 0 ? WASTED_SLOW : 1);
+  for (const c of game.cars) carEffects(c, fxDt);
+  updateParts(fxDt); updateFx(fxDt);
+  updateMessages(dt);
+  if (game.state !== 'play') return;
+  pedDanger();
+  updatePeople(dt); // people reacting to you: hold-ups, crowds, chats (05c_people.js)
+  updateWeapons(dt);
+  updatePickups(dt);
+  game.flowT -= dt;
+  if (game.flowT <= 0 && game.heat >= 1) { updateFlow(PP.x, PP.y); game.flowT = 0.35; }
+  managePolice(dt);
+  updateHeat(dt);
+  updateArrest(dt);
+  updateJob(dt);
+  checkMarkers();
+  checkShop();
+  game.markerT -= dt;
+  if (game.markerT <= 0) { refillMarkers(); game.markerT = 2; }
+  updateFade(dt);
+  updateTips(dt);
+  game.saveT -= dt;
+  if (game.saveT <= 0) { persist(); game.saveT = 10; }
+}
+function updateAttract() {
+  const A = game.attract;
+  if (!A.car || A.car.dead || !(A.car.ai instanceof TrafficAI) || !game.cars.includes(A.car)) {
+    let best = null, bd = 1e9;
+    for (const c of game.cars) if (c.ai instanceof TrafficAI) { const d = Math.hypot(c.x - cam.x, c.y - cam.y); if (d < bd) { bd = d; best = c; } }
+    A.car = best;
+  }
+  if (A.car) { game.fx = A.car.x; game.fy = A.car.y; }
+}
+function updateCamera(dt) {
+  let tx = cam.x, ty = cam.y, vx = 0, vy = 0, szT = 1;
+  if (game.state === 'title') { const c = game.attract.car; if (c) { tx = c.x; ty = c.y; vx = c.vx; vy = c.vy; } szT = 0.82; }
+  else if (player.car) {
+    // close in when stopped or crawling, opening up quickly once the car gets going
+    const c = player.car, f = clamp((Math.hypot(c.vx, c.vy) - 30) / 490, 0, 1), e = 1 - (1 - f) * (1 - f);
+    tx = c.x; ty = c.y; vx = c.vx; vy = c.vy;
+    szT = lerp(1.8, 0.6, e) - (c.boosting ? 0.06 : 0) - (c.z > 0.5 ? 0.05 : 0);
+  } else { tx = player.x; ty = player.y; szT = player.aimT > 0 ? 1.62 : 1.95; }
+  const k = 1 - Math.exp(-dt * 4.5);
+  cam.x += (tx + vx * 0.42 - cam.x) * k; cam.y += (ty + vy * 0.42 - cam.y) * k;
+  cam.sz += (szT - cam.sz) * (1 - Math.exp(-dt * (szT < cam.sz ? 1.5 : 0.85)));
+  // very large screens already show a lot of city, so cap how far out the camera goes
+  cam.z = Math.max(view.base * cam.sz, Math.hypot(view.w, view.h) / 3000); cam.F = 1100 * view.base / cam.z;
+  if (cam.shake > 0.05) { cam.sx = rr(-1, 1) * cam.shake; cam.sy = rr(-1, 1) * cam.shake; cam.shake *= Math.exp(-dt * 9); }
+  else { cam.sx = cam.sy = 0; cam.shake = 0; }
+  // the 3D camera (08d_render.js) works from the zoom above: zoomed out means further back and wider
+  updateCam3(dt); applyRenderDist(); crashCam();
+}
+// the wasted moment after a crash (knocked out in a car or plane that blew up): the camera pulls back and up from
+// where it was to show the whole explosion, circling the wreck slowly, over the first part of the two seconds
+function crashCam() {
+  const f = game.fade, k = wastedK();
+  if (!f || !f.crash || k < 0 || cam3.fixed) return;
+  const C = cam3, w = f.crash, s = w.size || 1.3;
+  if (!f.cam0) { const dx = C.eye[0] - w.x, dz = C.eye[2] - w.y; f.cam0 = { a: Math.atan2(dz, dx), d: Math.max(60, Math.hypot(dx, dz)), h: C.eye[1] - w.z }; }
+  const e = 1 - Math.pow(1 - Math.min(1, k * 3), 3), c0 = f.cam0;
+  const a = c0.a + k * 0.5, d = lerp(c0.d, 150 + 95 * s, e), h = lerp(c0.h, 80 + 55 * s, e);
+  const gz = groundAt(w.x + Math.cos(a) * d, w.y + Math.sin(a) * d, w.z + h);
+  C.eye[0] = w.x + Math.cos(a) * d; C.eye[2] = w.y + Math.sin(a) * d; C.eye[1] = Math.max(w.z + h, gz + 20);
+  C.tgt[0] = w.x; C.tgt[2] = w.y; C.tgt[1] = w.z + 30 * s;
+  C.upv = null; C.fov = lerp(C.fov, 55 * Math.PI / 180, e);
+}
+const TIPS = [
+  'Walk to the orange car and press E',
+  'W and S drive, A and D steer, Space slides the back out',
+  'Shift boosts. Drifting refills the blue bar',
+  'Drive into a lettered marker to take a job. M opens the map',
+  'J shoots whatever has the red dot. K and L switch targets, Q switches weapons',
+  'Colored crates hold guns, ammo and health. They show on the radar',
+  'Highways are yellow on the map. Traffic there moves fast',
+  'B opens the gun store. Keys 1 to 9 pick a gun',
+];
+function updateTips(dt) {
+  if (save.tips >= TIPS.length || game.fade) return;
+  game.tipT -= dt;
+  if (game.tipT > 0) return;
+  if (save.tips === 1 && !player.car) return;
+  toast(TIPS[save.tips], 4.8);
+  save.tips++; game.tipT = 6; persist();
+}
+
+// ---------- frame loop ----------
+let lastT = 0, acc = 0;
+// frame timing: when frames run slow the 3D quality steps down (smaller picture, then no sun shadows)
+const perf = { t: 0, n: 0, wait: 2.5 };
+function frame(now) {
+  requestAnimationFrame(frame);
+  runFrame(now);
+}
+// one frame of the game; the tests can also call it through __ph.tick when the page gets no animation frames
+function runFrame(now) {
+  try {
+    if (!lastT) lastT = now;
+    let dt = (now - lastT) / 1000;
+    lastT = now;
+    if (!(dt > 0)) dt = 0;
+    const raw = Math.min(dt, 0.5);
+    // a slow frame still moves the game on by up to 0.1 s, so slow machines play at the right speed
+    dt = Math.min(dt, 0.1);
+    readControls();
+    handleEdges();
+    syncGunButton();
+    NAV.frame(dt); NAV.syncButton(); // (the route: its search, progress, arrival and End route button)
+    if (game.state === 'play' || game.state === 'title') {
+      // judge the frame rate over about a second and a half, after a settling-in pause
+      if (perf.wait > 0) perf.wait -= raw;
+      else { perf.t += raw; perf.n++; }
+      if (perf.n >= 90 || (perf.t >= 1.5 && perf.n >= 4)) {
+        const avg = perf.t / perf.n;
+        if (SETTINGS.gfx >= 0) { /* a fixed graphics level: leave it */ }
+        else if (avg > 0.024 && gl && GQ.level > 0) { GQ.level = Math.max(0, GQ.level - (avg > 0.06 ? 2 : 1)); applyQuality(); perf.wait = 1; }
+        else if (avg > 0.034 && gl && GQ.px > 0.3) { GQ.px *= 0.7; glResize(); perf.wait = 1; }
+        else if (avg > 0.027 && view.dprCap > 1 && view.dpr > 1) { view.dprCap = Math.max(1, Math.min(view.dprCap, view.dpr) - 0.25); resize(); }
+        perf.t = 0; perf.n = 0;
+      }
+      wastedTick(dt);
+      acc += dt * (wastedK() >= 0 ? WASTED_SLOW : 1); // (the wasted moment plays in slow motion)
+      let n = 0;
+      while (acc >= STEP && n < 14) { update(STEP); acc -= STEP; n++; }
+      if (n >= 14) acc = 0;
+      frameLogic(dt);
+    }
+    updateCamera(dt);
+    updateAudio(dt);
+    render();
+  } catch (err) {
+    if (!window.__phErr) { window.__phErr = String((err && err.stack) || err); console.error(err); }
+  }
+  pressed.clear();
+}
+
+// ---------- mouse ----------
+// dragging with the mouse looks around in the chase view; the camera swings back once you drive off.
+// With the city map open, the mouse drags the map and clicks its buttons instead.
+canvas.addEventListener('pointerdown', e => {
+  if (game.state === 'map') { e.preventDefault(); mapPointer('down', e); try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* optional */ } return; }
+  if (e.button === 0 && game.state === 'play' && (cam3.mode !== 'top' || fjIn())) { cam3.drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* optional */ } }
+});
+canvas.addEventListener('pointermove', e => {
+  if (MAPV.ptr.has(e.pointerId)) { mapPointer('move', e); return; }
+  const D = cam3.drag;
+  if (D && D.id === e.pointerId) {
+    const dx = (e.clientX - D.x) * 0.006, dy = (e.clientY - D.y) * 0.006; D.x = e.clientX; D.y = e.clientY;
+    // in the fighter: look round the cockpit (a little), or swing the chase camera round the jet
+    if (fjIn()) { if (FJ.view === 'cockpit') { FJ.ckYaw = clamp(FJ.ckYaw + dx, -1.9, 1.9); FJ.ckPitch = clamp(FJ.ckPitch - dy, -0.6, 0.9); } else cam3.orbit = angNorm(cam3.orbit + dx); }
+    else if (player.car) cam3.orbit = angNorm(cam3.orbit + dx); else cam3.yaw = angNorm(cam3.yaw + dx);
+  }
+});
+const endPointer = e => {
+  if (MAPV.ptr.has(e.pointerId)) { mapPointer('up', e); return; }
+  if (cam3.drag && cam3.drag.id === e.pointerId) cam3.drag = null;
+};
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+let wheelT = 0;
+canvas.addEventListener('wheel', e => {
+  if (game.state === 'map') { e.preventDefault(); mapZoomAt(e.deltaY > 0 ? 1 / 1.2 : 1.2, e.clientX / view.hud, e.clientY / view.hud); return; }
+  if (game.state !== 'play') return;
+  e.preventDefault();
+  const now = performance.now();
+  if (now - wheelT < 150 || Math.abs(e.deltaY) < 1) return;
+  wheelT = now; if (fjIn()) fjNext(e.deltaY > 0 ? 1 : -1); else cycleWeapon(e.deltaY > 0 ? 1 : -1);
+}, { passive: false });
+
+// ---------- cheat codes ----------
+// Typed as letters during play: g u n gives the Golden Gun (type it again to take it away), t a n k
+// puts a tank right beside you. The letters still do their normal jobs as you type them.
+const GOLDEN = WEAPONS.findIndex(w => w.cheat);
+const cheat = { buf: '' };
+function toggleGoldenGun() {
+  if (save.guns & (1 << GOLDEN)) { save.guns &= ~(1 << GOLDEN); if (player.weapon === GOLDEN) player.weapon = 0; toast('Cheat off: Golden Gun gone', 2.5); }
+  else { save.guns |= 1 << GOLDEN; player.weapon = GOLDEN; toast('Cheat: Golden Gun', 2.5); }
+  persist(); sfxPickup();
+}
+// Puts the tank on the nearest stretch of street beside you where it fits, lined up with the street: never on a
+// ramp, never at another height from you (up on a bridge when you are under it), and clear all round of buildings,
+// walls, water, trees, street lamps, other cars and people, with the ground flat under it.
+function tankFits(x, y, a, z, lamps) {
+  const S = CAR_TYPES.tank, ca = Math.cos(a), sa = Math.sin(a), L = S.len, W = S.wid;
+  // (its footprint as ten circles a little bigger than the hull, at its own height)
+  for (let k = -2; k <= 2; k++) {
+    const px = x + ca * L * 0.2 * k, py = y + sa * L * 0.2 * k;
+    if (Math.abs(groundAt(px, py, z + 10) - z) > 3) return false;
+    for (const s of [-1, 1]) {
+      const qx = px - sa * s * W * 0.25, qy = py + ca * s * W * 0.25;
+      if (circleVsTiles(qx, qy, W * 0.32, true, _o, z)) return false;
+      if (z < 30 && z > -20 && circleVsTrees(qx, qy, W * 0.32, _o)) return false;
+    }
+  }
+  const lx = (o, m) => { const dx = o.x - x, dy = o.y - y, u = dx * ca + dy * sa, v = -dx * sa + dy * ca; return Math.abs(u) < L / 2 + m && Math.abs(v) < W / 2 + m; };
+  if (lamps.some(l => lx(l, 6))) return false;
+  if (game.cars.some(o => Math.hypot(o.x - x, o.y - y) < (o.len + L) / 2 + 4 && Math.abs(o.z - z) < 20)) return false;
+  if (game.peds.some(p => lx(p, 8))) return false;
+  if (!player.car && !player.plane && lx(player, 10)) return false;
+  return true;
+}
+function spawnTank() {
+  const c0 = player.car, ox = c0 ? c0.x : player.x, oy = c0 ? c0.y : player.y, oz = c0 ? c0.z : player.z || 0, face = c0 ? c0.a : player.dir;
+  const lamps = (world.lamps || []).filter(l => Math.abs(l.x - ox) < 420 && Math.abs(l.y - oy) < 420);
+  // look outward from you, ring by ring, for street centre lines it fits on; take the closest to 60 away
+  for (let r = 40; r <= 330; r += 15) {
+    let best = null, bs = 1e9;
+    for (let k = 0; k < 32; k++) {
+      const an = k / 32 * TAU, px = ox + Math.cos(an) * r, py = oy + Math.sin(an) * r;
+      const hit = nearestEdge(px, py, 40, e => e.kind !== 'ramp');
+      if (!hit) continue;
+      // (the closest point on that street, and a little either way along it)
+      for (const ds of [0, -30, 30, -60, 60]) {
+        const s = hit.s + ds;
+        if (s < 0 || s > hit.e.len) continue;
+        const o = edgeSample(hit.e, s, new Array(5)), z = Math.max(-200, o[4] || 0);
+        if (Math.abs(z - oz) > 12) continue;
+        let a = Math.atan2(o[3], o[2]);
+        if (Math.cos(a - face) < 0) a = angNorm(a + Math.PI); // (facing the way you face)
+        const d = Math.hypot(o[0] - ox, o[1] - oy), sc = Math.abs(d - 60);
+        if (sc >= bs || !tankFits(o[0], o[1], a, z, lamps)) continue;
+        best = { x: o[0], y: o[1], z, a }; bs = sc;
+      }
+    }
+    if (best) {
+      const t = new Car('tank', best.x, best.y, best.a); t.z = best.z; t.turret = best.a;
+      game.cars.push(t); toast('Cheat: tank', 2.5); sfxPickup();
+      return t;
+    }
+  }
+  toastOnce('No room for a tank here', 2);
+  return null;
+}
+addEventListener('keydown', e => {
+  if (game.state !== 'play' || e.repeat || !/^Key[A-Z]$/.test(e.code)) return;
+  cheat.buf = (cheat.buf + e.code[3].toLowerCase()).slice(-8);
+  if (cheat.buf.endsWith('gun')) {
+    // the g that began the cheat also armed Go home: take that back
+    cheat.buf = ''; homeArmed = 0;
+    for (let k = toasts.length - 1; k >= 0; k--) if (toasts[k].text.startsWith('Press G again')) toasts.splice(k, 1);
+    toggleGoldenGun();
+  }
+  else if (cheat.buf.endsWith('tank')) { cheat.buf = ''; spawnTank(); }
+});
+
+// ---------- page wiring ----------
+addEventListener('resize', resize);
+document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'play') pauseGame(); });
+$('play').addEventListener('click', startGame);
+$('resume').addEventListener('click', resumeGame);
+$('snd').addEventListener('click', () => { save.sound = save.sound ? 0 : 1; persist(); syncSettings(); });
+$('vol').addEventListener('input', () => { SETTINGS.vol = clamp(+$('vol').value || 0, 0, 100); saveSettings(); });
+// ---------- the debug panel (backquote, or its tab on the right edge): the time of day for now ----------
+const DBG = { open: false };
+function toggleDebug(on) { DBG.open = on == null ? !DBG.open : on; $('dbg').classList.toggle('open', DBG.open); syncDebug(); }
+function syncDebug() {
+  const h = ((game.clock % 24) + 24) % 24, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
+  $('dbgtime').textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+  if (document.activeElement !== $('dbgclock')) $('dbgclock').value = h.toFixed(2);
+  $('dbgrun').textContent = CYCLE.run ? 'Cycle on' : 'Cycle off'; $('dbgrun').classList.toggle('on', CYCLE.run);
+  $('dbgspd').textContent = 'Speed ' + CYCLE.speed + 'x';
+  $('dbgtab').classList.toggle('on', game.state !== 'title' && !DBG.open);
+}
+$('dbgtab').addEventListener('click', () => toggleDebug(true));
+$('dbgclock').addEventListener('input', e => { game.clock = +e.target.value; syncDebug(); });
+// (the slider gives the keyboard back to the game once let go, so W and the arrows drive again)
+$('dbgclock').addEventListener('change', e => e.target.blur());
+$('dbgrun').addEventListener('click', e => { CYCLE.run = !CYCLE.run; e.target.blur(); syncDebug(); });
+$('dbgspd').addEventListener('click', e => { CYCLE.speed = CYCLE.speed === 1 ? 10 : CYCLE.speed === 10 ? 60 : 1; e.target.blur(); syncDebug(); });
+for (const b of document.querySelectorAll('#dbg [data-h]')) b.addEventListener('click', e => { game.clock = +b.dataset.h; e.target.blur(); syncDebug(); });
+// teleports: each place is worked out when clicked (some, like Lambert's, come from the map as built), and you land
+// on the nearest street to it (never a highway), in the car you are driving if you are in one
+const TELEPORTS = [
+  ['Home', () => world.places.spawn],
+  ['Lambert terminal', () => { const j = world.places.jets; return j && j.length ? j[0] : { x: 0.52 * WORLD, y: 0.286 * WORLD }; }, true],
+  ['Lambert fighter', () => world.places.fighter || null, true],
+  // (on runway 12R's west end, lined up for take-off: LAM in 08s_lambert.js)
+  ['Lambert runways', () => { const R = LAM.RUNWAYS[1], a = R.a0 + 160, c = Math.cos(LAM.TH), s = Math.sin(LAM.TH); return { x: LAM.O[0] + c * a - s * R.n, y: LAM.O[1] + s * a + c * R.n, a: LAM.TH, road: true }; }, true],
+  ['Gateway Arch', () => world.arch ? { x: world.arch.x - 600, y: world.arch.y } : { x: 0.84 * WORLD, y: 0.42 * WORLD }],
+  ['Downtown', () => ({ x: 0.8 * WORLD, y: 0.425 * WORLD })],
+  ['Busch Stadium', () => ({ x: 0.8 * WORLD, y: 0.468 * WORLD })],
+  ['Forest Park', () => ({ x: 0.66 * WORLD, y: 0.47 * WORLD })],
+  ['Central West End', () => ({ x: 0.72 * WORLD, y: 0.457 * WORLD })],
+  ['The Hill', () => ({ x: 0.71 * WORLD, y: 0.545 * WORLD })],
+  ['Clayton', () => ({ x: 0.61 * WORLD, y: 0.515 * WORLD })],
+  ['South City', () => ({ x: 0.763 * WORLD, y: 0.6 * WORLD })],
+  ['North City', () => ({ x: 0.73 * WORLD, y: 0.35 * WORLD })],
+  // (on the upper deck itself, in the eastbound lanes: the highest carriageway point at its deck height)
+  ['I-64 double-deck', () => { for (const e of world.edges) { if (e.kind !== 'carriage' || !e.z) continue; const k = e.z.findIndex(v => v > 70); if (k > 0 && k < e.pts.length - 1) { const o = edgeSample(e, e.cum[k], new Array(5)); return { x: o[0], y: o[1], a: Math.atan2(o[3], o[2]), z: o[4], road: true }; } } return null; }, true],
+  ['East St. Louis', () => ({ x: 0.91 * WORLD, y: 0.43 * WORLD })],
+  ['Creve Coeur Airport', () => { const p = world.places.planes; return p && p.length ? p[0] : null; }, true],
+];
+function teleport(i) {
+  const [name, where, exact] = TELEPORTS[i], P = where();
+  if (!P) { toast(name + ' is not on the map yet'); return; }
+  let x = P.x, y = P.y, a = P.a || 0, z = P.z || 0;
+  // land on a street next to it (an airfield's spot is used as it is: it is paving already)
+  if (!exact) {
+    const hit = nearestEdge(x, y, 1500, e => e.kind !== 'carriage' && e.kind !== 'ramp');
+    if (hit) { const o = edgeSample(hit.e, hit.s, new Array(5)); x = o[0]; y = o[1]; a = Math.atan2(o[3], o[2]); z = Math.max(0, o[4]); }
+  }
+  clearPolice(); failJob('You teleported');
+  const c = player.car;
+  if (c) {
+    c.x = x; c.y = y; c.a = a; c.z = z; c.vx = c.vy = c.w = 0; c.vz = 0;
+    if (exact && !P.road) { c.x += Math.cos(a + Math.PI / 2) * 160; c.y += Math.sin(a + Math.PI / 2) * 160; } // (beside the plane, not in it)
+    player.x = c.x; player.y = c.y;
+  } else {
+    if (player.plane) respawnAt({ x, y }); // (out of the plane first)
+    const off = exact && !P.road ? 120 : 0; player.x = x + Math.cos(a + Math.PI / 2) * off; player.y = y + Math.sin(a + Math.PI / 2) * off;
+    player.z = z; player.vx = player.vy = player.vz = 0;
+  }
+  updatePP(); cam.x = player.x; cam.y = player.y;
+  toast(name);
+}
+for (let i = 0; i < TELEPORTS.length; i++) {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = TELEPORTS[i][0];
+  b.addEventListener('click', e => { e.target.blur(); if (game.state === 'title') return; teleport(i); });
+  $('dbgtp').appendChild(b);
+}
+$('rdb').addEventListener('click', () => { SETTINGS.rd = (SETTINGS.rd + 1) % RD_MUL.length; saveSettings(); syncSettings(); });
+$('bldb').addEventListener('click', () => { SETTINGS.bld = SETTINGS.bld >= 3 ? -1 : SETTINGS.bld + 1; saveSettings(); syncSettings(); });
+$('texb').addEventListener('click', () => { SETTINGS.tex = SETTINGS.tex >= 4 ? -1 : SETTINGS.tex + 1; saveSettings(); syncSettings(); });
+$('gfxb').addEventListener('click', () => { SETTINGS.gfx = SETTINGS.gfx >= 3 ? -1 : SETTINGS.gfx + 1; saveSettings(); applySettings(); perf.t = perf.n = 0; perf.wait = 2; syncSettings(); });
+$('postb').addEventListener('click', () => { SETTINGS.post = SETTINGS.post ? 0 : 1; saveSettings(); applySettings(); syncSettings(); });
+$('spdb').addEventListener('click', () => { SETTINGS.spd = SETTINGS.spd ? 0 : 1; saveSettings(); syncSettings(); });
+for (const [b, m] of [['setb', 'settings'], ['psetb', 'settings'], ['ctlb', 'controls'], ['pctlb', 'controls']]) $(b).addEventListener('click', () => openMenu(m));
+$('setback').addEventListener('click', closeMenu);
+$('ctlback').addEventListener('click', closeMenu);
+$('reset').addEventListener('click', () => {
+  if (!resetArmed || performance.now() - resetArmed > 3000) { resetArmed = performance.now(); $('reset').textContent = 'Click again to reset'; return; }
+  Object.assign(save, { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0 }); player.weapon = 0;
+  persist(); resetArmed = 0; $('reset').textContent = 'Progress reset';
+});
+$('camb').addEventListener('click', () => { setCamMode(); syncCamButton(); });
+$('homeb').addEventListener('click', () => { resumeGame(); goHome(); });
+$('garb').addEventListener('click', () => openGarage());
+$('galeave').addEventListener('click', () => closeGarage());
+function syncCamButton() { $('camb').textContent = { chase: 'Chase', close: 'Close', top: 'Overhead' }[cam3.mode] || 'Chase'; }
+$('sleave').addEventListener('click', closeShop);
+$('gleave').addEventListener('click', closeGuns);
+gunBtn.addEventListener('mousedown', e => e.preventDefault()); // keep the keyboard on the game
+gunBtn.addEventListener('click', openGuns);
+garBtn.addEventListener('mousedown', e => e.preventDefault());
+garBtn.addEventListener('click', () => openGarage());
+$('navbtn').addEventListener('mousedown', e => e.preventDefault());
+$('navbtn').addEventListener('click', () => NAV.end());
+window.__ph = { bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+  // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
+  FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
+  fighter: () => (game.planes || []).find(p => p.type === 'fighter'),
+  STL_F18, buildFighterMesh, buildFighterStores, buildCockpitMesh, buildFighterFlame, FIGHTER_STATIONS, FIGHTER_EYE, FIGHTER_GUN, FIGHTER_NOZZLES };
+{
+  startTitle();
+  const hot = window.claude && window.claude.hot;
+  // (if start-up fails the loading screen says so, instead of sitting there forever)
+  const go = d => boot(d).catch(e => { console.error(e); window.__phErr = window.__phErr || String(e.stack || e); const t = document.getElementById('loadtxt'); if (t) t.textContent = 'Something went wrong while loading. Try reloading the page.'; });
+  if (hot && typeof hot.ready === 'function') hot.ready(go); else go((hot && hot.data) || {});
+}

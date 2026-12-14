@@ -1,0 +1,107 @@
+"""Builds index.html from the files in src/, in the order the game needs them.
+
+Usage:
+    python build.py           rebuild index.html
+    python build.py --check   rebuild, then check the game script for syntax errors
+                              (needs Node.js) and the page text for em and en dashes
+"""
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent
+ORDER = [
+    '00_head.html',   # page, styles, menus and help; opens the script and its wrapper function
+    '01_core.js',     # constants, math helpers, keyboard input, saving
+    '01a_logo.js',    # the title logo as a WebP string (made from gsl.png by tools/make_logo.py)
+    '02_world.js',    # St. Louis geography, road graph helpers, districts
+    '02b_city.js',    # the map generator: roads, buildings, trees, places
+    '03_sprites.js',  # car layouts and ground patterns
+    '04_physics.js',  # car physics and collisions
+    '05_actors.js',   # pedestrians, the player on foot, traffic and police drivers, helicopter
+    '05b_anim.js',    # people's skeleton, animation clips and posing (animate)
+    '05c_people.js',  # people reacting to you: hold-ups, fights, crowds, chats, witnesses
+    '06_systems.js',  # jobs, wanted level, police dispatch, explosions, spawning, messages
+    '06b_combat.js',  # crimes, weapons, lock-on targeting, crates, roadblocks
+    '06c_fx.js',           # explosions and impacts: fxBoom, fxImpact
+    '06d_fighter.js',      # the F/A-18: flight model, weapons, rearming, its sounds and cameras
+    '07_audio.js',    # sound effects and car radio, all generated in code
+    '08a_surf.js',    # building materials painted by the shader (GLSL_SURF): brick, stone, concrete, roofs, weathering
+    '08_gl.js',       # 3D engine core: WebGL context, matrices, shaders, mesh building
+    '08b_models.js',  # 3D models: cars, people, helicopter, and the static city in chunks
+    '08e_stl_kit.js',      # the kit the real St. Louis buildings are modelled with (STL, FACADE, stlKit)
+    '08f_stl_towers.js',   # downtown's tallest towers
+    '08g_stl_towers2.js',  # more downtown and Central West End towers
+    '08h_stl_civic.js',    # downtown's civic buildings, halls and churches
+    '08i_stl_midtown.js',  # Midtown, the Central West End and Forest Park
+    '08j_stl_south.js',    # south and north city
+    '08w_civic.js',        # hospitals, schools and police stations (CIVIC), and the signs they carry
+    '08x_gas.js',          # gas stations, every one its own design (parody brands)
+    '08y_transit.js',      # buses and bus stops, the police stations at work, and where all of these are placed
+    '08k_bld_kit.js',      # the city's ordinary buildings: designs, areas and lot rules, drawn as copies (BLD, BLD_AREA)
+    '08t_fighter.js',      # the F/A-18C Hornet fighter: airframe, stores, afterburner flame and cockpit
+    '08l_bld_core.js',     # downtown and the Clayton business district
+    '08m_bld_south.js',    # south city and the Hill
+    '08n_bld_north.js',    # north city and Midtown / the Central West End
+    '08o_bld_inner.js',    # the inner-ring suburbs and north county
+    '08p_bld_county.js',   # south county and west county
+    '08q_bld_edge.js',     # Wildwood and the far west, and the Metro East
+    '08r_bld_work.js',     # industrial land and the commercial strips
+    '08s_lambert.js',      # Lambert airport: its layout, ground paint, lights, map and buildings (LAM)
+    '08z_fill.js',         # the downtown fill: Mill Creek Valley's railway and trains, the drainage channel, small parks (FILL)
+    '08zp_forest.js',      # Forest Park: its drives, lakes, paths, golf courses, woods, museums, zoo and the rest (FP)
+    '08zq_chute.js',       # the parachute: CHUTE, chuteGravity, chuteMove, the canopy (drawChute)
+    '08zr_scatter.js',     # filling the open grass: fillGrass (woods, groves, brush, rocks), bush and rock models
+    '08c_ground.js',  # the 2D map art baked into ground and rooftop textures
+    '08d_render.js',  # camera, lighting, drawing every frame, world overlays
+    '08y_people.js',  # people: the figure, its shader, drawing everyone
+    '08u_fighter_render.js',  # drawing the F/A-18, its stores, afterburner, weapons in flight and the cockpit
+    '08v_tank.js',            # the cheat tank: the M1A2 Abrams model, its turret, gun and track animation (STL_M1)
+    '09_hud.js',      # HUD, city map, touch controls
+    '09b_fighter_hud.js',     # the F/A-18's head-up display and its chase-view cards
+    '09c_nav.js',             # navigation: routes set on the city map, blue arrows on the road (NAV)
+    '10_main.js',     # game state, camera, main loop, test hooks, start-up
+    '99_tail.html',   # closes the wrapper function and the page
+]
+
+
+def build():
+    html = b''.join((ROOT / 'src' / name).read_bytes() for name in ORDER)
+    (ROOT / 'index.html').write_bytes(html)
+    print(f'Built index.html ({len(html) // 1024} KB from {len(ORDER)} files)')
+    return html.decode('utf-8')
+
+
+def check(html):
+    ok = True
+    dashes = [n for n, line in enumerate(html.splitlines(), 1) if '\u2014' in line or '\u2013' in line]
+    if dashes:
+        print('Em or en dashes found on lines:', dashes[:20])
+        ok = False
+    else:
+        print('No em or en dashes.')
+    node = shutil.which('node')
+    if not node:
+        print('Skipped the syntax check: Node.js is not installed.')
+        return ok
+    start = html.index('<script>') + len('<script>')
+    end = html.rindex('</script>')
+    with tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8') as f:
+        f.write(html[start:end])
+        path = pathlib.Path(f.name)
+    result = subprocess.run([node, '--check', str(path)], capture_output=True, text=True)
+    path.unlink(missing_ok=True)
+    if result.returncode == 0:
+        print('Syntax check passed.')
+    else:
+        print(result.stderr.strip())
+        ok = False
+    return ok
+
+
+if __name__ == '__main__':
+    page = build()
+    if '--check' in sys.argv[1:] and not check(page):
+        sys.exit(1)
