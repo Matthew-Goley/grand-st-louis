@@ -107,6 +107,16 @@ kbd{display:inline-block;min-width:30px;padding:3px 7px 1px;border-radius:6px;ba
 .opt{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;padding:6px 6px 6px 14px;border-radius:10px;background:rgba(14,10,26,.35);font-weight:800}
 .btn.sm{min-height:40px;min-width:120px;padding:9px 14px 7px;font-size:17px}
 input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;cursor:pointer}
+/* the Badges page (09d_badges.js): a grid of medals, bronze, silver and gold by their reward, the rest dim */
+.bwin{max-width:820px}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:12px;max-height:58vh;overflow-y:auto;padding-right:4px}
+.badge{display:grid;grid-template-columns:46px minmax(0,1fr);gap:10px;align-items:center;padding:8px 10px;border-radius:10px;background:rgba(14,10,26,.4);border:1.5px solid rgba(255,179,71,.32)}
+.badge.off{opacity:.5;border-color:rgba(203,191,226,.18)}
+.medal{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font:900 12px/1 Overpass,system-ui,sans-serif;letter-spacing:-.02em;color:#2a1a08;background:radial-gradient(circle at 34% 30%,#fff8e0 0,var(--m) 46%,var(--m) 72%,rgba(40,26,10,.85) 100%);box-shadow:inset 0 0 0 2px rgba(255,255,255,.45),inset 0 -3px 0 rgba(0,0,0,.25),0 3px 8px rgba(0,0,0,.45)}
+.badge b{display:block;font-size:15px;font-weight:900;line-height:1.15}
+.badge span{display:block;font-size:12px;color:var(--dim);line-height:1.3}
+.badge i{display:block;font-style:normal;font-size:12px;font-weight:800;color:var(--yellow)}
+.pcbadges{max-height:42vh}
 /* the apartment's computer (08df_apartment.js): a window of pages */
 .pcwin{max-width:640px}
 .pcpage{min-height:250px;margin-top:12px;padding:14px 16px;border-radius:10px;background:rgba(14,10,26,.45)}
@@ -251,8 +261,9 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
       <div class="opt"><span>Building textures</span><button class="btn alt sm" id="texb" type="button">Auto</button></div>
       <div class="opt"><span>Screen effects</span><button class="btn alt sm" id="postb" type="button">On</button></div>
       <div class="opt"><span>Speed blur and shake</span><button class="btn alt sm" id="spdb" type="button">On</button></div>
+      <div class="opt"><span>Aiming</span><button class="btn alt sm" id="aimb" type="button">Lock-on</button></div>
     </div>
-    <p class="note">Settings save in this browser. Auto graphics lowers the detail when frames slow down. Screen effects (glow, sun rays and colour) need a graphics card.</p>
+    <p class="note">Settings save in this browser. Auto graphics lowers the detail when frames slow down. Screen effects (glow, sun rays and colour) need a graphics card. Aiming: Lock-on puts the red dot on the nearest target (K and L switch, J shoots); Mouse aims and shoots like a shooter (click the game to start, Esc lets the mouse go).</p>
     <div class="row"><button class="btn" id="setback" type="button">Back</button></div>
   </div>
 </div>
@@ -265,7 +276,8 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
       <div class="k"><kbd>↑</kbd> <kbd>↓</kbd> Climb and dive (plane)</div>
       <div class="k"><kbd>Shift</kbd> Boost or sprint</div>
       <div class="k"><kbd>E</kbd> Get in or out, use a door, or use what is in front of you indoors</div>
-      <div class="k"><kbd>J</kbd> Shoot the red dot</div>
+      <div class="k"><kbd>J</kbd> Shoot the red dot (Mouse aiming: left click)</div>
+      <div class="k"><kbd>Right click</kbd> Aim closer (Mouse aiming)</div>
       <div class="k"><kbd>K</kbd> <kbd>L</kbd> Switch target</div>
       <div class="k"><kbd>Q</kbd> Switch weapon</div>
       <div class="k"><kbd>1</kbd> to <kbd>9</kbd> Pick a gun</div>
@@ -306,6 +318,7 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
       <button class="btn alt" id="pctlb" type="button">Controls</button>
       <button class="btn alt" id="homeb" type="button">Go home</button>
       <button class="btn alt" id="garb" type="button">Garage</button>
+      <button class="btn alt" id="badgeb" type="button">Badges</button>
       <button class="btn alt" id="reset" type="button">Reset progress</button>
     </div>
   </div>
@@ -353,11 +366,21 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
   </div>
   <div class="dhint" aria-hidden="true">Drag to turn the car</div>
 </div>
+<div id="badges" class="ov" role="dialog" aria-label="Badges">
+  <div class="sign bwin">
+    <div class="tab">BADGES</div>
+    <h2>Badges</h2>
+    <div class="cashline"><span id="bcount"></span><span id="bcash"></span></div>
+    <div class="bgrid" id="bgrid"></div>
+    <div class="row"><button class="btn alt" id="bleave" type="button">Close</button></div>
+    <p class="note">Each badge pays its reward once. Some are secret.</p>
+  </div>
+</div>
 <div id="pc" class="ov" role="dialog" aria-label="Your computer">
   <div class="sign pcwin">
     <div class="tab">HOME PC</div>
     <h2>Your computer</h2>
-    <div class="dtabs"><button class="dt on" data-pg="news" type="button">News</button><button class="dt" data-pg="bank" type="button">Bank</button><button class="dt" data-pg="cars" type="button">Car finder</button><button class="dt" data-pg="garage" type="button">Garage</button></div>
+    <div class="dtabs"><button class="dt on" data-pg="news" type="button">News</button><button class="dt" data-pg="bank" type="button">Bank</button><button class="dt" data-pg="cars" type="button">Car finder</button><button class="dt" data-pg="garage" type="button">Garage</button><button class="dt" data-pg="badges" type="button">Badges</button></div>
     <div class="pcpage" id="pcpage"></div>
     <div class="row"><button class="btn alt" id="pcoff" type="button">Log off</button></div>
   </div>

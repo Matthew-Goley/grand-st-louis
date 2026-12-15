@@ -170,6 +170,8 @@ function lockCandidates(ox, oy, range) {
 }
 function updateLock(dt) {
   if (game.fade || game.state !== 'play') { lock.t = null; lock.manual = false; return; }
+  // with mouse aiming the dot is on whatever is under the crosshair (MOUSE.pick in 10_main.js), nothing else
+  if (MOUSE.active() && !fjIn()) { lock.t = MOUSE.pick(); lock.manual = !!lock.t; lock.badT = 0; return; }
   const [ox, oy] = shooterPos(), range = lockRange();
   if (lock.t) {
     if (!lockAlive(lock.t)) { lock.t = null; lock.manual = false; }
@@ -419,6 +421,7 @@ function heliDown() {
   heli.on = false; heli.cool = 50;
   crime('heli');
   bounty(hx, hy);
+  BADGES.award('heli');
 }
 function updateWeapons(dt) {
   updateLock(dt);
@@ -457,7 +460,8 @@ function fireOnce(w, i) {
   // from a car, on foot, or from the plane's nose (up in the air the shots pass over the buildings below)
   const c = player.car, pl = player.plane, ox = pl ? pl.x : c ? c.x : player.x, oy = pl ? pl.y : c ? c.y : player.y, face = pl ? pl.a : c ? (w === TANK_GUN ? c.turret : c.a) : player.dir;
   shotFrom.air = !!(pl && pl.z - groundAt(pl.x, pl.y, pl.z + 5) > 40); shotFrom.z = pl ? pl.z + 12 : 0;
-  let ang = face, dist = w.range;
+  // (with mouse aiming, a shot with nothing under the crosshair goes the way the camera looks)
+  let ang = MOUSE.active() && !pl ? camYaw() : face, dist = w.range;
   if (lock.t) { const [tx, ty] = lockPos(lock.t); ang = Math.atan2(ty - oy, tx - ox); dist = Math.min(w.range, Math.hypot(tx - ox, ty - oy)); }
   if (!c && !pl) player.dir = ang;
   const off = pl ? 34 : w === TANK_GUN ? 46 : c ? Math.max(c.wid * 0.62, 12) : 12, mx = ox + Math.cos(ang) * off, my = oy + Math.sin(ang) * off;

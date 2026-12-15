@@ -849,7 +849,7 @@ function groundAt(x, y, z) {
   const W = world, gx = Math.floor(x / W.DG), gy = Math.floor(y / W.DG);
   if (gx < 0 || gy < 0 || gx >= W.DGN || gy >= W.DGN) return 0;
   const L = W.dGrid[gy * W.DGN + gx];
-  if (!L) return 0;
+  if (!L) return z + 14 >= 0 ? Math.max(0, roofAt(x, y, z)) : 0; // (no road surface here: the ground, or a roof)
   let n = 0;
   for (const d of L) {
     const [dist, t] = segDist(x, y, d[0], d[1], d[2], d[3]);
@@ -872,5 +872,7 @@ function groundAt(x, y, z) {
   // whose middle the point is nearer is the one under it, so a car in the lanes is not lifted onto the ramp's edge
   if (bk >= 0) for (let k = 0; k < n; k++) if (k !== bk && _gaH[k] <= z + 14 && _gaH[k] > best - 6 && _gaD[k] / _gaW[k] < _gaD[bk] / _gaW[bk]) bk = k;
   if (bk >= 0) best = _gaH[bk];
+  // a building's roof is a surface too (roofAt in 04_physics.js: you can land on one and walk or drive on it)
+  const rf = roofAt(x, y, z); if (rf > best) best = rf;
   return best > -1e8 ? best : 0;
 }

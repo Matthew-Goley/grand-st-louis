@@ -279,6 +279,7 @@ DEALER.buy = () => {
   save.cash -= P.price; save.garage.push({ t, c: DEALER.paint, h: 1 }); DEALER.bought = save.garage.length - 1;
   persist(); sfxCash();
   toast('The ' + shopName(t) + ' is in your garage. Press I to take it out, or drive it out now', 5);
+  BADGES.award('buycar'); if (P.exotic) BADGES.award('exotic');
   DEALER.render();
 };
 // takes the car just bought out onto the forecourt, facing the street, with you at the wheel

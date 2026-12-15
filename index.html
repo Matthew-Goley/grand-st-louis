@@ -107,6 +107,16 @@ kbd{display:inline-block;min-width:30px;padding:3px 7px 1px;border-radius:6px;ba
 .opt{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;padding:6px 6px 6px 14px;border-radius:10px;background:rgba(14,10,26,.35);font-weight:800}
 .btn.sm{min-height:40px;min-width:120px;padding:9px 14px 7px;font-size:17px}
 input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;cursor:pointer}
+/* the Badges page (09d_badges.js): a grid of medals, bronze, silver and gold by their reward, the rest dim */
+.bwin{max-width:820px}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:12px;max-height:58vh;overflow-y:auto;padding-right:4px}
+.badge{display:grid;grid-template-columns:46px minmax(0,1fr);gap:10px;align-items:center;padding:8px 10px;border-radius:10px;background:rgba(14,10,26,.4);border:1.5px solid rgba(255,179,71,.32)}
+.badge.off{opacity:.5;border-color:rgba(203,191,226,.18)}
+.medal{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font:900 12px/1 Overpass,system-ui,sans-serif;letter-spacing:-.02em;color:#2a1a08;background:radial-gradient(circle at 34% 30%,#fff8e0 0,var(--m) 46%,var(--m) 72%,rgba(40,26,10,.85) 100%);box-shadow:inset 0 0 0 2px rgba(255,255,255,.45),inset 0 -3px 0 rgba(0,0,0,.25),0 3px 8px rgba(0,0,0,.45)}
+.badge b{display:block;font-size:15px;font-weight:900;line-height:1.15}
+.badge span{display:block;font-size:12px;color:var(--dim);line-height:1.3}
+.badge i{display:block;font-style:normal;font-size:12px;font-weight:800;color:var(--yellow)}
+.pcbadges{max-height:42vh}
 /* the apartment's computer (08df_apartment.js): a window of pages */
 .pcwin{max-width:640px}
 .pcpage{min-height:250px;margin-top:12px;padding:14px 16px;border-radius:10px;background:rgba(14,10,26,.45)}
@@ -251,8 +261,9 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
       <div class="opt"><span>Building textures</span><button class="btn alt sm" id="texb" type="button">Auto</button></div>
       <div class="opt"><span>Screen effects</span><button class="btn alt sm" id="postb" type="button">On</button></div>
       <div class="opt"><span>Speed blur and shake</span><button class="btn alt sm" id="spdb" type="button">On</button></div>
+      <div class="opt"><span>Aiming</span><button class="btn alt sm" id="aimb" type="button">Lock-on</button></div>
     </div>
-    <p class="note">Settings save in this browser. Auto graphics lowers the detail when frames slow down. Screen effects (glow, sun rays and colour) need a graphics card.</p>
+    <p class="note">Settings save in this browser. Auto graphics lowers the detail when frames slow down. Screen effects (glow, sun rays and colour) need a graphics card. Aiming: Lock-on puts the red dot on the nearest target (K and L switch, J shoots); Mouse aims and shoots like a shooter (click the game to start, Esc lets the mouse go).</p>
     <div class="row"><button class="btn" id="setback" type="button">Back</button></div>
   </div>
 </div>
@@ -265,7 +276,8 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
       <div class="k"><kbd>↑</kbd> <kbd>↓</kbd> Climb and dive (plane)</div>
       <div class="k"><kbd>Shift</kbd> Boost or sprint</div>
       <div class="k"><kbd>E</kbd> Get in or out, use a door, or use what is in front of you indoors</div>
-      <div class="k"><kbd>J</kbd> Shoot the red dot</div>
+      <div class="k"><kbd>J</kbd> Shoot the red dot (Mouse aiming: left click)</div>
+      <div class="k"><kbd>Right click</kbd> Aim closer (Mouse aiming)</div>
       <div class="k"><kbd>K</kbd> <kbd>L</kbd> Switch target</div>
       <div class="k"><kbd>Q</kbd> Switch weapon</div>
       <div class="k"><kbd>1</kbd> to <kbd>9</kbd> Pick a gun</div>
@@ -306,6 +318,7 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
       <button class="btn alt" id="pctlb" type="button">Controls</button>
       <button class="btn alt" id="homeb" type="button">Go home</button>
       <button class="btn alt" id="garb" type="button">Garage</button>
+      <button class="btn alt" id="badgeb" type="button">Badges</button>
       <button class="btn alt" id="reset" type="button">Reset progress</button>
     </div>
   </div>
@@ -353,11 +366,21 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
   </div>
   <div class="dhint" aria-hidden="true">Drag to turn the car</div>
 </div>
+<div id="badges" class="ov" role="dialog" aria-label="Badges">
+  <div class="sign bwin">
+    <div class="tab">BADGES</div>
+    <h2>Badges</h2>
+    <div class="cashline"><span id="bcount"></span><span id="bcash"></span></div>
+    <div class="bgrid" id="bgrid"></div>
+    <div class="row"><button class="btn alt" id="bleave" type="button">Close</button></div>
+    <p class="note">Each badge pays its reward once. Some are secret.</p>
+  </div>
+</div>
 <div id="pc" class="ov" role="dialog" aria-label="Your computer">
   <div class="sign pcwin">
     <div class="tab">HOME PC</div>
     <h2>Your computer</h2>
-    <div class="dtabs"><button class="dt on" data-pg="news" type="button">News</button><button class="dt" data-pg="bank" type="button">Bank</button><button class="dt" data-pg="cars" type="button">Car finder</button><button class="dt" data-pg="garage" type="button">Garage</button></div>
+    <div class="dtabs"><button class="dt on" data-pg="news" type="button">News</button><button class="dt" data-pg="bank" type="button">Bank</button><button class="dt" data-pg="cars" type="button">Car finder</button><button class="dt" data-pg="garage" type="button">Garage</button><button class="dt" data-pg="badges" type="button">Badges</button></div>
     <div class="pcpage" id="pcpage"></div>
     <div class="row"><button class="btn alt" id="pcoff" type="button">Log off</button></div>
   </div>
@@ -454,7 +477,7 @@ function readControls() {
   // (a tap of Space shorter than a frame still counts, through pressed: so a quick hop is never lost)
   ctl.hand = !!keys.Space || pressed.has('Space'); ctl.boost = !!(keys.ShiftLeft || keys.ShiftRight); ctl.horn = !!keys.KeyH;
   // a tap shorter than a frame still fires once
-  ctl.fire = !!keys.KeyJ || pressed.has('KeyJ');
+  ctl.fire = !!keys.KeyJ || pressed.has('KeyJ') || (typeof MOUSE !== 'undefined' && MOUSE.firing());
 }
 
 // ---------- save ----------
@@ -467,7 +490,8 @@ const GUN_SLOTS = 10;
 const MAP_V = 17;
 // save.garage is your cars: model t, paint c and condition h (0 to 1). homeCar is the one on the driveway.
 const GARAGE_START = () => [{ t: 'rally', c: '#ff6a1f', h: 1 }];
-const save = { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, sound: 1, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0 };
+// badges: the badges earned (their places in BADGES.LIST, 09d_badges.js); stats: running counts some badges need
+const save = { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, sound: 1, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0, badges: [], stats: {} };
 function applySave(d) {
   if (!d || typeof d !== 'object') return;
   for (const k of Object.keys(save)) {
@@ -484,6 +508,7 @@ function applySave(d) {
     save.garage = g.length ? g : GARAGE_START();
   }
   save.homeCar = clamp(save.homeCar | 0, 0, save.garage.length - 1);
+  if (d.stats && typeof d.stats === 'object') for (const [k, v] of Object.entries(d.stats)) if (/^[a-z]+$/.test(k) && typeof v === 'number' && isFinite(v)) save.stats[k] = v;
   if (!d.fists) { save.guns = save.guns << 1; save.ammo = [0].concat(save.ammo); save.fists = 1; }
   save.ammo = Array.from({ length: GUN_SLOTS }, (_, i) => clamp(Math.floor(save.ammo[i] || 0), 0, 9999)); save.guns = (save.guns | 3) & ((1 << GUN_SLOTS) - 1);
   // a save from an older map (the island): its stunt jumps are gone, and the tips are worth showing again
@@ -1366,7 +1391,7 @@ function groundAt(x, y, z) {
   const W = world, gx = Math.floor(x / W.DG), gy = Math.floor(y / W.DG);
   if (gx < 0 || gy < 0 || gx >= W.DGN || gy >= W.DGN) return 0;
   const L = W.dGrid[gy * W.DGN + gx];
-  if (!L) return 0;
+  if (!L) return z + 14 >= 0 ? Math.max(0, roofAt(x, y, z)) : 0; // (no road surface here: the ground, or a roof)
   let n = 0;
   for (const d of L) {
     const [dist, t] = segDist(x, y, d[0], d[1], d[2], d[3]);
@@ -1389,6 +1414,8 @@ function groundAt(x, y, z) {
   // whose middle the point is nearer is the one under it, so a car in the lanes is not lifted onto the ramp's edge
   if (bk >= 0) for (let k = 0; k < n; k++) if (k !== bk && _gaH[k] <= z + 14 && _gaH[k] > best - 6 && _gaD[k] / _gaW[k] < _gaD[bk] / _gaW[bk]) bk = k;
   if (bk >= 0) best = _gaH[bk];
+  // a building's roof is a surface too (roofAt in 04_physics.js: you can land on one and walk or drive on it)
+  const rf = roofAt(x, y, z); if (rf > best) best = rf;
   return best > -1e8 ? best : 0;
 }
 // ---------- building the St. Louis map ----------
@@ -4623,7 +4650,8 @@ function circleVsTiles(px, py, r, waterSolid, out, z) {
     const k = gy * n + gx, LB = W.cB[k], LW = W.cW[k];
     if (LB) for (const i of LB) {
       const b = W.buildings[i];
-      if (b.stamp === wallStamp || z > b.H + 4) continue;
+      // (solid all the way up to its real top, b.cTop; on its roof, b.roofZ, you walk or drive freely: bldSolidTops)
+      if (b.stamp === wallStamp || z > (b.cTop || b.H) + 4 || z >= b.roofZ - 3) continue;
       b.stamp = wallStamp;
       const dx = px - b.x, dy = py - b.y, lx = dx * b.ca + dy * b.sa, ly = -dx * b.sa + dy * b.ca;
       if (Math.abs(lx) > b.hw + r || Math.abs(ly) > b.hd + r) continue;
@@ -4659,6 +4687,45 @@ function circleVsTiles(px, py, r, waterSolid, out, z) {
   fillTrainPen(px, py, r, z); // (the trains, 08z_fill.js)
   if (_cb > 0) { out.pen = _cb; out.nx = _cnx; out.ny = _cny; return true; }
   return false;
+}
+// Each building's real top and its roof, worked out once the 3D models exist (glSetup, or boot without them): the
+// drawn model's top (a designed building's crown, D.top; a landmark's spire, b.top3) is how high it is solid
+// (b.cTop, circleVsTiles) and how high planes crash into it (world.hgt), and its roof (b.roofZ: a flat roof's
+// height, half way up a pitched one) is a surface you can land, walk and drive on (roofAt, used by groundAt). The
+// stadium's open bowl, the Arch's legs and fountains have no roof to stand on.
+function bldSolidTops() {
+  const W = world;
+  for (const b of W.buildings) {
+    const D = b.proto && typeof BLD !== 'undefined' && BLD[b.proto];
+    let top, roof;
+    if (D) { const k = b.H / D.h; top = (D.top || D.h) * k; roof = (D.eave ? (D.eave + D.h) / 2 : D.h) * k; }
+    else if (b.top3) { top = b.top3; roof = b.H; }
+    else { top = b.H + (b.ridge || 0) + (b.spire || 0); roof = b.H + (b.ridge || 0) * 0.5; }
+    b.cTop = Math.max(b.H, top);
+    b.roofZ = b.kind === 'stadium' || b.kind === 'leg' || b.kind === 'fountain' || b.kind === 'reserve' || b.hollow ? 1e9 : roof;
+    if (b.kind === 'reserve') continue;
+    // (the height map over it, for planes and the camera: its real top)
+    const r = Math.hypot(b.hw, b.hd), h = Math.round(b.cTop);
+    for (let ty = Math.max(0, Math.floor((b.y - r) / T)); ty <= Math.min(MAP - 1, Math.floor((b.y + r) / T)); ty++) for (let tx = Math.max(0, Math.floor((b.x - r) / T)); tx <= Math.min(MAP - 1, Math.floor((b.x + r) / T)); tx++) {
+      const dx = (tx + 0.5) * T - b.x, dy = (ty + 0.5) * T - b.y, lx = dx * b.ca + dy * b.sa, ly = -dx * b.sa + dy * b.ca;
+      if (Math.abs(lx) < b.hw - 4 && Math.abs(ly) < b.hd - 4 && W.hgt[ty * MAP + tx] < h) W.hgt[ty * MAP + tx] = h;
+    }
+  }
+}
+// the highest roof under x, y that something at height z can be on (no higher than it can step up, 14), or -1e9
+function roofAt(x, y, z) {
+  const W = world; if (!W.cB) return -1e9;
+  const CG = W.CG, n = W.CGN, gx = Math.floor(x / CG), gy = Math.floor(y / CG);
+  if (gx < 0 || gy < 0 || gx >= n || gy >= n) return -1e9;
+  const L = W.cB[gy * n + gx]; if (!L) return -1e9;
+  let best = -1e9;
+  for (const i of L) {
+    const b = W.buildings[i], rz = b.roofZ;
+    if (!(rz > 0) || rz > z + 14 || rz <= best) continue;
+    const dx = x - b.x, dy = y - b.y, lx = dx * b.ca + dy * b.sa, ly = -dx * b.sa + dy * b.ca;
+    if (Math.abs(lx) <= b.hw && Math.abs(ly) <= b.hd) best = rz;
+  }
+  return best;
 }
 function circleVsTrees(px, py, r, out) {
   let best = 0, nx = 0, ny = 0;
@@ -5040,6 +5107,7 @@ function updatePP() {
   else { PP.x = player.x; PP.y = player.y; PP.vx = player.vx; PP.vy = player.vy; PP.foot = true; }
 }
 function updatePlayerFoot(dt) {
+  if (player.climb) { updateClimb(dt); return; } // (climbing over a fence or up onto a roof)
   playerGravity(dt);
   if (player.chute) { chuteMove(dt); return; } // (gliding under the parachute)
   if (player.down > 0) {
@@ -5059,6 +5127,8 @@ function updatePlayerFoot(dt) {
   player.vx = lerp(player.vx, mx * spd, k); player.vy = lerp(player.vy, my * spd, k);
   if (m > 0.1) player.anim += dt * Math.hypot(player.vx, player.vy) * 0.25;
   if ((player.aimT > 0 || playerPointing()) && lock.t && !game.fade) { const [tx, ty] = lockPos(lock.t); player.dir = turnToward(player.dir, Math.atan2(ty - player.y, tx - player.x), dt * 18); }
+  // (mouse aiming: while you aim or shoot you face where the crosshair is, walking sideways if need be)
+  else if (MOUSE.active() && (MOUSE.aim || ctl.fire || player.aimT > 0)) player.dir = turnToward(player.dir, camYaw(), dt * 18);
   else if (m > 0.1) player.dir = turnToward(player.dir, Math.atan2(my, mx), dt * 14);
   moveBody(player, player.vx * dt, player.vy * dt, 6);
 }
@@ -5070,15 +5140,81 @@ function playerGravity(dt) {
   const gz = groundAt(player.x, player.y, player.z + 2);
   const jump = ctl.hand && !player.jumpHeld;
   player.jumpHeld = ctl.hand;
+  if (jump && tryClimb()) return; // (Space at a fence, a wall or a roof's edge in front of you climbs it)
   if (chuteGravity(dt, jump)) return; // (the parachute: opening it, and sinking under it, 08zq_chute.js)
-  if (jump && player.z <= gz + 0.5 && player.down <= 0 && !game.fade) { player.vz = 150; sfxThud(0.15, player.x, player.y); }
+  // (a running jump goes higher)
+  if (jump && player.z <= gz + 0.5 && player.down <= 0 && !game.fade) { player.vz = ctl.boost && Math.hypot(player.vx, player.vy) > 90 ? 180 : 150; player.jumpT = game.time; sfxThud(0.15, player.x, player.y); }
   player.vz -= GRAV * dt; player.z += player.vz * dt;
   if (player.z <= gz) {
     const imp = -player.vz;
     player.z = gz; player.vz = 0;
     if (imp > 330) { addShake(14); toast('You hit the ground hard', 3); knockOut(); }
+    // (landing running, you roll out of a drop that would otherwise hurt)
+    else if (imp > 230 && Math.hypot(player.vx, player.vy) > 90) { addShake(4); sfxThud(0.4, player.x, player.y); }
     else if (imp > 230) { hurtPlayer((imp - 230) * 0.4); player.down = 0.9; addShake(8); }
   }
+}
+// ---------- climbing ----------
+// Jump at a fence or a wall and press Space again while you are up against it and you climb over it to the far side;
+// at the edge of something wide (a building's roof, a thick wall) you pull yourself up onto it. From the ground you
+// climb straight up to CLIMB.ground; with a jump, up to CLIMB.reach above your feet.
+const CLIMB = { reach: 36, ground: 24 };
+// what stands in your way right in front of you at your height: { top, thin, th (half its thickness), nx, ny (the way
+// out of it toward you), d (how far its face is) }, the tallest such thing, or null
+function climbProbe() {
+  const W = world, z = player.z, ca = Math.cos(player.dir), sa = Math.sin(player.dir), px = player.x + ca * 9, py = player.y + sa * 9;
+  let best = null;
+  const take = o => { if (!best || o.top > best.top) best = o; };
+  const CG = W.CG, n = W.CGN;
+  for (let gy = Math.floor((py - 30) / CG); gy <= Math.floor((py + 30) / CG); gy++) for (let gx = Math.floor((px - 30) / CG); gx <= Math.floor((px + 30) / CG); gx++) {
+    if (gx < 0 || gy < 0 || gx >= n || gy >= n) continue;
+    const k = gy * n + gx;
+    for (const i of W.cW[k] || []) {
+      const w = W.walls[i];
+      // (not a cut's or a tunnel's walls, nor a pier or a column: their tops are the undersides of roads)
+      if (z + 4 < w[4] - 6 || z > w[4] + w[5] || w[7] === 'trench' || w[7] === 'pier' || w[7] === 'leg') continue;
+      const ax = w[0], ay = w[1], ex = w[2] - ax, ey = w[3] - ay, l2 = ex * ex + ey * ey, t = l2 > 0 ? clamp(((px - ax) * ex + (py - ay) * ey) / l2, 0, 1) : 0;
+      const qx = ax + ex * t, qy = ay + ey * t, dp = Math.hypot(px - qx, py - qy) - w[6];
+      if (dp > 6) continue;
+      const vx = player.x - qx, vy = player.y - qy, vl = Math.hypot(vx, vy) || 1;
+      take({ top: w[4] + w[5], thin: w[6] < 9, th: w[6], nx: vx / vl, ny: vy / vl, d: Math.max(0, vl - w[6]) });
+    }
+    for (const i of W.cB[k] || []) {
+      const b = W.buildings[i];
+      if (!(b.roofZ < 1e8) || z >= b.roofZ - 3) continue;
+      const dx = px - b.x, dy = py - b.y, lx = dx * b.ca + dy * b.sa, ly = -dx * b.sa + dy * b.ca;
+      if (Math.abs(lx) > b.hw + 3 || Math.abs(ly) > b.hd + 3) continue;
+      // (its nearest face to you, and the way out of it)
+      const ux = (player.x - b.x) * b.ca + (player.y - b.y) * b.sa, uy = -(player.x - b.x) * b.sa + (player.y - b.y) * b.ca;
+      const [nlx, nly, dd] = Math.abs(ux) - b.hw > Math.abs(uy) - b.hd ? [Math.sign(ux) || 1, 0, Math.abs(ux) - b.hw] : [0, Math.sign(uy) || 1, Math.abs(uy) - b.hd];
+      take({ top: b.roofZ, thin: false, th: 0, nx: nlx * b.ca - nly * b.sa, ny: nlx * b.sa + nly * b.ca, d: Math.max(0, dd) });
+    }
+  }
+  return best;
+}
+function tryClimb() {
+  if (player.down > 0 || player.climb || game.fade || player.chute || player.car || player.plane || INT.on) return false;
+  // (a second press soon after a jump counts as in the air even if you have just come down: jump, jump again)
+  const gz = groundAt(player.x, player.y, player.z + 2), air = player.z > gz + 1 || game.time - (player.jumpT || -9) < 0.7, o = climbProbe();
+  if (!o) return false;
+  const rise = o.top - player.z;
+  if (rise <= 0 || rise > CLIMB.reach || (!air && rise > CLIMB.ground)) return false;
+  // where you end up: over a thin wall, clear of its far side; onto a wide top, a step in from its edge
+  const ix = -o.nx, iy = -o.ny, go = o.d + (o.thin ? 2 * o.th + 13 : 12);
+  player.climb = { t: 0, T: (o.thin ? 0.5 : 0.55) + rise / 140, x0: player.x, y0: player.y, z0: player.z, x1: player.x + ix * go, y1: player.y + iy * go, top: o.top, thin: o.thin };
+  player.dir = Math.atan2(iy, ix); player.vx = player.vy = 0; player.vz = 0;
+  sfxThud(0.3, player.x, player.y);
+  if (typeof BADGES !== 'undefined') BADGES.count('climbs');
+  return true;
+}
+function updateClimb(dt) {
+  const C = player.climb; C.t += dt;
+  const k = clamp(C.t / C.T, 0, 1), sm = t => t * t * (3 - 2 * t), up = sm(clamp(k / 0.6, 0, 1)), across = sm(clamp((k - 0.3) / 0.7, 0, 1));
+  // (up first, hands on the top, then over it or onto it)
+  player.z = lerp(C.z0, C.top + (C.thin ? 4 : 1.5), up);
+  player.x = lerp(C.x0, C.x1, across); player.y = lerp(C.y0, C.y1, across);
+  player.anim += dt * 6;
+  if (k >= 1) { player.climb = null; player.vz = C.thin ? 30 : 0; if (!C.thin) player.z = Math.max(player.z, groundAt(player.x, player.y, player.z + 2)); }
 }
 function knockPlayer(c, imp) {
   if (player.down > 0) return;
@@ -7057,7 +7193,7 @@ function respawnAt(p) {
   INT.leave(); // (out of the apartment or its lobby, if you were in them)
   if (player.car) { player.car.player = false; player.car.inThr = 0; player.car.inBrake = 1; player.car = null; }
   if (player.plane) { player.plane.pilot = false; player.plane = null; }
-  player.x = p.x; player.y = p.y; player.vx = player.vy = 0; player.z = 0; player.vz = 0; player.down = 0; player.chute = 0; game.jump = null; player.hp = 100; player.hurtT = 0;
+  player.x = p.x; player.y = p.y; player.vx = player.vy = 0; player.z = 0; player.vz = 0; player.down = 0; player.chute = 0; player.climb = null; game.jump = null; player.hp = 100; player.hurtT = 0;
   updatePP();
   cam.x = p.x; cam.y = p.y;
   persist();
@@ -7263,6 +7399,8 @@ function lockCandidates(ox, oy, range) {
 }
 function updateLock(dt) {
   if (game.fade || game.state !== 'play') { lock.t = null; lock.manual = false; return; }
+  // with mouse aiming the dot is on whatever is under the crosshair (MOUSE.pick in 10_main.js), nothing else
+  if (MOUSE.active() && !fjIn()) { lock.t = MOUSE.pick(); lock.manual = !!lock.t; lock.badT = 0; return; }
   const [ox, oy] = shooterPos(), range = lockRange();
   if (lock.t) {
     if (!lockAlive(lock.t)) { lock.t = null; lock.manual = false; }
@@ -7512,6 +7650,7 @@ function heliDown() {
   heli.on = false; heli.cool = 50;
   crime('heli');
   bounty(hx, hy);
+  BADGES.award('heli');
 }
 function updateWeapons(dt) {
   updateLock(dt);
@@ -7550,7 +7689,8 @@ function fireOnce(w, i) {
   // from a car, on foot, or from the plane's nose (up in the air the shots pass over the buildings below)
   const c = player.car, pl = player.plane, ox = pl ? pl.x : c ? c.x : player.x, oy = pl ? pl.y : c ? c.y : player.y, face = pl ? pl.a : c ? (w === TANK_GUN ? c.turret : c.a) : player.dir;
   shotFrom.air = !!(pl && pl.z - groundAt(pl.x, pl.y, pl.z + 5) > 40); shotFrom.z = pl ? pl.z + 12 : 0;
-  let ang = face, dist = w.range;
+  // (with mouse aiming, a shot with nothing under the crosshair goes the way the camera looks)
+  let ang = MOUSE.active() && !pl ? camYaw() : face, dist = w.range;
   if (lock.t) { const [tx, ty] = lockPos(lock.t); ang = Math.atan2(ty - oy, tx - ox); dist = Math.min(w.range, Math.hypot(tx - ox, ty - oy)); }
   if (!c && !pl) player.dir = ang;
   const off = pl ? 34 : w === TANK_GUN ? 46 : c ? Math.max(c.wid * 0.62, 12) : 12, mx = ox + Math.cos(ang) * off, my = oy + Math.sin(ang) * off;
@@ -18187,6 +18327,7 @@ DEALER.buy = () => {
   save.cash -= P.price; save.garage.push({ t, c: DEALER.paint, h: 1 }); DEALER.bought = save.garage.length - 1;
   persist(); sfxCash();
   toast('The ' + shopName(t) + ' is in your garage. Press I to take it out, or drive it out now', 5);
+  BADGES.award('buycar'); if (P.exotic) BADGES.award('exotic');
   DEALER.render();
 };
 // takes the car just bought out onto the forecourt, facing the street, with you at the wheel
@@ -18814,7 +18955,7 @@ INT.ride = to => {
 };
 INT.sleep = () => {
   if (game.fade) return;
-  startFade('Good night', 'You sleep until seven and wake up rested.', () => { game.clock = 7; player.hp = 100; INT.resetObjs('apt'); INT.enter('apt', INT.ROOMS.apt.bed); persist(); });
+  startFade('Good night', 'You sleep until seven and wake up rested.', () => { game.clock = 7; player.hp = 100; INT.resetObjs('apt'); INT.enter('apt', INT.ROOMS.apt.bed); persist(); BADGES.award('sleep'); });
 };
 // the mailboxes: something new once a day (a check now and then)
 INT.mail = () => {
@@ -18903,7 +19044,7 @@ INT.camera = (C, dt) => {
   if (live) {
     if (lock.lookT > 0 && lock.t) { lock.lookT -= dt; const [tx, ty] = lockPos(lock.t); C.yaw += angNorm(Math.atan2(ty - player.y, tx - player.x) - C.yaw) * (1 - Math.exp(-dt * 5)); }
     else if (player.aimT > 0 && lock.t) C.yaw += angNorm(player.dir - C.yaw) * (1 - Math.exp(-dt * 2.2));
-    else if (mv > 20) { const off = angNorm(Math.atan2(player.vy, player.vx) - C.yaw); if (Math.cos(off) > -0.3) C.yaw += off * (1 - Math.exp(-dt * 0.9 * mv / 100)); }
+    else if (mv > 20 && !MOUSE.active()) { const off = angNorm(Math.atan2(player.vy, player.vx) - C.yaw); if (Math.cos(off) > -0.3) C.yaw += off * (1 - Math.exp(-dt * 0.9 * mv / 100)); }
   }
   C.yaw = angNorm(C.yaw); C.orbit = 0;
   const yaw = C.yaw, fx = Math.cos(yaw), fy = Math.sin(yaw), cp = Math.cos(INT.pitch), sp = Math.sin(INT.pitch);
@@ -18988,7 +19129,7 @@ INT.hit = (o, dmg, dx, dy) => {
 // it falls apart: its pieces fly and settle in a heap, sparks from anything electric, a puff of stuffing or soil,
 // and its light goes out
 INT.smash = (o, col) => {
-  o.broken = true;
+  o.broken = true; BADGES.count('smashed');
   if (o.id === 'stereo' && INT.music) { INT.music = false; }
   PZ = o.z; PZF = o.fl + 0.6;
   const n = o.kind === 'soft' ? 4 : 10;
@@ -19063,6 +19204,9 @@ INT.renderPC = () => {
       row.append(left, btn); list.append(row);
     }
     P.append(list);
+  } else if (INT.page === 'badges') {
+    P.append(h('h3', null, 'Badges'), h('div', 'pcsub', save.badges.length + ' of ' + BADGES.LIST.length + ' earned. Each pays once.'));
+    const g = h('div', 'bgrid pcbadges'); renderBadges(g); P.append(g);
   } else {
     P.append(h('h3', null, 'Your garage'), h('div', 'pcsub', save.garage.length + ' of ' + GARAGE_MAX + ' spaces. Press I in the street to take one out.'));
     const ul = h('ul', 'pclist');
@@ -32565,6 +32709,65 @@ FILL.tiles = function (tiles) {
 
 // the main line in the world: the piers under its viaducts and their retaining walls (solid), the tunnel cuttings'
 // sunken floor (groundAt's hole: anything that drops in lands on it) and the walls along their tops
+// The main line's bridges, made solid to match what is drawn (FILL.build3dMain): wherever the line is up, its deck
+// is a surface you can stand and drive on (world.decks) with its parapets along the edges; the plate girders over
+// the highways, the through-trusses over the water at both ends and their piers, and the Eads Bridge (its granite
+// piers, with the railway's opening through them left clear; its arch ribs, which a plane can fly into; its posts
+// along the railway deck; its road deck on top, a surface with its balustrade) are walls at their own heights
+FILL.bridgeSolids = function (W) {
+  const F = FILL, M = F.main; if (!M) return;
+  const L = M.line, Z = M.zAt, N = L.pts.length, hid = i => M.hid[clamp(i, 0, N - 1)] === 1;
+  const kindAt = s => { for (const u of M.ups) if (s >= u[0] && s <= u[1]) return u; return null; };
+  const P = (s, o) => { const q = L.at(s); return [q[0] - q[3] * o, q[1] + q[2] * o]; };
+  const wall = (s0, s1, o, z0, h, r, kind) => { const a = P(s0, o), b = P(s1, o); W.walls.push([a[0], a[1], b[0], b[1], z0, h, r, kind || 'pier']); };
+  // the deck, every 10 along it where it is up (not where it runs on an embankment's fill: that is the ground's own
+  // height there already, nor where it is hidden in the Forest Park tunnel)
+  for (let s = 0; s + 10 <= L.L; s += 10) {
+    const i = Math.round(s / 10), z0 = Z(s), z1 = Z(s + 10), u = kindAt(s + 5);
+    if (hid(i) || Math.min(z0, z1) <= 1) continue;
+    const a = L.at(s), b = L.at(s + 10);
+    W.decks.push([a[0], a[1], b[0], b[1], z0, z1, u && u[3] === 'river' ? 27 : 24, -1, -960, 0]);
+    // (its parapet or its girders along each edge: the plate girders over a highway stand 7 over the deck, the
+    // low parapet elsewhere 5; the trusses and the Eads Bridge have their own below)
+    if (!u || (u[3] !== 'river' && u[3] !== 'trestle')) for (const sd of [-1, 1]) wall(s, s + 10, sd * 25, Math.min(z0, z1) - (u && u[3] === 'over' ? 9 : 1), u && u[3] === 'over' ? 16 : 6, 1.6, 'parapet');
+  }
+  for (const u of M.ups) {
+    if (u[3] === 'trestle') {
+      // a through-truss: its sides 34 tall along both edges, and a concrete pier at the start of every span
+      const s0 = u[0] + 40, s1 = u[1] - 40, n = Math.max(1, Math.round((s1 - s0) / 160)), sp = (s1 - s0) / n;
+      for (let s = s0; s + 10 <= s1; s += 10) for (const sd of [-1, 1]) wall(s, s + 10, sd * 23, Z(s) - 1, 36, 1.8);
+      for (let k = 0; k <= n; k++) { const s = s0 + k * sp; wall(s, s, -28, -14, Z(s) + 12, 7); wall(s, s, 28, -14, Z(s) + 12, 7); const a = P(s, -28), b = P(s, 28); W.walls.push([a[0], a[1], b[0], b[1], -14, Z(s) + 12, 7, 'pier']); }
+    }
+    if (u[3] === 'river') {
+      // the Eads Bridge (the same numbers as FILL.build3dEads draws it with)
+      const A0 = u[0] + 62, A1 = u[1] - 62, sp = (A1 - A0) / 3, zr = Z((A0 + A1) / 2), zu = zr + 52;
+      for (let k = 0; k <= 3; k++) {
+        const s = A0 + k * sp, w = k === 0 || k === 3 ? 42 : 36;
+        // (its piers: solid either side of the railway's arched opening, and above and below it)
+        // (walls are rounded capsules: each piece runs along the line, as wide across as the part of the pier it is)
+        const along = (o, r, z0, h) => { const e = Math.max(0, w / 2 - r); wall(s - e, s + e, o, z0, h, r); };
+        for (const sd of [-1, 1]) along(sd * 29, 9, -14, zu + 23);
+        along(0, 20, -14, zr + 12); along(0, 20, zr + 48, zu - zr - 39);
+      }
+      // the arch ribs: each side's pair, in eight pieces a span, from the lower rib's height to the upper's
+      const arc = (t, h0, h1) => h0 + (h1 - h0) * (1 - (2 * t - 1) * (2 * t - 1));
+      for (let k = 0; k < 3; k++) {
+        const a = A0 + k * sp + 20, b = A0 + (k + 1) * sp - 20;
+        for (let j = 0; j < 8; j++) {
+          const t0 = j / 8, t1 = (j + 1) / 8, lo = Math.min(arc(t0, 4, zr - 11), arc(t1, 4, zr - 11)), hi = Math.max(arc(t0, 12, zr - 4), arc(t1, 12, zr - 4));
+          for (const sd of [-1, 1]) wall(a + (b - a) * t0, a + (b - a) * t1, sd * 22, lo - 1, hi - lo + 2, 3.8);
+        }
+      }
+      // the posts between the railway deck and the road deck, along both edges; the road deck and its balustrade
+      for (let s = A0; s + 10 <= A1; s += 10) for (const sd of [-1, 1]) wall(s, s + 10, sd * 26.5, Z(s), zu - 3 - Z(s), 1.5);
+      for (let s = A0 - 10; s + 10 <= A1 + 10; s += 10) {
+        const a = L.at(s), b = L.at(s + 10);
+        W.decks.push([a[0], a[1], b[0], b[1], zu, zu, 29, -1, -961, 0]);
+        for (const sd of [-1, 1]) wall(s, s + 10, sd * 29.3, zu - 3, 10, 1.2, 'parapet');
+      }
+    }
+  }
+};
 FILL.mainAfter = function (W) {
   const F = FILL, M = F.main; if (!M) return;
   const L = M.line, Z = M.zAt, N = L.pts.length, hid = i => M.hid[clamp(i, 0, N - 1)] === 1;
@@ -32673,7 +32876,21 @@ FILL.after = function (W, tiles) {
     // its floor, a sunken surface (the ground is open over it: groundAt's hole), solid ground over it at the bridges
     for (let i = 0; i + 1 < P.length; i++) {
       const s = (CL.cum[i] + CL.cum[i + 1]) / 2;
-      W.decks.push([P[i][0], P[i][1], P[i + 1][0], P[i + 1][1], -D, -D, C.TOP - 2, -1, -900, br(s) ? 1 : 0]);
+      W.decks.push([P[i][0], P[i][1], P[i + 1][0], P[i + 1][1], -D, -D, C.FLOOR + 2, -1, -900, br(s) ? 1 : 0]);
+    }
+    // the sloped sides: surfaces of their own in five steps up each side (each a few units, which a car or a person
+    // climbs as it would a kerb), so anything that drives or falls in stands on the concrete instead of sinking
+    // through it, and can climb back out; on the east bank the maintenance ramp takes their place
+    const NS = 5, sw = (C.TOP - C.FLOOR) / NS;
+    for (const sd of [1, -1]) for (let k = 0; k < NS; k++) {
+      const Ps = offsetPoly(P, sd * (C.FLOOR + sw * (k + 0.5))), z = -D + D * (k + 0.5) / NS;
+      for (let i = 0; i + 1 < P.length; i++) {
+        const s = (CL.cum[i] + CL.cum[i + 1]) / 2;
+        if (sd < 0 && s > ramp[0] - 12 && s < ramp[1] + 12) continue;
+        // (a little wider than its step, overlapping the next: the ground over it counts as open only a few units
+        // in from a surface's edge, groundAt)
+        W.decks.push([Ps[i][0], Ps[i][1], Ps[i + 1][0], Ps[i + 1][1], z, z, sw / 2 + 4.6, -1, -910 - k * 2 - (sd > 0 ? 0 : 1), br(s) ? 1 : 0]);
+      }
     }
     // the maintenance ramp on the east bank: from the top down to the floor along the channel
     const eo = -(C.FLOOR + C.TOP) / 2, Pe = offsetPoly(P, eo);
@@ -32682,15 +32899,9 @@ FILL.after = function (W, tiles) {
       const z = s => -D * clamp((s - ramp[0]) / (ramp[1] - ramp[0]), 0, 1);
       W.decks.push([Pe[i][0], Pe[i][1], Pe[i + 1][0], Pe[i + 1][1], z(s0), z(s1), (C.TOP - C.FLOOR) / 2 + 2, -1, -901, 0]);
     }
-    // walls along the foot of each slope (the floor is all a car can drive on), open beside the ramp's foot; the
-    // fence along the top of each side, open at the bridges and at the ramp's gate
+    // the fence along the top of each side, open at the bridges and at the ramp's gate
     for (const sd of [1, -1]) {
-      const Lw = offsetPoly(P, sd * (C.FLOOR + 2)), Lf = offsetPoly(P, sd * (C.TOP + 6)), east = sd < 0;
-      for (let i = 0; i + 1 < P.length; i++) {
-        const s = (CL.cum[i] + CL.cum[i + 1]) / 2;
-        // (under a bridge it stops short of the road's underside)
-        if (!(east && s > ramp[0] && s < ramp[1] + 30)) W.walls.push([Lw[i][0], Lw[i][1], Lw[i + 1][0], Lw[i + 1][1], -D, br(s) ? D - 9 : D + 1, 3, 'trench']);
-      }
+      const Lf = offsetPoly(P, sd * (C.TOP + 6)), east = sd < 0;
       let run = null;
       for (let i = 0; i + 1 < P.length; i++) {
         const s = (CL.cum[i] + CL.cum[i + 1]) / 2;
@@ -32717,8 +32928,9 @@ FILL.after = function (W, tiles) {
       }
     }
   }
-  // ----- the main line's solid parts (FILL.mainAfter) -----
+  // ----- the main line's solid parts (FILL.mainAfter), its bridges' (FILL.bridgeSolids) -----
   F.mainAfter(W);
+  F.bridgeSolids(W);
   // ----- the parked freight cars and locomotives in the yard (each a solid box) -----
   F.parkCars(W);
   // ----- the parks -----
@@ -35567,7 +35779,7 @@ function glSetup() {
   const tm = GQ.boot = {}, t0 = performance.now(), mark = k => { tm[k] = Math.round(performance.now() - t0); };
   for (const t of Object.keys(CAR_TYPES)) MESH.cars[t] = t === 'tank' ? buildTankMesh() : EXO[t] ? buildBlockyCar(t) : buildCarMesh(t);
   MESH.heli = buildHeliMesh(); MESH.cessna = buildCessnaMesh(); MESH.jet = buildJetMesh(true); MESH.jetUp = buildJetMesh(false); fjMeshes(); MESH.ring = buildRingMesh(); buildMiscMeshes(); mark('models');
-  buildCity(); OWN.build(); buildProps(); buildBldMeshes(); buildFloods(); buildFarLights(); mark('city'); buildTerrain(); mark('terrain'); groundSetup(); mark('ground');
+  buildCity(); OWN.build(); buildProps(); buildBldMeshes(); bldSolidTops(); buildFloods(); buildFarLights(); mark('city'); buildTerrain(); mark('terrain'); groundSetup(); mark('ground');
   R3.ready = true;
   return true;
 }
@@ -35613,7 +35825,7 @@ function updateCam3(dt) {
   C.ph += (ph - C.ph) * (1 - Math.exp(-dt * 7)); ph = C.ph;
   const live = game.state === 'play' && !C.drag;
   if (!title && C.mode !== 'top' && live) {
-    if (lock.lookT > 0 && lock.t && !player.plane) {
+    if (lock.lookT > 0 && lock.t && !player.plane && !MOUSE.active()) {
       // a target just picked with K or L: the camera swings round smoothly to look at it from behind you, for
       // a second or until you shoot; after that on foot it stays where it is, and in a car it eases back
       // behind the car as usual
@@ -35630,8 +35842,9 @@ function updateCam3(dt) {
       const rate = c.u < -15 ? 0.35 : 2 + Math.min(3, sp / 160);
       C.yaw += angNorm(want - C.yaw) * (1 - Math.exp(-dt * rate));
       // (in the tank the turret follows where the camera looks, so a look round with the mouse lasts longer)
-      C.orbit *= Math.exp(-dt * (c.spec.tracked ? 0.25 : sp > 40 ? 1.6 : 0.2));
-    } else {
+      // (with mouse aiming, a look round stays put while the mouse has moved in the last second and a half)
+      if (!(MOUSE.active() && MOUSE.idle < 1.5)) C.orbit *= Math.exp(-dt * (c.spec.tracked ? 0.25 : sp > 40 ? 1.6 : 0.2));
+    } else if (!MOUSE.active()) { // (with mouse aiming the mouse alone turns the camera on foot)
       const mv = Math.hypot(player.vx, player.vy);
       if (player.aimT > 0 && lock.t) C.yaw += angNorm(player.dir - C.yaw) * (1 - Math.exp(-dt * 2.2));
       else if (mv > 20) {
@@ -35642,7 +35855,19 @@ function updateCam3(dt) {
   }
   C.yaw = angNorm(C.yaw);
   let ex, ey, ez, tx, ty, tz, fov;
-  if (C.mode === 'top' && !title) {
+  // mouse aiming on foot (MOUSE in 10_main.js): a shooter's camera close over your right shoulder, the mouse turning
+  // it and tilting it up and down, the right button bringing it in closer and narrower to aim
+  const shooter = !title && !c && !player.plane && MOUSE.active() && C.mode !== 'top';
+  if (shooter) {
+    const k = MOUSE.aimK, yaw = C.yaw + C.orbit, fx = Math.cos(yaw), fy = Math.sin(yaw), cp = Math.cos(MOUSE.pitch), sp = Math.sin(MOUSE.pitch);
+    const head = player.z + 14.5, side = lerp(11, 8.5, k), back = lerp(48, 24, k), px = player.x - fy * side, py = player.y + fx * side;
+    const free = camClear(px, py, -fx, -fy, back * cp + 8, head, head + 10) - 8, d = clamp(free, 10, back * cp);
+    ex = px - fx * d; ez = py - fy * d; ey = head + 3 - sp * back;
+    ey = Math.max(ey, groundAt(ex, ez, head) + 4);
+    const ceil = Math.min(ceilingAt(px, py, player.z), ceilingAt(ex, ez, player.z)); if (ceil < 1e8) ey = Math.min(ey, ceil - 6);
+    tx = px + fx * cp * 70; ty = head + sp * 70; tz = py + fy * cp * 70; fov = lerp(60, 40, k) * Math.PI / 180;
+    C.fogS = 520; C.fogE = GQ.soft ? 1150 : GQ.level >= 2 ? 2000 : 1550; C.dist = d;
+  } else if (C.mode === 'top' && !title) {
     // high and tilted, north up; the old zoom level sets the height
     const pitch = 64 * Math.PI / 180, sp = Math.sin(pitch);
     // stay well above the tallest buildings around (downtown towers reach 500)
@@ -35690,14 +35915,36 @@ function updateCam3(dt) {
     ex = px - fx * C.dist; ez = py - fy * C.dist; ey = ph + hgt * (0.55 + 0.45 * f);
     // down in a sunken road the camera may go below ground level over the cutting (never under the ground
     // beside it), and in the tunnel it stays under the roof
-    const low = !title && !player.plane && (c ? c.z : player.z) < -6;
-    ey = Math.max((low ? Math.min(0, groundAt(ex, ez, ph + 10)) : 0) + 5, ey);
-    if (low && (underRoof(px, py) || underRoof(ex, ez))) ey = Math.min(ey, -17);
-    if ((c ? c.z : player.z) < -20 && !title && (hwRoofAt(px, py) || hwRoofAt(ex, ez))) ey = Math.min(ey, HW_RT - 7); // in a highway tunnel
-    // under another deck (the lower deck of a double-deck): the camera stays below its underside
-    if (!title && !player.plane) { const bz = c ? c.z : player.z, ceil = Math.min(ceilingAt(px, py, bz), ceilingAt(ex, ez, bz)); if (ceil < 1e8) ey = Math.min(ey, ceil - 9); }
-    // inside a car store (its service bay): under its ceiling (08dd_dealers.js)
-    if (!title && !player.plane) { const ic = Math.min(DEALER.ceil(px, py), DEALER.ceil(ex, ez)); if (ic < 1e8) ey = Math.min(ey, ic - 4); }
+    const low = !title && !player.plane && (c ? c.z : player.z) < -6, bz = c ? c.z : player.z;
+    // how low and how high the camera may be at ex, ez: above the ground (down in a sunken road it may go below
+    // ground level over the cutting, never under the ground beside it), and below whatever roof is over it or the
+    // car: in the tunnel under its roof, in a highway tunnel, under another deck (the lower deck of a double-deck),
+    // inside a car store's bay (08dd_dealers.js)
+    const limits = (ex, ez) => {
+      let lo = (low ? Math.min(0, groundAt(ex, ez, ph + 10)) : 0) + 5, hi = 1e9;
+      if (title || player.plane) return [lo, hi];
+      if (low && (underRoof(px, py) || underRoof(ex, ez))) hi = Math.min(hi, -17);
+      if (bz < -20 && (hwRoofAt(px, py) || hwRoofAt(ex, ez))) hi = Math.min(hi, HW_RT - 7);
+      const ceil = Math.min(ceilingAt(px, py, bz), ceilingAt(ex, ez, bz)); if (ceil < 1e8) hi = Math.min(hi, ceil - 9);
+      const ic = Math.min(DEALER.ceil(px, py), DEALER.ceil(ex, ez)); if (ic < 1e8) hi = Math.min(hi, ic - 4);
+      return [lo, hi];
+    };
+    // and never in the road: the line from the car back to the camera clears the road surface under it all the way
+    // (a ramp rising behind a car going down it, a deck's slope, a tunnel's mouth), the camera rising as far as
+    // that needs; where a roof leaves no room for that, it comes in closer to the car instead
+    const clearRoad = (ex, ey0, ez) => {
+      let need = 0;
+      for (const t of [0.3, 0.55, 0.8, 1]) {
+        const sx = px + (ex - px) * t, sz = py + (ez - py) * t, ly = ph + (ey0 - ph) * t, g = groundAt(sx, sz, Math.min(ly, ph + 14) + 2); // (a road well above the car is a roof, not the road under it)
+        need = Math.max(need, (g + 5 + 3 * t - ly) / t);
+      }
+      return ey0 + need;
+    };
+    for (let it = 0; it < 5; it++) {
+      const [lo, hi] = limits(ex, ez), want = Math.max(lo, title || player.plane ? lo : clearRoad(ex, ey, ez));
+      if (want <= hi || it === 4) { ey = Math.min(Math.max(ey, want), hi); break; }
+      ex = px + (ex - px) * 0.72; ez = py + (ez - py) * 0.72; ey = ph + (ey - ph) * 0.72;
+    }
     tx = px + fx * look; ty = ph + 3; tz = py + fy * look;
     C.fogS = 520; C.fogE = GQ.soft ? 1150 : GQ.level >= 2 ? 2000 : 1550;
     // up in the plane you can see further
@@ -38063,6 +38310,7 @@ function drawHUD() {
     if (L.vehicle) { if (player.plane) drawPlaneCard(L.vehicle.x, L.vehicle.y); else drawCarCard(L.vehicle.x, L.vehicle.y); }
   }
   if (fjIn() && game.state !== 'map') drawFighterHUD(); // (09b_fighter_hud.js)
+  if (MOUSE.active() && game.state === 'play') drawCrosshair(L.W / 2, L.H / 2);
   const narrow = L.W < 820, topY = narrow ? 104 : 14, maxW = narrow ? L.W - 28 : Math.max(300, L.W - 560);
   const objH = drawObjective(L.W / 2, topY, maxW);
   drawToasts(L.W / 2, topY + (objH ? objH + 10 : 0), maxW);
@@ -38228,6 +38476,18 @@ function drawPlaneCard(x, y) {
   const stall = p.air && p.v < p.T.stall + 10 && Math.floor(game.time * 4) % 2;
   ctx.textAlign = 'right'; ctx.font = hudFont(900, 14); ctx.fillStyle = stall ? UI.bad : '#ffffff'; ctx.fillText(stall ? 'STALL' : ft + ' ft', x + w - 18, y + 31); ctx.textAlign = 'left';
   cardBar(x + 136, y + 60, w - 154, 'Throttle', p.thr, UI.cool);
+}
+// mouse aiming's crosshair in the middle of the picture: four short strokes round a dot, red over a target
+function drawCrosshair(x, y) {
+  const on = !!lock.t, g = 4 + 3 * (1 - MOUSE.aimK) + (player.fireT > 0 ? 2 : 0), l = 7;
+  ctx.save(); ctx.lineCap = 'round';
+  for (const [w, col] of [[4, 'rgba(10,6,20,0.6)'], [2, on ? '#ff3b3b' : '#ffffff']]) {
+    ctx.lineWidth = w; ctx.strokeStyle = col; ctx.beginPath();
+    ctx.moveTo(x - g - l, y); ctx.lineTo(x - g, y); ctx.moveTo(x + g, y); ctx.lineTo(x + g + l, y);
+    ctx.moveTo(x, y - g - l); ctx.lineTo(x, y - g); ctx.moveTo(x, y + g); ctx.lineTo(x, y + g + l); ctx.stroke();
+  }
+  ctx.fillStyle = on ? '#ff3b3b' : '#ffffff'; circle(x, y, 1.6);
+  ctx.restore();
 }
 function drawDistrict(L) {
   const D = game.district;
@@ -39488,6 +39748,157 @@ NAV.syncButton = () => {
   btn.classList.toggle('on', on); btn.classList.toggle('arrived', on && NAV.arrived);
   if (on) btn.style.transform = 'translate(' + (B.x * L.hs).toFixed(1) + 'px,' + (B.y * L.hs).toFixed(1) + 'px) scale(' + L.hs.toFixed(3) + ')';
 };
+// ---------- badges ----------
+// Thirty-odd badges for things done round the region, each paying a reward once (BADGES.LIST): money in the bank,
+// flying under the Arch and the Eads Bridge, top speeds, stunt jumps, jobs, buying cars, flying the jets, the
+// sky rings, wanted levels, climbing, rooftops, home life and a secret or two. save.badges lists the ones earned (by
+// their place in BADGES.LIST, so add new ones at the end); save.stats keeps the running counts some of them need
+// (fences climbed, things broken at home, miles driven, places seen). Most are checked a few times a second
+// (BADGES.frame, from frameLogic); a few are given where they happen (BADGES.award: buying a car, downing the
+// helicopter, sleeping at home). Earning one shows a banner with its reward and chimes; the Badges page (the pause
+// menu, or the apartment's computer) shows them all, the secret ones hidden until earned.
+//   id, name, desc, pay (the reward), tag (the few letters on its medal), secret, test() (true once earned)
+const BADGES = { t: 0, archS: null, eadsS: null, hot: false };
+const kmiles = u => u / 16090; // (units to miles: 10 units a metre)
+BADGES.LIST = [
+  { id: 'cash1k', name: 'Pocket Change', desc: 'Have $1,000 in the bank', pay: 100, tag: '$1K', test: () => save.cash >= 1000 },
+  { id: 'cash100k', name: 'High Roller', desc: 'Have $100,000 in the bank', pay: 5000, tag: '$100K', test: () => save.cash >= 1e5 },
+  { id: 'cash1m', name: 'Millionaire', desc: 'Have $1,000,000 in the bank', pay: 50000, tag: '$1M', test: () => save.cash >= 1e6 },
+  { id: 'arch', name: 'Under the Arch', desc: 'Fly a plane under the Gateway Arch', pay: 5000, tag: 'ARCH' },
+  { id: 'archjet', name: 'Arch Threader', desc: 'Fly the F/A-18 under the Gateway Arch', pay: 10000, tag: 'JET' },
+  { id: 'archfoot', name: 'Gateway', desc: 'Walk or drive under the Gateway Arch', pay: 500, tag: 'GATE' },
+  { id: 'eads', name: 'Under the Eads', desc: 'Fly under the Eads Bridge', pay: 7500, tag: 'EADS' },
+  { id: 'ton', name: 'Ton Up', desc: 'Reach 100 mph in a car', pay: 500, tag: '100', test: () => player.car && Math.abs(player.car.u) * 0.2237 >= 100 },
+  { id: 'speed200', name: 'Speed Demon', desc: 'Reach 200 mph in a car', pay: 10000, tag: '200', test: () => player.car && Math.abs(player.car.u) * 0.2237 >= 200 },
+  { id: 'jump1', name: 'Airborne', desc: 'Find a stunt jump', pay: 250, tag: 'JMP', test: () => save.jumps.length >= 1 },
+  { id: 'jump10', name: 'Stunt Master', desc: 'Find ten stunt jumps', pay: 5000, tag: 'x10', test: () => save.jumps.length >= 10 },
+  { id: 'buycar', name: 'New Wheels', desc: 'Buy a car at a car store', pay: 1000, tag: 'NEW' },
+  { id: 'exotic', name: 'Exotic Taste', desc: 'Buy an exotic at a car store', pay: 25000, tag: 'EXO' },
+  { id: 'garage10', name: 'Collector', desc: 'Keep ten cars in your garage', pay: 10000, tag: 'x10', test: () => save.garage.length >= 10 },
+  { id: 'tank', name: 'Tank Commander', desc: 'Drive a tank', pay: 1000, tag: 'TNK', test: () => player.car && player.car.type === 'tank' },
+  { id: 'job1', name: 'First Shift', desc: 'Finish a job', pay: 250, tag: 'JOB', test: () => save.jobs >= 1 },
+  { id: 'job25', name: 'Workaholic', desc: 'Finish 25 jobs', pay: 5000, tag: 'x25', test: () => save.jobs >= 25 },
+  { id: 'fly', name: 'Wheels Up', desc: 'Take off in a plane', pay: 500, tag: 'FLY', test: () => player.plane && player.plane.air },
+  { id: 'topgun', name: 'Top Gun', desc: 'Take off in the F/A-18 at Lambert', pay: 2500, tag: 'F18', test: () => fjIn() && player.plane.air },
+  { id: 'mach', name: 'Supersonic', desc: 'Fly faster than sound in the F/A-18', pay: 5000, tag: 'M1', test: () => fjIn() && player.plane.v * 0.1 / 340.3 >= 1 },
+  { id: 'rings', name: 'Ring Master', desc: 'Fly through every sky ring', pay: 5000, tag: 'O', test: () => save.rings === (1 << RING_N) - 1 },
+  { id: 'skydive', name: 'Skydiver', desc: 'Open your parachute', pay: 500, tag: 'SKY', test: () => !!player.chute },
+  { id: 'star5', name: 'Most Wanted', desc: 'Reach five stars', pay: 2500, tag: '5★', test: () => heatLevel() >= 5 },
+  { id: 'escape', name: 'Getaway Artist', desc: 'Lose the police at four stars or more', pay: 5000, tag: 'ESC' },
+  { id: 'heli', name: 'Chopper Down', desc: 'Shoot down the police helicopter', pay: 2500, tag: 'HELI' },
+  { id: 'climb10', name: 'Free Runner', desc: 'Climb over ten fences or walls', pay: 1000, tag: 'RUN', test: () => (save.stats.climbs || 0) >= 10 },
+  { id: 'roof', name: 'Rooftops', desc: 'Stand on a rooftop', pay: 500, tag: 'TOP', test: () => !player.car && !player.plane && !INT.on && player.z > 15 && roofAt(player.x, player.y, player.z) > player.z - 1.5 },
+  { id: 'sleep', name: 'Home Sweet Home', desc: 'Sleep in your own bed', pay: 250, tag: 'ZZZ' },
+  { id: 'smash', name: 'Interior Decorator', desc: 'Break 20 things in your apartment', pay: 500, tag: '20', test: () => (save.stats.smashed || 0) >= 20 },
+  { id: 'guns', name: 'Fully Loaded', desc: 'Own every gun in the gun store', pay: 5000, tag: 'GUN', test: () => WEAPONS.every((w, i) => !w.price || hasGun(i)) },
+  { id: 'tuned', name: 'Fully Tuned', desc: 'Max out the engine, tyres and armour', pay: 5000, tag: 'MAX', test: () => save.eng >= 3 && save.tire >= 3 && save.armor >= 3 },
+  { id: 'sights', name: 'Sightseer', desc: 'Visit the Arch, Busch Stadium, Forest Park, The Hill and Lambert', pay: 2500, tag: 'STL', test: () => (save.stats.seen || 0) === 31 },
+  { id: 'miles', name: 'Road Trip', desc: 'Drive 25 miles', pay: 2500, tag: '25MI', test: () => kmiles(save.stats.dist || 0) >= 25 },
+  { id: 'nuke', name: 'Nuclear Option', desc: 'Find the F/A-18\'s secret weapon, and use it', pay: 100000, tag: '☢', secret: true },
+];
+BADGES.byId = id => BADGES.LIST.findIndex(b => b.id === id);
+BADGES.has = id => save.badges.includes(BADGES.byId(id));
+// earns a badge (once): its reward, a banner and a chime
+BADGES.award = id => {
+  const i = BADGES.byId(id), B = BADGES.LIST[i];
+  if (!B || save.badges.includes(i)) return false;
+  save.badges.push(i); save.cash += B.pay; persist();
+  bigBanner('Badge: ' + B.name, B.desc + '. Plus ' + money(B.pay), '#ffd86b', 3.6);
+  sfxBadge();
+  return true;
+};
+// adds to a running count in save.stats
+BADGES.count = (key, n) => { save.stats[key] = (save.stats[key] || 0) + (n === undefined ? 1 : n); };
+// where a point is against the Arch: how far along the line between its legs (from the middle) and how far off it
+const archFrame = (x, y) => { const A = world.arch, ca = Math.cos(A.a), sa = Math.sin(A.a), dx = x - A.x, dy = y - A.y; return [dx * ca + dy * sa, -dx * sa + dy * ca]; };
+// the Eads Bridge's stretch of the main line (FILL.main): from the first pier to the last, its deck heights and a box
+// round it, worked out the first time
+BADGES.eadsBox = () => {
+  if (BADGES._eads !== undefined) return BADGES._eads;
+  BADGES._eads = null;
+  const M = FILL.main; if (!M) return null;
+  const u = M.ups.find(q => q[3] === 'river'); if (!u) return null;
+  const A0 = u[0] + 62, A1 = u[1] - 62, L = M.line, zr = M.zAt((A0 + A1) / 2);
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (let s = A0; s <= A1; s += 20) { const q = L.at(s); x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+  BADGES._eads = { A0, A1, zr, x0: x0 - 200, y0: y0 - 200, x1: x1 + 200, y1: y1 + 200 };
+  return BADGES._eads;
+};
+// a few times a second in play: every badge's test, and the ones that watch for something happening
+BADGES.frame = dt => {
+  if (game.state !== 'play') return;
+  // (miles driven: every frame, in any car)
+  if (player.car && !player.car.dead) save.stats.dist = (save.stats.dist || 0) + Math.abs(player.car.u) * dt;
+  // under the Arch: crossing the line between its legs, below its curve (a plane in the air, or you on the ground)
+  if (world.arch) {
+    const A = world.arch, [al, ac] = archFrame(PP.x, PP.y), pl = player.plane, z = pl ? pl.z : player.car ? player.car.z : player.z;
+    const under = Math.abs(al) < A.span / 2 * 0.86 && z < A.h * (1 - (2 * al / A.span) ** 2) - 25;
+    if (BADGES.archS !== null && Math.sign(ac) !== Math.sign(BADGES.archS) && Math.abs(ac) < 120 && under) {
+      if (pl && pl.air) { BADGES.award('arch'); if (pl.type === 'fighter') BADGES.award('archjet'); }
+      else if (!pl) BADGES.award('archfoot');
+    }
+    BADGES.archS = Math.abs(ac) < 400 ? ac : null;
+  }
+  // under the Eads Bridge: a plane crossing its line between its first and last piers, below the railway deck
+  const E = BADGES.eadsBox(), pl = player.plane;
+  if (E && pl && pl.air && PP.x > E.x0 && PP.x < E.x1 && PP.y > E.y0 && PP.y < E.y1) {
+    const [s, off] = FILL.main.line.near(PP.x, PP.y);
+    if (BADGES.eadsS !== null && Math.sign(off) !== Math.sign(BADGES.eadsS) && s > E.A0 && s < E.A1 && pl.z < E.zr - 8) BADGES.award('eads');
+    BADGES.eadsS = Math.abs(off) < 300 ? off : null;
+  } else BADGES.eadsS = null;
+  // the places seen (each a bit in save.stats.seen): the Arch's grounds, Busch Stadium, Forest Park, The Hill, Lambert
+  {
+    const Z = GEO.plan.zones, u = PP.x / WORLD, v = PP.y / WORLD, inZ = n => Z.some(z => z[0] === n && u > z[1][0] && u < z[1][2] && v > z[1][1] && v < z[1][3]);
+    let seen = save.stats.seen || 0;
+    if (inZ('Gateway Arch')) seen |= 1; if (inZ('Busch Stadium') || inZ('Ballpark parking')) seen |= 2; if (inZ('Forest Park')) seen |= 4;
+    if (game.district.name === 'The Hill') seen |= 8; if (inZ('Lambert Airport')) seen |= 16;
+    save.stats.seen = seen;
+  }
+  // a getaway: four stars or more, then no stars at all without being caught (a fade is an arrest, a knockout or
+  // going home)
+  const lvl = heatLevel();
+  if (lvl >= 4) BADGES.hot = true;
+  if (game.fade) BADGES.hot = false;
+  if (BADGES.hot && game.heat <= 0.01) { BADGES.hot = false; BADGES.award('escape'); }
+  // the secret: the nuke going off (08zn_nuke.js)
+  if (NUKE.list && NUKE.list.length) BADGES.award('nuke');
+  BADGES.t -= dt;
+  if (BADGES.t > 0) return;
+  BADGES.t = 0.4;
+  for (const B of BADGES.LIST) if (B.test && !save.badges.includes(BADGES.byId(B.id)) && B.test()) BADGES.award(B.id);
+};
+// a medal's chime
+function sfxBadge() { if (!audio.ready) return; const t = audio.ctx.currentTime; [784, 988, 1175, 1568, 1976].forEach((f, k) => tone(t + k * 0.07, f, f, 0.5 - k * 0.05, 0.1, 'triangle')); }
+
+// ---- the Badges page (#badges): every badge, earned in colour, the rest dim, the secret ones hidden ----
+const badgeTier = B => B.secret ? '#b88cff' : B.pay >= 10000 ? '#ffd24a' : B.pay >= 2500 ? '#d8dde4' : '#e0995a';
+function badgeCard(B, i) {
+  const got = save.badges.includes(i), hide = B.secret && !got, card = document.createElement('div');
+  card.className = 'badge' + (got ? '' : ' off');
+  const m = document.createElement('div'); m.className = 'medal'; m.style.setProperty('--m', got ? badgeTier(B) : '#6c6478'); m.textContent = hide ? '?' : B.tag;
+  const t = document.createElement('div'), b = document.createElement('b'), d = document.createElement('span'), r = document.createElement('i');
+  b.textContent = hide ? 'Secret' : B.name; d.textContent = hide ? 'Keep exploring' : B.desc; r.textContent = (got ? 'Earned, ' : '') + money(B.pay);
+  t.append(b, d, r); card.append(m, t);
+  return card;
+}
+function renderBadges(box) {
+  box.textContent = '';
+  BADGES.LIST.forEach((B, i) => box.append(badgeCard(B, i)));
+}
+let badgesFrom = 'play';
+function openBadges() {
+  if (game.state !== 'play' && game.state !== 'paused') return;
+  badgesFrom = game.state; $('pause').classList.remove('on');
+  game.state = 'badges';
+  $('bcount').textContent = save.badges.length + ' of ' + BADGES.LIST.length + ' earned';
+  $('bcash').textContent = money(BADGES.LIST.reduce((a, B, i) => a + (save.badges.includes(i) ? B.pay : 0), 0)) + ' in rewards';
+  renderBadges($('bgrid')); $('badges').classList.add('on'); sfxJob();
+}
+function closeBadges() {
+  $('badges').classList.remove('on');
+  if (badgesFrom === 'paused') { game.state = 'paused'; $('pause').classList.add('on'); } else { game.state = 'play'; lastT = 0; }
+  try { canvas.focus({ preventScroll: true }); } catch (e) { /* optional */ }
+}
 // ---------- game state and main loop ----------
 // the time of day (game.clock, hours 0 to 24): CYCLE.run lets it run, a whole day in DAY_MINUTES real minutes,
 // at half speed from 17:00 to 19:30 so the sunset and dusk last; CYCLE.speed multiplies that (the debug panel).
@@ -39528,7 +39939,7 @@ async function boot(data) {
   // the 3D engine: shaders, the city's models and the first ground textures (08_gl.js to 08d_render.js)
   let ok = false;
   try { ok = glSetup(); } catch (e) { console.error(e); window.__phErr = window.__phErr || String(e.stack || e); gl = null; }
-  if (!ok) { gl = null; $('nogl').hidden = false; }
+  if (!ok) { gl = null; $('nogl').hidden = false; bldSolidTops(); } // (without the 3D models the buildings' own sizes)
   try { const m = localStorage.getItem(SAVE_KEY + '-cam'); if (m === 'top' || m === 'chase' || m === 'close') cam3.mode = m; } catch (e) { /* storage unavailable */ }
   loadSettings(); applySettings(); syncSettings();
   // parked cars come and go near the player (manageWorld); your home car (the orange Kestrel to begin with)
@@ -39629,7 +40040,8 @@ function resumeGame() { closeMenu(); $('pause').classList.remove('on'); game.sta
 // sees most of the map; spawning of traffic and people stays at the normal distance)
 // tex: Building textures, the materials the shader paints on the buildings (brick, stone, concrete, siding, roofs,
 // weathering; TEX in 08_gl.js): -1 Auto (follows the graphics level), 0 Off, 1 Low, 2 Medium, 3 High, 4 Ultra
-const SETTINGS = { vol: 80, gfx: -1, post: 1, spd: 1, bld: -1, rd: 0, tex: -1 };
+// aim: 0 lock-on (the red dot, K and L pick a target, J shoots), 1 mouse (aim with the mouse, click to shoot: MOUSE)
+const SETTINGS = { vol: 80, gfx: -1, post: 1, spd: 1, bld: -1, rd: 0, tex: -1, aim: 0 };
 const TEX_NAMES = ['Off', 'Low', 'Medium', 'High', 'Ultra'];
 const RD_NAMES = ['Normal', 'Far', 'Very far', 'Extreme', 'Stupid far'], RD_MUL = [1, 1.7, 2.8, 5, 12];
 // (Stupid far sees the whole region from anywhere: the haze ends past the far corner of the map, RD_ALL, and the
@@ -39650,6 +40062,7 @@ function loadSettings() {
   try { const o = JSON.parse(localStorage.getItem(SAVE_KEY + '-set') || '{}'); for (const k of Object.keys(SETTINGS)) if (typeof o[k] === 'number') SETTINGS[k] = o[k]; } catch (e) { /* storage unavailable */ }
   SETTINGS.vol = clamp(SETTINGS.vol, 0, 100); if (!(SETTINGS.gfx >= -1 && SETTINGS.gfx <= 3)) SETTINGS.gfx = -1; if (!(SETTINGS.bld >= -1 && SETTINGS.bld <= 3)) SETTINGS.bld = -1; if (!(SETTINGS.rd >= 0 && SETTINGS.rd < RD_MUL.length)) SETTINGS.rd = 0;
   if (!(SETTINGS.tex >= -1 && SETTINGS.tex <= 4)) SETTINGS.tex = -1;
+  SETTINGS.aim = SETTINGS.aim === 1 ? 1 : 0;
 }
 function saveSettings() { try { localStorage.setItem(SAVE_KEY + '-set', JSON.stringify(SETTINGS)); } catch (e) { /* storage unavailable */ } }
 function applySettings() {
@@ -39665,6 +40078,7 @@ function syncSettings() {
   $('texb').textContent = SETTINGS.tex < 0 ? 'Auto' : TEX_NAMES[SETTINGS.tex];
   $('postb').textContent = SETTINGS.post ? 'On' : 'Off';
   $('spdb').textContent = SETTINGS.spd ? 'On' : 'Off';
+  $('aimb').textContent = SETTINGS.aim ? 'Mouse' : 'Lock-on';
   syncCamButton();
 }
 function openMenu(id) {
@@ -39924,6 +40338,7 @@ function handleEdges() {
   if (game.state === 'title') return; // the title menu has its own keys (startTitle)
   if (game.state === 'dealer') { DEALER.keys(has); return; } // (the car store's menu, 08dd_dealers.js)
   if (game.state === 'pc') { if (has('Escape') || has('Backspace') || has('KeyP')) INT.closePC(); return; } // (the apartment's computer)
+  if (game.state === 'badges') { if (has('Escape') || has('Backspace') || has('KeyP')) closeBadges(); return; } // (the Badges page)
   if (game.state === 'shop') {
     if (has('Escape') || has('KeyP') || has('Backspace')) closeShop();
     for (let k = 1; k <= 5; k++) if (has('Digit' + k) || has('Numpad' + k)) buyItem(k - 1);
@@ -39939,6 +40354,8 @@ function handleEdges() {
     for (let k = 1; k <= 9; k++) if (has('Digit' + k) || has('Numpad' + k)) buyGun(k - 1);
     return;
   }
+  // (the Esc that let the mouse go has paused the game already: it does not also resume it)
+  if (has('Escape') && game.state === 'paused' && performance.now() - (MOUSE.unlockT || 0) < 400) return;
   if (has('Escape') || has('KeyP')) { if (game.state === 'play') pauseGame(); else if (game.state === 'paused') resumeGame(); else if (game.state === 'map') game.state = 'play'; return; }
   if (has('Backquote') && game.state !== 'title') { toggleDebug(); return; }
   if (has('KeyM')) { if (game.state === 'play') openMap(); else if (game.state === 'map') game.state = 'play'; return; }
@@ -40018,6 +40435,7 @@ function frameLogic(dt) {
   updateJob(dt);
   checkMarkers();
   checkShop();
+  BADGES.frame(dt); // (badges, 09d_badges.js)
   DEALER.update(dt); // (a car stopped in a car store's bay opens it)
   game.markerT -= dt;
   if (game.markerT <= 0) { refillMarkers(); game.markerT = 2; }
@@ -40130,6 +40548,7 @@ function runFrame(now) {
       frameLogic(dt);
     }
     DEALER.frame(dt); // (the store's turntable and showroom camera while its menu is open)
+    MOUSE.frame(dt);
     updateCamera(dt);
     updateAudio(dt);
     render();
@@ -40142,8 +40561,59 @@ function runFrame(now) {
 // ---------- mouse ----------
 // dragging with the mouse looks around in the chase view; the camera swings back once you drive off.
 // With the city map open, the mouse drags the map and clicks its buttons instead.
+// ---------- mouse aiming (Settings, Aiming: Mouse) ----------
+// A click on the game takes the mouse (pointer lock); then moving it turns the camera and tilts it up and down, a
+// crosshair sits in the middle of the picture, the left button shoots whatever is under it (MOUSE.pick, which the
+// red dot marks: updateLock) or straight ahead, and the right button brings the camera in to aim. Esc lets the mouse
+// go and pauses the game. In the overhead view, a plane or the fighter jet the mouse works as before.
+const MOUSE = { locked: false, fire: false, aim: false, aimK: 0, pitch: -0.02, idle: 9, sens: 0.0026 };
+MOUSE.on = () => SETTINGS.aim === 1;
+MOUSE.active = () => MOUSE.on() && MOUSE.locked && game.state === 'play' && cam3.mode !== 'top' && !player.plane;
+MOUSE.firing = () => MOUSE.fire && MOUSE.active();
+MOUSE.frame = dt => {
+  MOUSE.idle += dt;
+  MOUSE.aimK += ((MOUSE.aim && MOUSE.active() ? 1 : 0) - MOUSE.aimK) * (1 - Math.exp(-dt * 10));
+  if (!MOUSE.locked) { MOUSE.fire = false; MOUSE.aim = false; }
+  // (a menu, the map or the overhead view needs the cursor back)
+  else if (game.state !== 'play' || cam3.mode === 'top' || !MOUSE.on()) try { document.exitPointerLock(); } catch (e) { /* optional */ }
+};
+// what is under the crosshair: of everything the red dot could go on (in range, in sight), the one nearest the middle
+// of the picture, within a small circle round it (nearer things first where two are about as close)
+MOUSE.pick = () => {
+  const [ox, oy] = shooterPos(), cx = view.w / 2, cy = view.h / 2, R = Math.max(30, view.h * 0.06);
+  let best = null, bs = 1e9;
+  for (const o of lockCandidates(ox, oy, lockRange())) {
+    const [x, y] = lockPos(o), q = w2s(x, lockHeight(o), y);
+    if (q[2] <= 0) continue;
+    const d = Math.hypot(q[0] - cx, q[1] - cy); if (d > R) continue;
+    const s = d + Math.hypot(x - ox, y - oy) * 0.01;
+    if (s < bs) { bs = s; best = o; }
+  }
+  return best;
+};
+document.addEventListener('pointerlockchange', () => {
+  MOUSE.locked = document.pointerLockElement === canvas; MOUSE.unlockT = performance.now();
+  // (Esc lets the mouse go: the game pauses, as a shooter does)
+  if (!MOUSE.locked && game.state === 'play' && MOUSE.on() && !game.fade) pauseGame();
+});
+document.addEventListener('mousemove', e => {
+  if (!MOUSE.locked || game.state !== 'play') return;
+  const dx = (e.movementX || 0) * MOUSE.sens, dy = (e.movementY || 0) * MOUSE.sens;
+  if (Math.abs(dx) + Math.abs(dy) > 0) MOUSE.idle = 0;
+  if (fjIn()) { if (FJ.view === 'cockpit') { FJ.ckYaw = clamp(FJ.ckYaw + dx, -1.9, 1.9); FJ.ckPitch = clamp(FJ.ckPitch - dy, -0.6, 0.9); } else cam3.orbit = angNorm(cam3.orbit + dx); return; }
+  if (player.car || player.plane) { cam3.orbit = angNorm(cam3.orbit + dx); MOUSE.pitch = clamp(MOUSE.pitch - dy, -0.9, 0.6); return; }
+  cam3.yaw = angNorm(cam3.yaw + dx);
+  if (INT.on) INT.pitch = clamp(INT.pitch - dy, -1.0, 0.75); else MOUSE.pitch = clamp(MOUSE.pitch - dy, -0.9, 0.6);
+});
+addEventListener('mouseup', e => { if (e.button === 0) MOUSE.fire = false; if (e.button === 2) MOUSE.aim = false; });
 canvas.addEventListener('pointerdown', e => {
   if (game.state === 'map') { e.preventDefault(); mapPointer('down', e); try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* optional */ } return; }
+  // mouse aiming: the first click takes the mouse; after that the left button shoots and the right aims
+  if (MOUSE.on() && game.state === 'play' && cam3.mode !== 'top') {
+    if (!MOUSE.locked) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (er) { /* optional */ } toastOnce('Mouse aiming: move to aim, left click shoots, right click zooms. Esc lets go', 5); return; }
+    if (e.button === 0) MOUSE.fire = true; if (e.button === 2) MOUSE.aim = true;
+    e.preventDefault(); return;
+  }
   if (e.button === 0 && game.state === 'play' && (cam3.mode !== 'top' || fjIn())) { cam3.drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* optional */ } }
 });
 canvas.addEventListener('pointermove', e => {
@@ -40336,17 +40806,20 @@ $('texb').addEventListener('click', () => { SETTINGS.tex = SETTINGS.tex >= 4 ? -
 $('gfxb').addEventListener('click', () => { SETTINGS.gfx = SETTINGS.gfx >= 3 ? -1 : SETTINGS.gfx + 1; saveSettings(); applySettings(); perf.t = perf.n = 0; perf.wait = 2; syncSettings(); });
 $('postb').addEventListener('click', () => { SETTINGS.post = SETTINGS.post ? 0 : 1; saveSettings(); applySettings(); syncSettings(); });
 $('spdb').addEventListener('click', () => { SETTINGS.spd = SETTINGS.spd ? 0 : 1; saveSettings(); syncSettings(); });
+$('aimb').addEventListener('click', () => { SETTINGS.aim = SETTINGS.aim ? 0 : 1; saveSettings(); syncSettings(); if (!SETTINGS.aim && document.pointerLockElement) document.exitPointerLock(); });
 for (const [b, m] of [['setb', 'settings'], ['psetb', 'settings'], ['ctlb', 'controls'], ['pctlb', 'controls']]) $(b).addEventListener('click', () => openMenu(m));
 $('setback').addEventListener('click', closeMenu);
 $('ctlback').addEventListener('click', closeMenu);
 $('reset').addEventListener('click', () => {
   if (!resetArmed || performance.now() - resetArmed > 3000) { resetArmed = performance.now(); $('reset').textContent = 'Click again to reset'; return; }
-  Object.assign(save, { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0 }); player.weapon = 0;
+  Object.assign(save, { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0, badges: [], stats: {} }); player.weapon = 0;
   persist(); resetArmed = 0; $('reset').textContent = 'Progress reset';
 });
 $('camb').addEventListener('click', () => { setCamMode(); syncCamButton(); });
 $('homeb').addEventListener('click', () => { resumeGame(); goHome(); });
 $('garb').addEventListener('click', () => openGarage());
+$('badgeb').addEventListener('click', () => openBadges());
+$('bleave').addEventListener('click', () => closeBadges());
 $('galeave').addEventListener('click', () => closeGarage());
 function syncCamButton() { $('camb').textContent = { chase: 'Chase', close: 'Close', top: 'Overhead' }[cam3.mode] || 'Chase'; }
 $('sleave').addEventListener('click', closeShop);
@@ -40368,7 +40841,7 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

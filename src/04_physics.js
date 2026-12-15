@@ -235,7 +235,8 @@ function circleVsTiles(px, py, r, waterSolid, out, z) {
     const k = gy * n + gx, LB = W.cB[k], LW = W.cW[k];
     if (LB) for (const i of LB) {
       const b = W.buildings[i];
-      if (b.stamp === wallStamp || z > b.H + 4) continue;
+      // (solid all the way up to its real top, b.cTop; on its roof, b.roofZ, you walk or drive freely: bldSolidTops)
+      if (b.stamp === wallStamp || z > (b.cTop || b.H) + 4 || z >= b.roofZ - 3) continue;
       b.stamp = wallStamp;
       const dx = px - b.x, dy = py - b.y, lx = dx * b.ca + dy * b.sa, ly = -dx * b.sa + dy * b.ca;
       if (Math.abs(lx) > b.hw + r || Math.abs(ly) > b.hd + r) continue;
@@ -271,6 +272,45 @@ function circleVsTiles(px, py, r, waterSolid, out, z) {
   fillTrainPen(px, py, r, z); // (the trains, 08z_fill.js)
   if (_cb > 0) { out.pen = _cb; out.nx = _cnx; out.ny = _cny; return true; }
   return false;
+}
+// Each building's real top and its roof, worked out once the 3D models exist (glSetup, or boot without them): the
+// drawn model's top (a designed building's crown, D.top; a landmark's spire, b.top3) is how high it is solid
+// (b.cTop, circleVsTiles) and how high planes crash into it (world.hgt), and its roof (b.roofZ: a flat roof's
+// height, half way up a pitched one) is a surface you can land, walk and drive on (roofAt, used by groundAt). The
+// stadium's open bowl, the Arch's legs and fountains have no roof to stand on.
+function bldSolidTops() {
+  const W = world;
+  for (const b of W.buildings) {
+    const D = b.proto && typeof BLD !== 'undefined' && BLD[b.proto];
+    let top, roof;
+    if (D) { const k = b.H / D.h; top = (D.top || D.h) * k; roof = (D.eave ? (D.eave + D.h) / 2 : D.h) * k; }
+    else if (b.top3) { top = b.top3; roof = b.H; }
+    else { top = b.H + (b.ridge || 0) + (b.spire || 0); roof = b.H + (b.ridge || 0) * 0.5; }
+    b.cTop = Math.max(b.H, top);
+    b.roofZ = b.kind === 'stadium' || b.kind === 'leg' || b.kind === 'fountain' || b.kind === 'reserve' || b.hollow ? 1e9 : roof;
+    if (b.kind === 'reserve') continue;
+    // (the height map over it, for planes and the camera: its real top)
+    const r = Math.hypot(b.hw, b.hd), h = Math.round(b.cTop);
+    for (let ty = Math.max(0, Math.floor((b.y - r) / T)); ty <= Math.min(MAP - 1, Math.floor((b.y + r) / T)); ty++) for (let tx = Math.max(0, Math.floor((b.x - r) / T)); tx <= Math.min(MAP - 1, Math.floor((b.x + r) / T)); tx++) {
+      const dx = (tx + 0.5) * T - b.x, dy = (ty + 0.5) * T - b.y, lx = dx * b.ca + dy * b.sa, ly = -dx * b.sa + dy * b.ca;
+      if (Math.abs(lx) < b.hw - 4 && Math.abs(ly) < b.hd - 4 && W.hgt[ty * MAP + tx] < h) W.hgt[ty * MAP + tx] = h;
+    }
+  }
+}
+// the highest roof under x, y that something at height z can be on (no higher than it can step up, 14), or -1e9
+function roofAt(x, y, z) {
+  const W = world; if (!W.cB) return -1e9;
+  const CG = W.CG, n = W.CGN, gx = Math.floor(x / CG), gy = Math.floor(y / CG);
+  if (gx < 0 || gy < 0 || gx >= n || gy >= n) return -1e9;
+  const L = W.cB[gy * n + gx]; if (!L) return -1e9;
+  let best = -1e9;
+  for (const i of L) {
+    const b = W.buildings[i], rz = b.roofZ;
+    if (!(rz > 0) || rz > z + 14 || rz <= best) continue;
+    const dx = x - b.x, dy = y - b.y, lx = dx * b.ca + dy * b.sa, ly = -dx * b.sa + dy * b.ca;
+    if (Math.abs(lx) <= b.hw && Math.abs(ly) <= b.hd) best = rz;
+  }
+  return best;
 }
 function circleVsTrees(px, py, r, out) {
   let best = 0, nx = 0, ny = 0;

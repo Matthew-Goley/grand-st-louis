@@ -148,6 +148,7 @@ function drawHUD() {
     if (L.vehicle) { if (player.plane) drawPlaneCard(L.vehicle.x, L.vehicle.y); else drawCarCard(L.vehicle.x, L.vehicle.y); }
   }
   if (fjIn() && game.state !== 'map') drawFighterHUD(); // (09b_fighter_hud.js)
+  if (MOUSE.active() && game.state === 'play') drawCrosshair(L.W / 2, L.H / 2);
   const narrow = L.W < 820, topY = narrow ? 104 : 14, maxW = narrow ? L.W - 28 : Math.max(300, L.W - 560);
   const objH = drawObjective(L.W / 2, topY, maxW);
   drawToasts(L.W / 2, topY + (objH ? objH + 10 : 0), maxW);
@@ -313,6 +314,18 @@ function drawPlaneCard(x, y) {
   const stall = p.air && p.v < p.T.stall + 10 && Math.floor(game.time * 4) % 2;
   ctx.textAlign = 'right'; ctx.font = hudFont(900, 14); ctx.fillStyle = stall ? UI.bad : '#ffffff'; ctx.fillText(stall ? 'STALL' : ft + ' ft', x + w - 18, y + 31); ctx.textAlign = 'left';
   cardBar(x + 136, y + 60, w - 154, 'Throttle', p.thr, UI.cool);
+}
+// mouse aiming's crosshair in the middle of the picture: four short strokes round a dot, red over a target
+function drawCrosshair(x, y) {
+  const on = !!lock.t, g = 4 + 3 * (1 - MOUSE.aimK) + (player.fireT > 0 ? 2 : 0), l = 7;
+  ctx.save(); ctx.lineCap = 'round';
+  for (const [w, col] of [[4, 'rgba(10,6,20,0.6)'], [2, on ? '#ff3b3b' : '#ffffff']]) {
+    ctx.lineWidth = w; ctx.strokeStyle = col; ctx.beginPath();
+    ctx.moveTo(x - g - l, y); ctx.lineTo(x - g, y); ctx.moveTo(x + g, y); ctx.lineTo(x + g + l, y);
+    ctx.moveTo(x, y - g - l); ctx.lineTo(x, y - g); ctx.moveTo(x, y + g); ctx.lineTo(x, y + g + l); ctx.stroke();
+  }
+  ctx.fillStyle = on ? '#ff3b3b' : '#ffffff'; circle(x, y, 1.6);
+  ctx.restore();
 }
 function drawDistrict(L) {
   const D = game.district;

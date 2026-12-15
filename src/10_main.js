@@ -38,7 +38,7 @@ async function boot(data) {
   // the 3D engine: shaders, the city's models and the first ground textures (08_gl.js to 08d_render.js)
   let ok = false;
   try { ok = glSetup(); } catch (e) { console.error(e); window.__phErr = window.__phErr || String(e.stack || e); gl = null; }
-  if (!ok) { gl = null; $('nogl').hidden = false; }
+  if (!ok) { gl = null; $('nogl').hidden = false; bldSolidTops(); } // (without the 3D models the buildings' own sizes)
   try { const m = localStorage.getItem(SAVE_KEY + '-cam'); if (m === 'top' || m === 'chase' || m === 'close') cam3.mode = m; } catch (e) { /* storage unavailable */ }
   loadSettings(); applySettings(); syncSettings();
   // parked cars come and go near the player (manageWorld); your home car (the orange Kestrel to begin with)
@@ -139,7 +139,8 @@ function resumeGame() { closeMenu(); $('pause').classList.remove('on'); game.sta
 // sees most of the map; spawning of traffic and people stays at the normal distance)
 // tex: Building textures, the materials the shader paints on the buildings (brick, stone, concrete, siding, roofs,
 // weathering; TEX in 08_gl.js): -1 Auto (follows the graphics level), 0 Off, 1 Low, 2 Medium, 3 High, 4 Ultra
-const SETTINGS = { vol: 80, gfx: -1, post: 1, spd: 1, bld: -1, rd: 0, tex: -1 };
+// aim: 0 lock-on (the red dot, K and L pick a target, J shoots), 1 mouse (aim with the mouse, click to shoot: MOUSE)
+const SETTINGS = { vol: 80, gfx: -1, post: 1, spd: 1, bld: -1, rd: 0, tex: -1, aim: 0 };
 const TEX_NAMES = ['Off', 'Low', 'Medium', 'High', 'Ultra'];
 const RD_NAMES = ['Normal', 'Far', 'Very far', 'Extreme', 'Stupid far'], RD_MUL = [1, 1.7, 2.8, 5, 12];
 // (Stupid far sees the whole region from anywhere: the haze ends past the far corner of the map, RD_ALL, and the
@@ -160,6 +161,7 @@ function loadSettings() {
   try { const o = JSON.parse(localStorage.getItem(SAVE_KEY + '-set') || '{}'); for (const k of Object.keys(SETTINGS)) if (typeof o[k] === 'number') SETTINGS[k] = o[k]; } catch (e) { /* storage unavailable */ }
   SETTINGS.vol = clamp(SETTINGS.vol, 0, 100); if (!(SETTINGS.gfx >= -1 && SETTINGS.gfx <= 3)) SETTINGS.gfx = -1; if (!(SETTINGS.bld >= -1 && SETTINGS.bld <= 3)) SETTINGS.bld = -1; if (!(SETTINGS.rd >= 0 && SETTINGS.rd < RD_MUL.length)) SETTINGS.rd = 0;
   if (!(SETTINGS.tex >= -1 && SETTINGS.tex <= 4)) SETTINGS.tex = -1;
+  SETTINGS.aim = SETTINGS.aim === 1 ? 1 : 0;
 }
 function saveSettings() { try { localStorage.setItem(SAVE_KEY + '-set', JSON.stringify(SETTINGS)); } catch (e) { /* storage unavailable */ } }
 function applySettings() {
@@ -175,6 +177,7 @@ function syncSettings() {
   $('texb').textContent = SETTINGS.tex < 0 ? 'Auto' : TEX_NAMES[SETTINGS.tex];
   $('postb').textContent = SETTINGS.post ? 'On' : 'Off';
   $('spdb').textContent = SETTINGS.spd ? 'On' : 'Off';
+  $('aimb').textContent = SETTINGS.aim ? 'Mouse' : 'Lock-on';
   syncCamButton();
 }
 function openMenu(id) {
@@ -434,6 +437,7 @@ function handleEdges() {
   if (game.state === 'title') return; // the title menu has its own keys (startTitle)
   if (game.state === 'dealer') { DEALER.keys(has); return; } // (the car store's menu, 08dd_dealers.js)
   if (game.state === 'pc') { if (has('Escape') || has('Backspace') || has('KeyP')) INT.closePC(); return; } // (the apartment's computer)
+  if (game.state === 'badges') { if (has('Escape') || has('Backspace') || has('KeyP')) closeBadges(); return; } // (the Badges page)
   if (game.state === 'shop') {
     if (has('Escape') || has('KeyP') || has('Backspace')) closeShop();
     for (let k = 1; k <= 5; k++) if (has('Digit' + k) || has('Numpad' + k)) buyItem(k - 1);
@@ -449,6 +453,8 @@ function handleEdges() {
     for (let k = 1; k <= 9; k++) if (has('Digit' + k) || has('Numpad' + k)) buyGun(k - 1);
     return;
   }
+  // (the Esc that let the mouse go has paused the game already: it does not also resume it)
+  if (has('Escape') && game.state === 'paused' && performance.now() - (MOUSE.unlockT || 0) < 400) return;
   if (has('Escape') || has('KeyP')) { if (game.state === 'play') pauseGame(); else if (game.state === 'paused') resumeGame(); else if (game.state === 'map') game.state = 'play'; return; }
   if (has('Backquote') && game.state !== 'title') { toggleDebug(); return; }
   if (has('KeyM')) { if (game.state === 'play') openMap(); else if (game.state === 'map') game.state = 'play'; return; }
@@ -528,6 +534,7 @@ function frameLogic(dt) {
   updateJob(dt);
   checkMarkers();
   checkShop();
+  BADGES.frame(dt); // (badges, 09d_badges.js)
   DEALER.update(dt); // (a car stopped in a car store's bay opens it)
   game.markerT -= dt;
   if (game.markerT <= 0) { refillMarkers(); game.markerT = 2; }
@@ -640,6 +647,7 @@ function runFrame(now) {
       frameLogic(dt);
     }
     DEALER.frame(dt); // (the store's turntable and showroom camera while its menu is open)
+    MOUSE.frame(dt);
     updateCamera(dt);
     updateAudio(dt);
     render();
@@ -652,8 +660,59 @@ function runFrame(now) {
 // ---------- mouse ----------
 // dragging with the mouse looks around in the chase view; the camera swings back once you drive off.
 // With the city map open, the mouse drags the map and clicks its buttons instead.
+// ---------- mouse aiming (Settings, Aiming: Mouse) ----------
+// A click on the game takes the mouse (pointer lock); then moving it turns the camera and tilts it up and down, a
+// crosshair sits in the middle of the picture, the left button shoots whatever is under it (MOUSE.pick, which the
+// red dot marks: updateLock) or straight ahead, and the right button brings the camera in to aim. Esc lets the mouse
+// go and pauses the game. In the overhead view, a plane or the fighter jet the mouse works as before.
+const MOUSE = { locked: false, fire: false, aim: false, aimK: 0, pitch: -0.02, idle: 9, sens: 0.0026 };
+MOUSE.on = () => SETTINGS.aim === 1;
+MOUSE.active = () => MOUSE.on() && MOUSE.locked && game.state === 'play' && cam3.mode !== 'top' && !player.plane;
+MOUSE.firing = () => MOUSE.fire && MOUSE.active();
+MOUSE.frame = dt => {
+  MOUSE.idle += dt;
+  MOUSE.aimK += ((MOUSE.aim && MOUSE.active() ? 1 : 0) - MOUSE.aimK) * (1 - Math.exp(-dt * 10));
+  if (!MOUSE.locked) { MOUSE.fire = false; MOUSE.aim = false; }
+  // (a menu, the map or the overhead view needs the cursor back)
+  else if (game.state !== 'play' || cam3.mode === 'top' || !MOUSE.on()) try { document.exitPointerLock(); } catch (e) { /* optional */ }
+};
+// what is under the crosshair: of everything the red dot could go on (in range, in sight), the one nearest the middle
+// of the picture, within a small circle round it (nearer things first where two are about as close)
+MOUSE.pick = () => {
+  const [ox, oy] = shooterPos(), cx = view.w / 2, cy = view.h / 2, R = Math.max(30, view.h * 0.06);
+  let best = null, bs = 1e9;
+  for (const o of lockCandidates(ox, oy, lockRange())) {
+    const [x, y] = lockPos(o), q = w2s(x, lockHeight(o), y);
+    if (q[2] <= 0) continue;
+    const d = Math.hypot(q[0] - cx, q[1] - cy); if (d > R) continue;
+    const s = d + Math.hypot(x - ox, y - oy) * 0.01;
+    if (s < bs) { bs = s; best = o; }
+  }
+  return best;
+};
+document.addEventListener('pointerlockchange', () => {
+  MOUSE.locked = document.pointerLockElement === canvas; MOUSE.unlockT = performance.now();
+  // (Esc lets the mouse go: the game pauses, as a shooter does)
+  if (!MOUSE.locked && game.state === 'play' && MOUSE.on() && !game.fade) pauseGame();
+});
+document.addEventListener('mousemove', e => {
+  if (!MOUSE.locked || game.state !== 'play') return;
+  const dx = (e.movementX || 0) * MOUSE.sens, dy = (e.movementY || 0) * MOUSE.sens;
+  if (Math.abs(dx) + Math.abs(dy) > 0) MOUSE.idle = 0;
+  if (fjIn()) { if (FJ.view === 'cockpit') { FJ.ckYaw = clamp(FJ.ckYaw + dx, -1.9, 1.9); FJ.ckPitch = clamp(FJ.ckPitch - dy, -0.6, 0.9); } else cam3.orbit = angNorm(cam3.orbit + dx); return; }
+  if (player.car || player.plane) { cam3.orbit = angNorm(cam3.orbit + dx); MOUSE.pitch = clamp(MOUSE.pitch - dy, -0.9, 0.6); return; }
+  cam3.yaw = angNorm(cam3.yaw + dx);
+  if (INT.on) INT.pitch = clamp(INT.pitch - dy, -1.0, 0.75); else MOUSE.pitch = clamp(MOUSE.pitch - dy, -0.9, 0.6);
+});
+addEventListener('mouseup', e => { if (e.button === 0) MOUSE.fire = false; if (e.button === 2) MOUSE.aim = false; });
 canvas.addEventListener('pointerdown', e => {
   if (game.state === 'map') { e.preventDefault(); mapPointer('down', e); try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* optional */ } return; }
+  // mouse aiming: the first click takes the mouse; after that the left button shoots and the right aims
+  if (MOUSE.on() && game.state === 'play' && cam3.mode !== 'top') {
+    if (!MOUSE.locked) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (er) { /* optional */ } toastOnce('Mouse aiming: move to aim, left click shoots, right click zooms. Esc lets go', 5); return; }
+    if (e.button === 0) MOUSE.fire = true; if (e.button === 2) MOUSE.aim = true;
+    e.preventDefault(); return;
+  }
   if (e.button === 0 && game.state === 'play' && (cam3.mode !== 'top' || fjIn())) { cam3.drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* optional */ } }
 });
 canvas.addEventListener('pointermove', e => {
@@ -846,17 +905,20 @@ $('texb').addEventListener('click', () => { SETTINGS.tex = SETTINGS.tex >= 4 ? -
 $('gfxb').addEventListener('click', () => { SETTINGS.gfx = SETTINGS.gfx >= 3 ? -1 : SETTINGS.gfx + 1; saveSettings(); applySettings(); perf.t = perf.n = 0; perf.wait = 2; syncSettings(); });
 $('postb').addEventListener('click', () => { SETTINGS.post = SETTINGS.post ? 0 : 1; saveSettings(); applySettings(); syncSettings(); });
 $('spdb').addEventListener('click', () => { SETTINGS.spd = SETTINGS.spd ? 0 : 1; saveSettings(); syncSettings(); });
+$('aimb').addEventListener('click', () => { SETTINGS.aim = SETTINGS.aim ? 0 : 1; saveSettings(); syncSettings(); if (!SETTINGS.aim && document.pointerLockElement) document.exitPointerLock(); });
 for (const [b, m] of [['setb', 'settings'], ['psetb', 'settings'], ['ctlb', 'controls'], ['pctlb', 'controls']]) $(b).addEventListener('click', () => openMenu(m));
 $('setback').addEventListener('click', closeMenu);
 $('ctlback').addEventListener('click', closeMenu);
 $('reset').addEventListener('click', () => {
   if (!resetArmed || performance.now() - resetArmed > 3000) { resetArmed = performance.now(); $('reset').textContent = 'Click again to reset'; return; }
-  Object.assign(save, { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0 }); player.weapon = 0;
+  Object.assign(save, { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0, badges: [], stats: {} }); player.weapon = 0;
   persist(); resetArmed = 0; $('reset').textContent = 'Progress reset';
 });
 $('camb').addEventListener('click', () => { setCamMode(); syncCamButton(); });
 $('homeb').addEventListener('click', () => { resumeGame(); goHome(); });
 $('garb').addEventListener('click', () => openGarage());
+$('badgeb').addEventListener('click', () => openBadges());
+$('bleave').addEventListener('click', () => closeBadges());
 $('galeave').addEventListener('click', () => closeGarage());
 function syncCamButton() { $('camb').textContent = { chase: 'Chase', close: 'Close', top: 'Overhead' }[cam3.mode] || 'Chase'; }
 $('sleave').addEventListener('click', closeShop);
@@ -878,7 +940,7 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

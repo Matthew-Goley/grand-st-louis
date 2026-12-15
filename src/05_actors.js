@@ -246,6 +246,7 @@ function updatePP() {
   else { PP.x = player.x; PP.y = player.y; PP.vx = player.vx; PP.vy = player.vy; PP.foot = true; }
 }
 function updatePlayerFoot(dt) {
+  if (player.climb) { updateClimb(dt); return; } // (climbing over a fence or up onto a roof)
   playerGravity(dt);
   if (player.chute) { chuteMove(dt); return; } // (gliding under the parachute)
   if (player.down > 0) {
@@ -265,6 +266,8 @@ function updatePlayerFoot(dt) {
   player.vx = lerp(player.vx, mx * spd, k); player.vy = lerp(player.vy, my * spd, k);
   if (m > 0.1) player.anim += dt * Math.hypot(player.vx, player.vy) * 0.25;
   if ((player.aimT > 0 || playerPointing()) && lock.t && !game.fade) { const [tx, ty] = lockPos(lock.t); player.dir = turnToward(player.dir, Math.atan2(ty - player.y, tx - player.x), dt * 18); }
+  // (mouse aiming: while you aim or shoot you face where the crosshair is, walking sideways if need be)
+  else if (MOUSE.active() && (MOUSE.aim || ctl.fire || player.aimT > 0)) player.dir = turnToward(player.dir, camYaw(), dt * 18);
   else if (m > 0.1) player.dir = turnToward(player.dir, Math.atan2(my, mx), dt * 14);
   moveBody(player, player.vx * dt, player.vy * dt, 6);
 }
@@ -276,15 +279,81 @@ function playerGravity(dt) {
   const gz = groundAt(player.x, player.y, player.z + 2);
   const jump = ctl.hand && !player.jumpHeld;
   player.jumpHeld = ctl.hand;
+  if (jump && tryClimb()) return; // (Space at a fence, a wall or a roof's edge in front of you climbs it)
   if (chuteGravity(dt, jump)) return; // (the parachute: opening it, and sinking under it, 08zq_chute.js)
-  if (jump && player.z <= gz + 0.5 && player.down <= 0 && !game.fade) { player.vz = 150; sfxThud(0.15, player.x, player.y); }
+  // (a running jump goes higher)
+  if (jump && player.z <= gz + 0.5 && player.down <= 0 && !game.fade) { player.vz = ctl.boost && Math.hypot(player.vx, player.vy) > 90 ? 180 : 150; player.jumpT = game.time; sfxThud(0.15, player.x, player.y); }
   player.vz -= GRAV * dt; player.z += player.vz * dt;
   if (player.z <= gz) {
     const imp = -player.vz;
     player.z = gz; player.vz = 0;
     if (imp > 330) { addShake(14); toast('You hit the ground hard', 3); knockOut(); }
+    // (landing running, you roll out of a drop that would otherwise hurt)
+    else if (imp > 230 && Math.hypot(player.vx, player.vy) > 90) { addShake(4); sfxThud(0.4, player.x, player.y); }
     else if (imp > 230) { hurtPlayer((imp - 230) * 0.4); player.down = 0.9; addShake(8); }
   }
+}
+// ---------- climbing ----------
+// Jump at a fence or a wall and press Space again while you are up against it and you climb over it to the far side;
+// at the edge of something wide (a building's roof, a thick wall) you pull yourself up onto it. From the ground you
+// climb straight up to CLIMB.ground; with a jump, up to CLIMB.reach above your feet.
+const CLIMB = { reach: 36, ground: 24 };
+// what stands in your way right in front of you at your height: { top, thin, th (half its thickness), nx, ny (the way
+// out of it toward you), d (how far its face is) }, the tallest such thing, or null
+function climbProbe() {
+  const W = world, z = player.z, ca = Math.cos(player.dir), sa = Math.sin(player.dir), px = player.x + ca * 9, py = player.y + sa * 9;
+  let best = null;
+  const take = o => { if (!best || o.top > best.top) best = o; };
+  const CG = W.CG, n = W.CGN;
+  for (let gy = Math.floor((py - 30) / CG); gy <= Math.floor((py + 30) / CG); gy++) for (let gx = Math.floor((px - 30) / CG); gx <= Math.floor((px + 30) / CG); gx++) {
+    if (gx < 0 || gy < 0 || gx >= n || gy >= n) continue;
+    const k = gy * n + gx;
+    for (const i of W.cW[k] || []) {
+      const w = W.walls[i];
+      // (not a cut's or a tunnel's walls, nor a pier or a column: their tops are the undersides of roads)
+      if (z + 4 < w[4] - 6 || z > w[4] + w[5] || w[7] === 'trench' || w[7] === 'pier' || w[7] === 'leg') continue;
+      const ax = w[0], ay = w[1], ex = w[2] - ax, ey = w[3] - ay, l2 = ex * ex + ey * ey, t = l2 > 0 ? clamp(((px - ax) * ex + (py - ay) * ey) / l2, 0, 1) : 0;
+      const qx = ax + ex * t, qy = ay + ey * t, dp = Math.hypot(px - qx, py - qy) - w[6];
+      if (dp > 6) continue;
+      const vx = player.x - qx, vy = player.y - qy, vl = Math.hypot(vx, vy) || 1;
+      take({ top: w[4] + w[5], thin: w[6] < 9, th: w[6], nx: vx / vl, ny: vy / vl, d: Math.max(0, vl - w[6]) });
+    }
+    for (const i of W.cB[k] || []) {
+      const b = W.buildings[i];
+      if (!(b.roofZ < 1e8) || z >= b.roofZ - 3) continue;
+      const dx = px - b.x, dy = py - b.y, lx = dx * b.ca + dy * b.sa, ly = -dx * b.sa + dy * b.ca;
+      if (Math.abs(lx) > b.hw + 3 || Math.abs(ly) > b.hd + 3) continue;
+      // (its nearest face to you, and the way out of it)
+      const ux = (player.x - b.x) * b.ca + (player.y - b.y) * b.sa, uy = -(player.x - b.x) * b.sa + (player.y - b.y) * b.ca;
+      const [nlx, nly, dd] = Math.abs(ux) - b.hw > Math.abs(uy) - b.hd ? [Math.sign(ux) || 1, 0, Math.abs(ux) - b.hw] : [0, Math.sign(uy) || 1, Math.abs(uy) - b.hd];
+      take({ top: b.roofZ, thin: false, th: 0, nx: nlx * b.ca - nly * b.sa, ny: nlx * b.sa + nly * b.ca, d: Math.max(0, dd) });
+    }
+  }
+  return best;
+}
+function tryClimb() {
+  if (player.down > 0 || player.climb || game.fade || player.chute || player.car || player.plane || INT.on) return false;
+  // (a second press soon after a jump counts as in the air even if you have just come down: jump, jump again)
+  const gz = groundAt(player.x, player.y, player.z + 2), air = player.z > gz + 1 || game.time - (player.jumpT || -9) < 0.7, o = climbProbe();
+  if (!o) return false;
+  const rise = o.top - player.z;
+  if (rise <= 0 || rise > CLIMB.reach || (!air && rise > CLIMB.ground)) return false;
+  // where you end up: over a thin wall, clear of its far side; onto a wide top, a step in from its edge
+  const ix = -o.nx, iy = -o.ny, go = o.d + (o.thin ? 2 * o.th + 13 : 12);
+  player.climb = { t: 0, T: (o.thin ? 0.5 : 0.55) + rise / 140, x0: player.x, y0: player.y, z0: player.z, x1: player.x + ix * go, y1: player.y + iy * go, top: o.top, thin: o.thin };
+  player.dir = Math.atan2(iy, ix); player.vx = player.vy = 0; player.vz = 0;
+  sfxThud(0.3, player.x, player.y);
+  if (typeof BADGES !== 'undefined') BADGES.count('climbs');
+  return true;
+}
+function updateClimb(dt) {
+  const C = player.climb; C.t += dt;
+  const k = clamp(C.t / C.T, 0, 1), sm = t => t * t * (3 - 2 * t), up = sm(clamp(k / 0.6, 0, 1)), across = sm(clamp((k - 0.3) / 0.7, 0, 1));
+  // (up first, hands on the top, then over it or onto it)
+  player.z = lerp(C.z0, C.top + (C.thin ? 4 : 1.5), up);
+  player.x = lerp(C.x0, C.x1, across); player.y = lerp(C.y0, C.y1, across);
+  player.anim += dt * 6;
+  if (k >= 1) { player.climb = null; player.vz = C.thin ? 30 : 0; if (!C.thin) player.z = Math.max(player.z, groundAt(player.x, player.y, player.z + 2)); }
 }
 function knockPlayer(c, imp) {
   if (player.down > 0) return;

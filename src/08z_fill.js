@@ -251,6 +251,65 @@ FILL.tiles = function (tiles) {
 
 // the main line in the world: the piers under its viaducts and their retaining walls (solid), the tunnel cuttings'
 // sunken floor (groundAt's hole: anything that drops in lands on it) and the walls along their tops
+// The main line's bridges, made solid to match what is drawn (FILL.build3dMain): wherever the line is up, its deck
+// is a surface you can stand and drive on (world.decks) with its parapets along the edges; the plate girders over
+// the highways, the through-trusses over the water at both ends and their piers, and the Eads Bridge (its granite
+// piers, with the railway's opening through them left clear; its arch ribs, which a plane can fly into; its posts
+// along the railway deck; its road deck on top, a surface with its balustrade) are walls at their own heights
+FILL.bridgeSolids = function (W) {
+  const F = FILL, M = F.main; if (!M) return;
+  const L = M.line, Z = M.zAt, N = L.pts.length, hid = i => M.hid[clamp(i, 0, N - 1)] === 1;
+  const kindAt = s => { for (const u of M.ups) if (s >= u[0] && s <= u[1]) return u; return null; };
+  const P = (s, o) => { const q = L.at(s); return [q[0] - q[3] * o, q[1] + q[2] * o]; };
+  const wall = (s0, s1, o, z0, h, r, kind) => { const a = P(s0, o), b = P(s1, o); W.walls.push([a[0], a[1], b[0], b[1], z0, h, r, kind || 'pier']); };
+  // the deck, every 10 along it where it is up (not where it runs on an embankment's fill: that is the ground's own
+  // height there already, nor where it is hidden in the Forest Park tunnel)
+  for (let s = 0; s + 10 <= L.L; s += 10) {
+    const i = Math.round(s / 10), z0 = Z(s), z1 = Z(s + 10), u = kindAt(s + 5);
+    if (hid(i) || Math.min(z0, z1) <= 1) continue;
+    const a = L.at(s), b = L.at(s + 10);
+    W.decks.push([a[0], a[1], b[0], b[1], z0, z1, u && u[3] === 'river' ? 27 : 24, -1, -960, 0]);
+    // (its parapet or its girders along each edge: the plate girders over a highway stand 7 over the deck, the
+    // low parapet elsewhere 5; the trusses and the Eads Bridge have their own below)
+    if (!u || (u[3] !== 'river' && u[3] !== 'trestle')) for (const sd of [-1, 1]) wall(s, s + 10, sd * 25, Math.min(z0, z1) - (u && u[3] === 'over' ? 9 : 1), u && u[3] === 'over' ? 16 : 6, 1.6, 'parapet');
+  }
+  for (const u of M.ups) {
+    if (u[3] === 'trestle') {
+      // a through-truss: its sides 34 tall along both edges, and a concrete pier at the start of every span
+      const s0 = u[0] + 40, s1 = u[1] - 40, n = Math.max(1, Math.round((s1 - s0) / 160)), sp = (s1 - s0) / n;
+      for (let s = s0; s + 10 <= s1; s += 10) for (const sd of [-1, 1]) wall(s, s + 10, sd * 23, Z(s) - 1, 36, 1.8);
+      for (let k = 0; k <= n; k++) { const s = s0 + k * sp; wall(s, s, -28, -14, Z(s) + 12, 7); wall(s, s, 28, -14, Z(s) + 12, 7); const a = P(s, -28), b = P(s, 28); W.walls.push([a[0], a[1], b[0], b[1], -14, Z(s) + 12, 7, 'pier']); }
+    }
+    if (u[3] === 'river') {
+      // the Eads Bridge (the same numbers as FILL.build3dEads draws it with)
+      const A0 = u[0] + 62, A1 = u[1] - 62, sp = (A1 - A0) / 3, zr = Z((A0 + A1) / 2), zu = zr + 52;
+      for (let k = 0; k <= 3; k++) {
+        const s = A0 + k * sp, w = k === 0 || k === 3 ? 42 : 36;
+        // (its piers: solid either side of the railway's arched opening, and above and below it)
+        // (walls are rounded capsules: each piece runs along the line, as wide across as the part of the pier it is)
+        const along = (o, r, z0, h) => { const e = Math.max(0, w / 2 - r); wall(s - e, s + e, o, z0, h, r); };
+        for (const sd of [-1, 1]) along(sd * 29, 9, -14, zu + 23);
+        along(0, 20, -14, zr + 12); along(0, 20, zr + 48, zu - zr - 39);
+      }
+      // the arch ribs: each side's pair, in eight pieces a span, from the lower rib's height to the upper's
+      const arc = (t, h0, h1) => h0 + (h1 - h0) * (1 - (2 * t - 1) * (2 * t - 1));
+      for (let k = 0; k < 3; k++) {
+        const a = A0 + k * sp + 20, b = A0 + (k + 1) * sp - 20;
+        for (let j = 0; j < 8; j++) {
+          const t0 = j / 8, t1 = (j + 1) / 8, lo = Math.min(arc(t0, 4, zr - 11), arc(t1, 4, zr - 11)), hi = Math.max(arc(t0, 12, zr - 4), arc(t1, 12, zr - 4));
+          for (const sd of [-1, 1]) wall(a + (b - a) * t0, a + (b - a) * t1, sd * 22, lo - 1, hi - lo + 2, 3.8);
+        }
+      }
+      // the posts between the railway deck and the road deck, along both edges; the road deck and its balustrade
+      for (let s = A0; s + 10 <= A1; s += 10) for (const sd of [-1, 1]) wall(s, s + 10, sd * 26.5, Z(s), zu - 3 - Z(s), 1.5);
+      for (let s = A0 - 10; s + 10 <= A1 + 10; s += 10) {
+        const a = L.at(s), b = L.at(s + 10);
+        W.decks.push([a[0], a[1], b[0], b[1], zu, zu, 29, -1, -961, 0]);
+        for (const sd of [-1, 1]) wall(s, s + 10, sd * 29.3, zu - 3, 10, 1.2, 'parapet');
+      }
+    }
+  }
+};
 FILL.mainAfter = function (W) {
   const F = FILL, M = F.main; if (!M) return;
   const L = M.line, Z = M.zAt, N = L.pts.length, hid = i => M.hid[clamp(i, 0, N - 1)] === 1;
@@ -359,7 +418,21 @@ FILL.after = function (W, tiles) {
     // its floor, a sunken surface (the ground is open over it: groundAt's hole), solid ground over it at the bridges
     for (let i = 0; i + 1 < P.length; i++) {
       const s = (CL.cum[i] + CL.cum[i + 1]) / 2;
-      W.decks.push([P[i][0], P[i][1], P[i + 1][0], P[i + 1][1], -D, -D, C.TOP - 2, -1, -900, br(s) ? 1 : 0]);
+      W.decks.push([P[i][0], P[i][1], P[i + 1][0], P[i + 1][1], -D, -D, C.FLOOR + 2, -1, -900, br(s) ? 1 : 0]);
+    }
+    // the sloped sides: surfaces of their own in five steps up each side (each a few units, which a car or a person
+    // climbs as it would a kerb), so anything that drives or falls in stands on the concrete instead of sinking
+    // through it, and can climb back out; on the east bank the maintenance ramp takes their place
+    const NS = 5, sw = (C.TOP - C.FLOOR) / NS;
+    for (const sd of [1, -1]) for (let k = 0; k < NS; k++) {
+      const Ps = offsetPoly(P, sd * (C.FLOOR + sw * (k + 0.5))), z = -D + D * (k + 0.5) / NS;
+      for (let i = 0; i + 1 < P.length; i++) {
+        const s = (CL.cum[i] + CL.cum[i + 1]) / 2;
+        if (sd < 0 && s > ramp[0] - 12 && s < ramp[1] + 12) continue;
+        // (a little wider than its step, overlapping the next: the ground over it counts as open only a few units
+        // in from a surface's edge, groundAt)
+        W.decks.push([Ps[i][0], Ps[i][1], Ps[i + 1][0], Ps[i + 1][1], z, z, sw / 2 + 4.6, -1, -910 - k * 2 - (sd > 0 ? 0 : 1), br(s) ? 1 : 0]);
+      }
     }
     // the maintenance ramp on the east bank: from the top down to the floor along the channel
     const eo = -(C.FLOOR + C.TOP) / 2, Pe = offsetPoly(P, eo);
@@ -368,15 +441,9 @@ FILL.after = function (W, tiles) {
       const z = s => -D * clamp((s - ramp[0]) / (ramp[1] - ramp[0]), 0, 1);
       W.decks.push([Pe[i][0], Pe[i][1], Pe[i + 1][0], Pe[i + 1][1], z(s0), z(s1), (C.TOP - C.FLOOR) / 2 + 2, -1, -901, 0]);
     }
-    // walls along the foot of each slope (the floor is all a car can drive on), open beside the ramp's foot; the
-    // fence along the top of each side, open at the bridges and at the ramp's gate
+    // the fence along the top of each side, open at the bridges and at the ramp's gate
     for (const sd of [1, -1]) {
-      const Lw = offsetPoly(P, sd * (C.FLOOR + 2)), Lf = offsetPoly(P, sd * (C.TOP + 6)), east = sd < 0;
-      for (let i = 0; i + 1 < P.length; i++) {
-        const s = (CL.cum[i] + CL.cum[i + 1]) / 2;
-        // (under a bridge it stops short of the road's underside)
-        if (!(east && s > ramp[0] && s < ramp[1] + 30)) W.walls.push([Lw[i][0], Lw[i][1], Lw[i + 1][0], Lw[i + 1][1], -D, br(s) ? D - 9 : D + 1, 3, 'trench']);
-      }
+      const Lf = offsetPoly(P, sd * (C.TOP + 6)), east = sd < 0;
       let run = null;
       for (let i = 0; i + 1 < P.length; i++) {
         const s = (CL.cum[i] + CL.cum[i + 1]) / 2;
@@ -403,8 +470,9 @@ FILL.after = function (W, tiles) {
       }
     }
   }
-  // ----- the main line's solid parts (FILL.mainAfter) -----
+  // ----- the main line's solid parts (FILL.mainAfter), its bridges' (FILL.bridgeSolids) -----
   F.mainAfter(W);
+  F.bridgeSolids(W);
   // ----- the parked freight cars and locomotives in the yard (each a solid box) -----
   F.parkCars(W);
   // ----- the parks -----

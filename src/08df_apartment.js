@@ -509,7 +509,7 @@ INT.ride = to => {
 };
 INT.sleep = () => {
   if (game.fade) return;
-  startFade('Good night', 'You sleep until seven and wake up rested.', () => { game.clock = 7; player.hp = 100; INT.resetObjs('apt'); INT.enter('apt', INT.ROOMS.apt.bed); persist(); });
+  startFade('Good night', 'You sleep until seven and wake up rested.', () => { game.clock = 7; player.hp = 100; INT.resetObjs('apt'); INT.enter('apt', INT.ROOMS.apt.bed); persist(); BADGES.award('sleep'); });
 };
 // the mailboxes: something new once a day (a check now and then)
 INT.mail = () => {
@@ -598,7 +598,7 @@ INT.camera = (C, dt) => {
   if (live) {
     if (lock.lookT > 0 && lock.t) { lock.lookT -= dt; const [tx, ty] = lockPos(lock.t); C.yaw += angNorm(Math.atan2(ty - player.y, tx - player.x) - C.yaw) * (1 - Math.exp(-dt * 5)); }
     else if (player.aimT > 0 && lock.t) C.yaw += angNorm(player.dir - C.yaw) * (1 - Math.exp(-dt * 2.2));
-    else if (mv > 20) { const off = angNorm(Math.atan2(player.vy, player.vx) - C.yaw); if (Math.cos(off) > -0.3) C.yaw += off * (1 - Math.exp(-dt * 0.9 * mv / 100)); }
+    else if (mv > 20 && !MOUSE.active()) { const off = angNorm(Math.atan2(player.vy, player.vx) - C.yaw); if (Math.cos(off) > -0.3) C.yaw += off * (1 - Math.exp(-dt * 0.9 * mv / 100)); }
   }
   C.yaw = angNorm(C.yaw); C.orbit = 0;
   const yaw = C.yaw, fx = Math.cos(yaw), fy = Math.sin(yaw), cp = Math.cos(INT.pitch), sp = Math.sin(INT.pitch);
@@ -683,7 +683,7 @@ INT.hit = (o, dmg, dx, dy) => {
 // it falls apart: its pieces fly and settle in a heap, sparks from anything electric, a puff of stuffing or soil,
 // and its light goes out
 INT.smash = (o, col) => {
-  o.broken = true;
+  o.broken = true; BADGES.count('smashed');
   if (o.id === 'stereo' && INT.music) { INT.music = false; }
   PZ = o.z; PZF = o.fl + 0.6;
   const n = o.kind === 'soft' ? 4 : 10;
@@ -758,6 +758,9 @@ INT.renderPC = () => {
       row.append(left, btn); list.append(row);
     }
     P.append(list);
+  } else if (INT.page === 'badges') {
+    P.append(h('h3', null, 'Badges'), h('div', 'pcsub', save.badges.length + ' of ' + BADGES.LIST.length + ' earned. Each pays once.'));
+    const g = h('div', 'bgrid pcbadges'); renderBadges(g); P.append(g);
   } else {
     P.append(h('h3', null, 'Your garage'), h('div', 'pcsub', save.garage.length + ' of ' + GARAGE_MAX + ' spaces. Press I in the street to take one out.'));
     const ul = h('ul', 'pclist');

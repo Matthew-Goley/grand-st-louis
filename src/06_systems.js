@@ -543,7 +543,7 @@ function respawnAt(p) {
   INT.leave(); // (out of the apartment or its lobby, if you were in them)
   if (player.car) { player.car.player = false; player.car.inThr = 0; player.car.inBrake = 1; player.car = null; }
   if (player.plane) { player.plane.pilot = false; player.plane = null; }
-  player.x = p.x; player.y = p.y; player.vx = player.vy = 0; player.z = 0; player.vz = 0; player.down = 0; player.chute = 0; game.jump = null; player.hp = 100; player.hurtT = 0;
+  player.x = p.x; player.y = p.y; player.vx = player.vy = 0; player.z = 0; player.vz = 0; player.down = 0; player.chute = 0; player.climb = null; game.jump = null; player.hp = 100; player.hurtT = 0;
   updatePP();
   cam.x = p.x; cam.y = p.y;
   persist();

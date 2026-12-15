@@ -70,6 +70,7 @@ ORDER = [
     '09_hud.js',      # HUD, city map, touch controls
     '09b_fighter_hud.js',     # the F/A-18's head-up display and its chase-view cards
     '09c_nav.js',             # navigation: routes set on the city map, blue arrows on the road (NAV)
+    '09d_badges.js',          # badges: thirty-odd things to do, each paying a reward once, and the Badges page (BADGES)
     '10_main.js',     # game state, camera, main loop, test hooks, start-up
     '99_tail.html',   # closes the wrapper function and the page
 ]

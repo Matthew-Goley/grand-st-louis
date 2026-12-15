@@ -67,7 +67,7 @@ function readControls() {
   // (a tap of Space shorter than a frame still counts, through pressed: so a quick hop is never lost)
   ctl.hand = !!keys.Space || pressed.has('Space'); ctl.boost = !!(keys.ShiftLeft || keys.ShiftRight); ctl.horn = !!keys.KeyH;
   // a tap shorter than a frame still fires once
-  ctl.fire = !!keys.KeyJ || pressed.has('KeyJ');
+  ctl.fire = !!keys.KeyJ || pressed.has('KeyJ') || (typeof MOUSE !== 'undefined' && MOUSE.firing());
 }
 
 // ---------- save ----------
@@ -80,7 +80,8 @@ const GUN_SLOTS = 10;
 const MAP_V = 17;
 // save.garage is your cars: model t, paint c and condition h (0 to 1). homeCar is the one on the driveway.
 const GARAGE_START = () => [{ t: 'rally', c: '#ff6a1f', h: 1 }];
-const save = { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, sound: 1, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0 };
+// badges: the badges earned (their places in BADGES.LIST, 09d_badges.js); stats: running counts some badges need
+const save = { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, sound: 1, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0, badges: [], stats: {} };
 function applySave(d) {
   if (!d || typeof d !== 'object') return;
   for (const k of Object.keys(save)) {
@@ -97,6 +98,7 @@ function applySave(d) {
     save.garage = g.length ? g : GARAGE_START();
   }
   save.homeCar = clamp(save.homeCar | 0, 0, save.garage.length - 1);
+  if (d.stats && typeof d.stats === 'object') for (const [k, v] of Object.entries(d.stats)) if (/^[a-z]+$/.test(k) && typeof v === 'number' && isFinite(v)) save.stats[k] = v;
   if (!d.fists) { save.guns = save.guns << 1; save.ammo = [0].concat(save.ammo); save.fists = 1; }
   save.ammo = Array.from({ length: GUN_SLOTS }, (_, i) => clamp(Math.floor(save.ammo[i] || 0), 0, 9999)); save.guns = (save.guns | 3) & ((1 << GUN_SLOTS) - 1);
   // a save from an older map (the island): its stunt jumps are gone, and the tips are worth showing again

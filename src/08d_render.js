@@ -140,7 +140,7 @@ function glSetup() {
   const tm = GQ.boot = {}, t0 = performance.now(), mark = k => { tm[k] = Math.round(performance.now() - t0); };
   for (const t of Object.keys(CAR_TYPES)) MESH.cars[t] = t === 'tank' ? buildTankMesh() : EXO[t] ? buildBlockyCar(t) : buildCarMesh(t);
   MESH.heli = buildHeliMesh(); MESH.cessna = buildCessnaMesh(); MESH.jet = buildJetMesh(true); MESH.jetUp = buildJetMesh(false); fjMeshes(); MESH.ring = buildRingMesh(); buildMiscMeshes(); mark('models');
-  buildCity(); OWN.build(); buildProps(); buildBldMeshes(); buildFloods(); buildFarLights(); mark('city'); buildTerrain(); mark('terrain'); groundSetup(); mark('ground');
+  buildCity(); OWN.build(); buildProps(); buildBldMeshes(); bldSolidTops(); buildFloods(); buildFarLights(); mark('city'); buildTerrain(); mark('terrain'); groundSetup(); mark('ground');
   R3.ready = true;
   return true;
 }
@@ -186,7 +186,7 @@ function updateCam3(dt) {
   C.ph += (ph - C.ph) * (1 - Math.exp(-dt * 7)); ph = C.ph;
   const live = game.state === 'play' && !C.drag;
   if (!title && C.mode !== 'top' && live) {
-    if (lock.lookT > 0 && lock.t && !player.plane) {
+    if (lock.lookT > 0 && lock.t && !player.plane && !MOUSE.active()) {
       // a target just picked with K or L: the camera swings round smoothly to look at it from behind you, for
       // a second or until you shoot; after that on foot it stays where it is, and in a car it eases back
       // behind the car as usual
@@ -203,8 +203,9 @@ function updateCam3(dt) {
       const rate = c.u < -15 ? 0.35 : 2 + Math.min(3, sp / 160);
       C.yaw += angNorm(want - C.yaw) * (1 - Math.exp(-dt * rate));
       // (in the tank the turret follows where the camera looks, so a look round with the mouse lasts longer)
-      C.orbit *= Math.exp(-dt * (c.spec.tracked ? 0.25 : sp > 40 ? 1.6 : 0.2));
-    } else {
+      // (with mouse aiming, a look round stays put while the mouse has moved in the last second and a half)
+      if (!(MOUSE.active() && MOUSE.idle < 1.5)) C.orbit *= Math.exp(-dt * (c.spec.tracked ? 0.25 : sp > 40 ? 1.6 : 0.2));
+    } else if (!MOUSE.active()) { // (with mouse aiming the mouse alone turns the camera on foot)
       const mv = Math.hypot(player.vx, player.vy);
       if (player.aimT > 0 && lock.t) C.yaw += angNorm(player.dir - C.yaw) * (1 - Math.exp(-dt * 2.2));
       else if (mv > 20) {
@@ -215,7 +216,19 @@ function updateCam3(dt) {
   }
   C.yaw = angNorm(C.yaw);
   let ex, ey, ez, tx, ty, tz, fov;
-  if (C.mode === 'top' && !title) {
+  // mouse aiming on foot (MOUSE in 10_main.js): a shooter's camera close over your right shoulder, the mouse turning
+  // it and tilting it up and down, the right button bringing it in closer and narrower to aim
+  const shooter = !title && !c && !player.plane && MOUSE.active() && C.mode !== 'top';
+  if (shooter) {
+    const k = MOUSE.aimK, yaw = C.yaw + C.orbit, fx = Math.cos(yaw), fy = Math.sin(yaw), cp = Math.cos(MOUSE.pitch), sp = Math.sin(MOUSE.pitch);
+    const head = player.z + 14.5, side = lerp(11, 8.5, k), back = lerp(48, 24, k), px = player.x - fy * side, py = player.y + fx * side;
+    const free = camClear(px, py, -fx, -fy, back * cp + 8, head, head + 10) - 8, d = clamp(free, 10, back * cp);
+    ex = px - fx * d; ez = py - fy * d; ey = head + 3 - sp * back;
+    ey = Math.max(ey, groundAt(ex, ez, head) + 4);
+    const ceil = Math.min(ceilingAt(px, py, player.z), ceilingAt(ex, ez, player.z)); if (ceil < 1e8) ey = Math.min(ey, ceil - 6);
+    tx = px + fx * cp * 70; ty = head + sp * 70; tz = py + fy * cp * 70; fov = lerp(60, 40, k) * Math.PI / 180;
+    C.fogS = 520; C.fogE = GQ.soft ? 1150 : GQ.level >= 2 ? 2000 : 1550; C.dist = d;
+  } else if (C.mode === 'top' && !title) {
     // high and tilted, north up; the old zoom level sets the height
     const pitch = 64 * Math.PI / 180, sp = Math.sin(pitch);
     // stay well above the tallest buildings around (downtown towers reach 500)
@@ -263,14 +276,36 @@ function updateCam3(dt) {
     ex = px - fx * C.dist; ez = py - fy * C.dist; ey = ph + hgt * (0.55 + 0.45 * f);
     // down in a sunken road the camera may go below ground level over the cutting (never under the ground
     // beside it), and in the tunnel it stays under the roof
-    const low = !title && !player.plane && (c ? c.z : player.z) < -6;
-    ey = Math.max((low ? Math.min(0, groundAt(ex, ez, ph + 10)) : 0) + 5, ey);
-    if (low && (underRoof(px, py) || underRoof(ex, ez))) ey = Math.min(ey, -17);
-    if ((c ? c.z : player.z) < -20 && !title && (hwRoofAt(px, py) || hwRoofAt(ex, ez))) ey = Math.min(ey, HW_RT - 7); // in a highway tunnel
-    // under another deck (the lower deck of a double-deck): the camera stays below its underside
-    if (!title && !player.plane) { const bz = c ? c.z : player.z, ceil = Math.min(ceilingAt(px, py, bz), ceilingAt(ex, ez, bz)); if (ceil < 1e8) ey = Math.min(ey, ceil - 9); }
-    // inside a car store (its service bay): under its ceiling (08dd_dealers.js)
-    if (!title && !player.plane) { const ic = Math.min(DEALER.ceil(px, py), DEALER.ceil(ex, ez)); if (ic < 1e8) ey = Math.min(ey, ic - 4); }
+    const low = !title && !player.plane && (c ? c.z : player.z) < -6, bz = c ? c.z : player.z;
+    // how low and how high the camera may be at ex, ez: above the ground (down in a sunken road it may go below
+    // ground level over the cutting, never under the ground beside it), and below whatever roof is over it or the
+    // car: in the tunnel under its roof, in a highway tunnel, under another deck (the lower deck of a double-deck),
+    // inside a car store's bay (08dd_dealers.js)
+    const limits = (ex, ez) => {
+      let lo = (low ? Math.min(0, groundAt(ex, ez, ph + 10)) : 0) + 5, hi = 1e9;
+      if (title || player.plane) return [lo, hi];
+      if (low && (underRoof(px, py) || underRoof(ex, ez))) hi = Math.min(hi, -17);
+      if (bz < -20 && (hwRoofAt(px, py) || hwRoofAt(ex, ez))) hi = Math.min(hi, HW_RT - 7);
+      const ceil = Math.min(ceilingAt(px, py, bz), ceilingAt(ex, ez, bz)); if (ceil < 1e8) hi = Math.min(hi, ceil - 9);
+      const ic = Math.min(DEALER.ceil(px, py), DEALER.ceil(ex, ez)); if (ic < 1e8) hi = Math.min(hi, ic - 4);
+      return [lo, hi];
+    };
+    // and never in the road: the line from the car back to the camera clears the road surface under it all the way
+    // (a ramp rising behind a car going down it, a deck's slope, a tunnel's mouth), the camera rising as far as
+    // that needs; where a roof leaves no room for that, it comes in closer to the car instead
+    const clearRoad = (ex, ey0, ez) => {
+      let need = 0;
+      for (const t of [0.3, 0.55, 0.8, 1]) {
+        const sx = px + (ex - px) * t, sz = py + (ez - py) * t, ly = ph + (ey0 - ph) * t, g = groundAt(sx, sz, Math.min(ly, ph + 14) + 2); // (a road well above the car is a roof, not the road under it)
+        need = Math.max(need, (g + 5 + 3 * t - ly) / t);
+      }
+      return ey0 + need;
+    };
+    for (let it = 0; it < 5; it++) {
+      const [lo, hi] = limits(ex, ez), want = Math.max(lo, title || player.plane ? lo : clearRoad(ex, ey, ez));
+      if (want <= hi || it === 4) { ey = Math.min(Math.max(ey, want), hi); break; }
+      ex = px + (ex - px) * 0.72; ez = py + (ez - py) * 0.72; ey = ph + (ey - ph) * 0.72;
+    }
     tx = px + fx * look; ty = ph + 3; tz = py + fy * look;
     C.fogS = 520; C.fogE = GQ.soft ? 1150 : GQ.level >= 2 ? 2000 : 1550;
     // up in the plane you can see further
