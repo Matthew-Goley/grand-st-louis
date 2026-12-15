@@ -79,8 +79,10 @@ with sync_playwright() as p:
     # one-way roads only the right way: along every highway carriageway or ramp the route uses, it goes a to b
     r = ev("""() => { const N = __ph.NAV, W = __ph.world; let bad = 0, n = 0;
       for (let i = 1; i < N.pts.length; i++) { const p = N.pts[i - 1], q = N.pts[i], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-        const ne = __ph.nearestEdge(mx, my, 30); if (!ne || !ne.e.oneway || ne.d > 8 || ne.s < 80 || ne.s > ne.e.len - 80) continue; n++; // (and not in a junction, where a ramp's end and the street meet) // (the road it is on: at a junction that may be the street, not the ramp ending there)
-        const t = []; __ph.edgeSample(ne.e, ne.s, t); if (t[2] * (q[0] - p[0]) + t[3] * (q[1] - p[1]) < 0) bad++; }
+        const ne = __ph.nearestEdge(mx, my, 30); if (!ne || !ne.e.oneway || ne.d > 8 || ne.s < 80 || ne.s > ne.e.len - 80) continue; // (and not in a junction, where a ramp's end and the street meet) // (the road it is on: at a junction that may be the street, not the ramp ending there)
+        const t = []; __ph.edgeSample(ne.e, ne.s, t);
+        if (Math.abs(t[4] - (p[2] + q[2]) / 2) > 10) continue; n++; // (a road over or under the route, not the one it is on: a street crossing a highway on a bridge)
+        if (t[2] * (q[0] - p[0]) + t[3] * (q[1] - p[1]) < 0) bad++; }
       return { n, bad }; }""")
     check(r['bad'] == 0, 'one-way carriageways and ramps are only taken the right way (%s)' % r)
     nt = ev("() => __ph.NAV.turns.length")
@@ -99,8 +101,10 @@ with sync_playwright() as p:
     worst = ev("() => window.__nw")
     r2 = ev("""() => { const N = __ph.NAV, W = __ph.world; let bad = 0, n = 0;
       for (let i = 1; i < N.pts.length; i++) { const p = N.pts[i - 1], q = N.pts[i], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-        const ne = __ph.nearestEdge(mx, my, 30); if (!ne || !ne.e.oneway || ne.d > 8 || ne.s < 80 || ne.s > ne.e.len - 80) continue; n++; // (and not in a junction, where a ramp's end and the street meet) // (the road it is on: at a junction that may be the street, not the ramp ending there)
-        const t = []; __ph.edgeSample(ne.e, ne.s, t); if (t[2] * (q[0] - p[0]) + t[3] * (q[1] - p[1]) < 0) { bad++; window.__bad = { at: [Math.round(mx), Math.round(my)], name: ne.e.name, kind: ne.e.kind, z: Math.round(t[4]), rz: Math.round((p[2] + q[2]) / 2), names: [N.names[i - 1], N.names[i]] }; } }
+        const ne = __ph.nearestEdge(mx, my, 30); if (!ne || !ne.e.oneway || ne.d > 8 || ne.s < 80 || ne.s > ne.e.len - 80) continue; // (and not in a junction, where a ramp's end and the street meet) // (the road it is on: at a junction that may be the street, not the ramp ending there)
+        const t = []; __ph.edgeSample(ne.e, ne.s, t);
+        if (Math.abs(t[4] - (p[2] + q[2]) / 2) > 10) continue; n++; // (a road over or under the route, not the one it is on: a street crossing a highway on a bridge)
+        if (t[2] * (q[0] - p[0]) + t[3] * (q[1] - p[1]) < 0) { bad++; window.__bad = { at: [Math.round(mx), Math.round(my)], name: ne.e.name, kind: ne.e.kind, z: Math.round(t[4]), rz: Math.round((p[2] + q[2]) / 2), names: [N.names[i - 1], N.names[i]] }; } }
       return { bad1: window.__bad, n, bad, len: N.cum ? Math.round(N.cum[N.cum.length - 1]) : 0, end: N.pts ? Math.round(Math.hypot(N.pts[N.pts.length - 1][0] - N.dest.x, N.pts[N.pts.length - 1][1] - N.dest.y)) : -1 }; }""")
     check(r2['n'] > 20 and r2['bad'] == 0 and r2['end'] < 200, 'a long route takes the highways, each carriageway and ramp the right way (%s)' % r2)
     check(worst < 40, 'the long search is spread over frames (%d frames, the slowest %.1f ms in the software test browser)' % (frames, worst))

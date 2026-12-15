@@ -18738,7 +18738,9 @@ INT.build = () => {
   for (const o of APT.objs) {
     const fl = o.room === 'lobby' ? 0 : APT.AF, B = (x0, y0, z0, x1, y1, z1, c, m) => K.box(x0, fl + y0, z0, x1, fl + y1, z1, c, m);
     const p = OWN.toMap(b, o.at[0], o.at[1]);
-    o.iobj = true; o.x = p[0]; o.y = p[1]; o.z = fl + o.y; o.fl = fl; o.hp0 = o.hp; o.s0 = o.state;
+    // (o.y is first its red dot's height above the floor; from here on o.x, o.y are where it stands on the map and
+    // o.z that height)
+    o.iobj = true; o.z = fl + o.y; o.x = p[0]; o.y = p[1]; o.fl = fl; o.hp0 = o.hp; o.s0 = o.state;
     var K;
     o.mesh = [];
     for (let s = 0; s < o.states; s++) {

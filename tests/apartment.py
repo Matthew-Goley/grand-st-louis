@@ -51,6 +51,8 @@ with sync_playwright() as p:
     ev("() => __ph.cycleTarget(1)"); tick(2)
     st = ev("() => { const t = __ph.lock.t; return { iobj: !!(t && t.iobj), name: t && t.name, list: __ph.lock.list.length, people: __ph.lock.list.some(o => !o.iobj) }; }")
     check(st['iobj'] and st['list'] >= 5 and not st['people'], 'K picks one of the room\'s things, and only those', st)
+    st = ev("() => { const A = __ph.APT; return A.objs.filter(o => !(o.z >= o.fl && o.z < o.fl + 30)).map(o => o.id + ':' + Math.round(o.z)); }")
+    check(st == [], 'every thing\'s red dot sits at its height in its room', st)
 
     # ---- a gun breaks things; nobody calls the police ----
     st = ev("""() => { const P = __ph.player, A = __ph.APT, O = __ph.OWN, tv = A.objs.find(o => o.id === 'tv'), p = O.toMap(A.b, -2, 43);
