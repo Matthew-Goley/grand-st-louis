@@ -817,7 +817,9 @@ for (const t of Object.keys(CAR_DEF)) { const D = CAR_DEF[t], c = D.cab; C3[t] =
 // builds one car type's model from CAR_DEF. The body and the glasshouse are lofts; everything else is decals and
 // small parts added by the helpers in the kit K, which each type's own `more` function also uses for the details
 // that make it that car (a light bar, a pickup bed, a rear wing...).
-function buildCarMesh(type) {
+// (raw: hand back the mesh builder itself instead of uploading it, for a model that copies a car into itself:
+// the cars standing in the car stores, 08de_dealer_*.js)
+function buildCarMesh(type, raw) {
   const s = CAR_TYPES[type], D = CAR_DEF[type], hx = s.len / 2, mb = new MeshB(3200), P = [128, 128, 128];
   const top = carCurve(D.top), bot = carCurve(D.bot), plan = carCurve(D.plan), wr = D.wr, R = wr + (D.gap || 0.6), sh = D.sh || 1, cr = D.crown || 0.4;
   // the body runs from xR to xF (the whole car, except a pickup's, whose body stops at the cab)
@@ -972,6 +974,7 @@ function buildCarMesh(type) {
   if (D.more) D.more(K);
   const lf = K.lamps.front || [W(xF - 2) - 3, top(xF - 2) - 1.2], lr = K.lamps.rear || [W(xR + 2) - 2.5, top(xR + 2) - 1.2];
   CAR_LAMP[type] = D.lamps || [xF - 0.3, lf[1], lf[0], (D.xT === undefined ? xR : D.xT) + 0.3, lr[1], lr[0]];
+  if (raw) return mb;
   const m = mb.upload(); m.verts = mb.n;
   return m;
 }

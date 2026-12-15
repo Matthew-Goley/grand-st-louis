@@ -118,7 +118,8 @@ for (const t of Object.keys(EXO)) TYPE_COLORS[t] = [EXO_COLORS[t]];
 // (a car's heights for its marker and siren glow: belt line, roof top, clearance, wheel radius)
 for (const [t, S] of Object.entries(EXO)) C3[t] = [carCurve(S.top)(0), S.cab.open ? S.cab.roof - 1 : Math.max(S.cab.roof, S.cab.roofR) + 0.4, 1.6, S.wr];
 
-function buildBlockyCar(type) {
+// (raw: hand back the mesh builder itself instead of uploading it, as buildCarMesh)
+function buildBlockyCar(type, raw) {
   const s = CAR_TYPES[type], S = EXO[type], hx = s.len / 2, mb = new MeshB(2600), P = [128, 128, 128];
   const top = carCurve(S.top), bot = carCurve(S.bot), plan = carCurve(S.plan), wr = S.wr, R = wr + 0.6;
   // the bottom edge rises round each wheel in an arch a little bigger than the tyre
@@ -214,6 +215,7 @@ function buildBlockyCar(type) {
   // the wheels: front ones steer; big callipers seen through the spokes
   for (const ax of S.ax) for (const sd of [1, -1]) carWheel(mb, ax, sd * zW, wr, S.tw, sd, ax === S.ax[0], { k: 0.74, col: S.rim.col, n: 10, thin: true, cal: S.rim.cal });
   CAR_LAMP[type] = [xF - 0.3, L.head[1], (L.head[2] + L.head[3]) / 2, xR + 0.3, L.tail[0], (L.tail[1] + L.tail[2]) / 2];
+  if (raw) return mb;
   const m = mb.upload(); m.verts = mb.n;
   return m;
 }

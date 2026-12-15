@@ -63,10 +63,13 @@ with sync_playwright() as p:
     check(abs(ev("() => __ph.DEALER.rot") - r0) > 0.5, 'dragging turns the car on its turntable')
     page.screenshot(path=OUT + 'store_menu.png')
     # ---- buy it: into the garage, then drive it out ----
-    st0 = ev("() => ({ cash: __ph.save.cash, n: __ph.save.garage.length })")
+    # (what badges have paid so far: buying the first car and an exotic earns two, which pay out at once)
+    paid = "__ph.save.badges.reduce((a, i) => a + __ph.BADGES.LIST[i].pay, 0)"
+    st0 = ev("() => ({ cash: __ph.save.cash, n: __ph.save.garage.length, paid: %s })" % paid)
     page.click('#dbuy'); tick(2)
-    st = ev("() => ({ cash: __ph.save.cash, n: __ph.save.garage.length, last: __ph.save.garage[__ph.save.garage.length - 1], saved: JSON.parse(localStorage.getItem('port-halcyon-save-v1')).garage.length })")
-    check(st['n'] == st0['n'] + 1 and st0['cash'] - st['cash'] == 327838 and st['last']['t'] == 'huracan' and st['saved'] == st['n'], 'Buy takes the price and puts the car in the garage', [st0, st])
+    st = ev("() => ({ cash: __ph.save.cash, n: __ph.save.garage.length, last: __ph.save.garage[__ph.save.garage.length - 1], saved: JSON.parse(localStorage.getItem('port-halcyon-save-v1')).garage.length, paid: %s, badges: ['buycar', 'exotic'].every(b => __ph.BADGES.has(b)) })" % paid)
+    check(st['n'] == st0['n'] + 1 and st0['cash'] - st['cash'] == 327838 - (st['paid'] - st0['paid']) and st['last']['t'] == 'huracan' and st['saved'] == st['n'], 'Buy takes the price and puts the car in the garage', [st0, st])
+    check(st['badges'], 'buying an exotic earns the New Wheels and Exotic Taste badges', st)
     page.click('#ddrive'); tick(4)
     st = ev("() => { const c = __ph.player.car, s = __ph.DEALER.stores.find(q => q.id === 'midtown'); return { state: __ph.game.state, type: c && c.type, garage: c && c.garage, fixed: !!__ph.cam3.fixed, local: c ? __ph.OWN.toLocal(s.b, c.x, c.y).map(Math.round) : null }; }")
     check(st['state'] == 'play' and st['type'] == 'huracan' and st['garage'] is not None and not st['fixed'], 'Drive it out puts you at the wheel on the forecourt', st)
