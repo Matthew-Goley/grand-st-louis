@@ -59,6 +59,8 @@ with sync_playwright() as p:
     page.reload(); page.wait_for_function('window.__phReady === true', timeout=180000)
     page.click('#play')
     ev = lambda c, a=None: page.evaluate(c, a) if a is not None else page.evaluate(c)
+    # (the game begins up in your apartment: step out onto the street first)
+    page.wait_for_timeout(300); ev("() => __ph.INT.exitToStreet()")
 
     # ---- crates ----
     info = ev("""() => ({ n: __ph.game.pickups.length, types: [...new Set(__ph.game.pickups.map(p => p.type))],
@@ -509,7 +511,7 @@ with sync_playwright() as p:
     check(r['guns'] == 15 and r['ammo'][2] == 77 and r['ammo'][3] == 9, 'an older save moves its guns up a slot for the fists (%s)' % r)
 
     # ---- cheats: g u n and t a n k ----
-    page.click('#play'); page.wait_for_timeout(700)
+    page.click('#play'); page.wait_for_timeout(700); ev("() => __ph.INT.exitToStreet()") # (out of the apartment)
     page.mouse.click(400, 300); page.keyboard.press('g'); page.keyboard.press('u'); page.keyboard.press('n'); page.wait_for_timeout(150)
     check(ev("() => __ph.hasGun(9) && __ph.player.weapon === 9"), 'typing g u n gives the Golden Gun and puts it in hand')
     page.keyboard.press('g'); page.keyboard.press('u'); page.keyboard.press('n'); page.wait_for_timeout(150)

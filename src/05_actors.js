@@ -337,6 +337,7 @@ function exitCar() {
   toastOnce('No room to get out here', 2);
 }
 function toggleVehicle() {
+  INT.check();
   if (player.plane) { exitPlane(); return; }
   if (player.car) { exitCar(); return; }
   if (player.down > 0 || player.z > groundAt(player.x, player.y, player.z + 2) + 4) return;

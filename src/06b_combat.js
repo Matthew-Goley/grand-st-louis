@@ -158,6 +158,7 @@ function lockReach(o, ox, oy, range) {
   return lineOfSight(ox, oy, x, y, false);
 }
 function lockCandidates(ox, oy, range) {
+  INT.check();
   if (INT.on) return INT.lockCandidates(ox, oy, range); // (indoors: only the rooms' things)
   const out = [];
   for (const p of game.peds) if (p.state !== 'down' && lockReach(p, ox, oy, range)) out.push(p);
@@ -449,6 +450,7 @@ function updateWeapons(dt) {
 function fireOnce(w, i) {
   if (!w.free && !w.endless) save.ammo[i]--;
   lock.lookT = 0; // (the camera stops turning to the target picked with K or L once you shoot)
+  INT.check();
   if (w.melee) { punch(w); return; }
   if (INT.on) { INT.fire(w); player.aimT = 0.8; return; } // (indoors: at the rooms' things, 08df_apartment.js)
   if (w === TANK_GUN) { if (game.time - shotCrimeT > 1.5) { shotCrimeT = game.time; crime('shots'); } tankFire(player.car); return; }

@@ -715,7 +715,10 @@ function tankFits(x, y, a, z, lamps) {
   return true;
 }
 function spawnTank() {
-  const c0 = player.car, ox = c0 ? c0.x : player.x, oy = c0 ? c0.y : player.y, oz = c0 ? c0.z : player.z || 0, face = c0 ? c0.a : player.dir;
+  INT.check();
+  // (from your apartment, it waits on the street outside your building's door)
+  const out = INT.on && world.places.spawn, c0 = player.car;
+  const ox = out ? out.x : c0 ? c0.x : player.x, oy = out ? out.y : c0 ? c0.y : player.y, oz = out ? 0 : c0 ? c0.z : player.z || 0, face = out ? out.dir || 0 : c0 ? c0.a : player.dir;
   const lamps = (world.lamps || []).filter(l => Math.abs(l.x - ox) < 420 && Math.abs(l.y - oy) < 420);
   // look outward from you, ring by ring, for street centre lines it fits on; take the closest to 60 away
   for (let r = 40; r <= 330; r += 15) {

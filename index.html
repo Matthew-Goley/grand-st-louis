@@ -277,7 +277,7 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
       <div class="k"><kbd>V</kbd> Camera view</div>
       <div class="k"><kbd>G</kbd> <kbd>G</kbd> Go home</div>
       <div class="k"><kbd>I</kbd> Your garage</div>
-      <div class="k"><kbd>Drag</kbd> Look around</div>
+      <div class="k"><kbd>Drag</kbd> Look around (indoors, up and down too)</div>
       <div class="k"><kbd>P</kbd> Pause</div>
     </div>
     <h3 class="kh">F/A-18 Hornet (at Lambert)</h3>
@@ -5131,6 +5131,7 @@ function exitCar() {
   toastOnce('No room to get out here', 2);
 }
 function toggleVehicle() {
+  INT.check();
   if (player.plane) { exitPlane(); return; }
   if (player.car) { exitCar(); return; }
   if (player.down > 0 || player.z > groundAt(player.x, player.y, player.z + 2) + 4) return;
@@ -7250,6 +7251,7 @@ function lockReach(o, ox, oy, range) {
   return lineOfSight(ox, oy, x, y, false);
 }
 function lockCandidates(ox, oy, range) {
+  INT.check();
   if (INT.on) return INT.lockCandidates(ox, oy, range); // (indoors: only the rooms' things)
   const out = [];
   for (const p of game.peds) if (p.state !== 'down' && lockReach(p, ox, oy, range)) out.push(p);
@@ -7541,6 +7543,7 @@ function updateWeapons(dt) {
 function fireOnce(w, i) {
   if (!w.free && !w.endless) save.ammo[i]--;
   lock.lookT = 0; // (the camera stops turning to the target picked with K or L once you shoot)
+  INT.check();
   if (w.melee) { punch(w); return; }
   if (INT.on) { INT.fire(w); player.aimT = 0.8; return; } // (indoors: at the rooms' things, 08df_apartment.js)
   if (w === TANK_GUN) { if (game.time - shotCrimeT > 1.5) { shotCrimeT = game.time; crime('shots'); } tankFire(player.car); return; }
@@ -18326,7 +18329,8 @@ APT.place = (W, H) => {
     { name: 'One Cardinal Way', H: 604, wall: '#7f93a2', roof: '#4e5a66', front: [1, 0], noFlood: true, apt: true });
   APT.b = b;
   H.mark(b, 'One Cardinal Way');
-  OWN.add(b, { shell: APT.shell, inside: APT.inside, room: [1.0, 0.95, 0.86, 0.42], lights: APT.lights(), near: 2600, extra: M => INT.draw(M) });
+  // (its lights are on: after dark they matter more, as the daylight from the windows goes)
+  OWN.add(b, { shell: APT.shell, inside: APT.inside, room: [1.0, 0.95, 0.86, 0.42], roomK: () => 1 + LT.night * 1.1, lights: APT.lights(), near: 2600, extra: M => INT.draw(M) });
 };
 // once everything is built (just before the lookup grids): clears the car park off its ground, sets the places you
 // live (the new spawn by its front door, your car's bay beside it) and its doors
@@ -18352,7 +18356,7 @@ APT.after = (W, tiles, obbFill) => {
   IN(APT.aptDoor[0], APT.aptDoor[1] + 6, APT.AF, 16, 'Take the elevator down to the lobby', 'apt', () => INT.ride('lobby'));
   for (const x of [-32, 0, 32]) IN(x, 12, 0, 14, 'Elevator up to your apartment', 'lobby', () => INT.ride('apt'));
   IN(0, 64, 0, 22, 'Go out to the street', 'lobby', () => INT.exitToStreet());
-  W.spills.push({ x: door[0], y: door[1], r: 150, c: [1.0, 0.92, 0.78], a: 0.8 });
+  W.spills.push({ x: door[0], y: door[1], r: 110, c: [1.0, 0.92, 0.78], a: 0.4 });
 };
 APT.aptDoor = [-24, 4];
 
@@ -18526,7 +18530,7 @@ APT.things = () => {
     model: (K, s, B) => { B(8, 1, 60, 16, 4.2, 68, AC.leather); B(8, 4.2, 60, 10, 8.6, 68, AC.leather); B(8, 1, 60, 16, 6, 61.6, AC.leather); B(8, 1, 66.4, 16, 6, 68, AC.leather); B(10, 4.2, 61.6, 15.8, 5, 66.4, [140, 88, 58]); for (const [x, z] of [[8.6, 60.6], [15.4, 60.6], [8.6, 67.4], [15.4, 67.4]]) B(x - 0.4, 0, z - 0.4, x + 0.4, 1, z + 0.4, AC.walnut); } });
   add({ id: 'floorlamp', name: 'floor lamp', at: [-7, 60], y: 15, r: 2.6, kind: 'glass', col: [230, 220, 200], hp: 12, states: 2, state: 1, lamp: [16, 70, [1.0, 0.82, 0.56]], top: 18,
     verb: o => o.state ? 'Switch off the lamp' : 'Switch on the lamp', use: o => { o.state ^= 1; sfxClick(); },
-    model: (K, s, B) => { K.cyl(-7, F, 60, 1.8, 0.5, AC.black, 12); K.cyl(-7, F + 0.5, 60, 0.25, 14, AC.brass, 6); K.cyl(-7, F + 13.4, 60, 2.4, 4, s ? [255, 228, 170] : [226, 214, 196], 14, s ? 16 : 0); } });
+    model: (K, s, B) => { K.cyl(-7, F, 60, 1.8, 0.5, AC.black, 12); K.cyl(-7, F + 0.5, 60, 0.25, 14, AC.brass, 6); K.cyl(-7, F + 13.4, 60, 2.4, 4, s ? [200, 160, 110] : [226, 214, 196], 14, s ? 16 : 0); } });
   add({ id: 'books', name: 'bookshelf', at: [-7, 6.4], y: 10, r: 6, box: [-14, 4.4, 0, 8.4], top: 20, kind: 'wood', hp: 70,
     verb: () => 'Take down a book', use: say(() => 'You leaf through ' + pick(APT_BOOKS)),
     model: (K, s, B) => {
@@ -18630,7 +18634,7 @@ APT.things = () => {
       model: (K, s, B) => { B(x - 2.8, 0, 4.6, x + 2.8, 5.6, 10, AC.walnut); B(x - 2.4, 3, 10, x + 2.4, 5, 10.2, [120, 88, 62]); B(x - 0.5, 3.8, 10.2, x + 0.5, 4.2, 10.5, AC.brass); } });
     add({ id: 'bedlamp' + k, name: 'bedside lamp', at: [x, 7.3], y: 8, r: 1.8, kind: 'glass', col: [240, 230, 210], hp: 6, states: 2, state: 1, lamp: [8.6, 45, [1.0, 0.8, 0.55]],
       verb: o => o.state ? 'Switch off the lamp' : 'Switch on the lamp', use: o => { o.state ^= 1; sfxClick(); },
-      model: (K, s, B) => { K.cyl(x, F + 5.6, 7.3, 0.8, 0.4, AC.brass, 10); K.cyl(x, F + 6, 7.3, 0.18, 2, AC.brass, 6); K.cyl(x, F + 7.6, 7.3, 1.6, 2.2, s ? [255, 230, 176] : [236, 228, 214], 12, s ? 16 : 0); } });
+      model: (K, s, B) => { K.cyl(x, F + 5.6, 7.3, 0.8, 0.4, AC.brass, 10); K.cyl(x, F + 6, 7.3, 0.18, 2, AC.brass, 6); K.cyl(x, F + 7.6, 7.3, 1.6, 2.2, s ? [200, 164, 116] : [236, 228, 214], 12, s ? 16 : 0); } });
   }
   add({ id: 'wardrobe', name: 'wardrobe', at: [93, 16], y: 11, r: 7, box: [89.4, 8, 96.6, 24], top: 22, kind: 'wood', col: AC.oak, hp: 90, states: 2,
     verb: o => o.state ? 'Close the wardrobe' : 'Open the wardrobe', use: o => { o.state ^= 1; sfxClick(); },
@@ -18845,16 +18849,22 @@ INT.collide = (x, z, r) => {
   }
   return [x, z];
 };
-INT.update = dt => {
+// moved out of the room by something else (a teleport, the tests): out of interior view and down to the street
+// (called every step indoors, and before anything that acts on where you are: getting in a car, shooting, the tank)
+INT.check = () => {
+  if (!INT.on) return;
   const b = APT.b, R = INT.ROOMS[INT.room];
   if (!b || !R) { INT.leave(); return; }
-  // (moved away by something else, a teleport or the tests: you are back outside)
   const [lx, lz] = OWN.toLocal(b, player.x, player.y);
   if (Math.abs(player.z - R.floor) > 20 || lx < -130 || lx > 130 || lz < -20 || lz > 110) {
+    const atFloor = Math.abs(player.z - R.floor) < 1;
     INT.leave();
-    if (Math.abs(player.z - R.floor) < 1) { player.z = Math.max(0, groundAt(player.x, player.y, 30)); player.vz = 0; } // (down to the street with you)
-    return;
+    if (atFloor) { player.z = Math.max(0, groundAt(player.x, player.y, 30)); player.vz = 0; }
   }
+};
+INT.update = dt => {
+  INT.check(); if (!INT.on) return;
+  const b = APT.b, R = INT.ROOMS[INT.room];
   player.z = R.floor; player.vz = 0; player.jumpHeld = ctl.hand;
   if (player.down > 0) { player.down -= dt; player.vx *= 0.8; player.vy *= 0.8; return; }
   let mx = game.fade ? 0 : ctl.mx, my = game.fade ? 0 : ctl.my;
@@ -18881,7 +18891,7 @@ INT.rayRoom = (x0, z0, x1, z1, y) => {
   const seg = (a, b2, c, d) => { const rx = x1 - x0, rz = z1 - z0, sx = c - a, sz = d - b2, den = rx * sz - rz * sx; if (Math.abs(den) < 1e-9) return; const t = ((a - x0) * sz - (b2 - z0) * sx) / den, u = ((a - x0) * rz - (b2 - z0) * rx) / den; if (t >= 0 && t <= 1 && u >= 0 && u <= 1 && t < best) best = t; };
   for (const [a, b2, c, d] of R.walls) seg(a, b2, c, d);
   const boxes = APT.solid[INT.room].map(q => q.concat([99])).concat(APT.objs.filter(o => o.room === INT.room && o.box && !o.broken).map(o => o.box.concat([o.top])));
-  for (const [a, b2, c, d, top] of boxes) if (top >= y) { seg(a, b2, c, b2); seg(c, b2, c, d); seg(c, d, a, d); seg(a, d, a, b2); }
+  for (const [a, b2, c, d, top] of boxes) if (top >= y - 7) { seg(a, b2, c, b2); seg(c, b2, c, d); seg(c, d, a, d); seg(a, d, a, b2); }
   return best;
 };
 INT.camera = (C, dt) => {
@@ -40184,7 +40194,10 @@ function tankFits(x, y, a, z, lamps) {
   return true;
 }
 function spawnTank() {
-  const c0 = player.car, ox = c0 ? c0.x : player.x, oy = c0 ? c0.y : player.y, oz = c0 ? c0.z : player.z || 0, face = c0 ? c0.a : player.dir;
+  INT.check();
+  // (from your apartment, it waits on the street outside your building's door)
+  const out = INT.on && world.places.spawn, c0 = player.car;
+  const ox = out ? out.x : c0 ? c0.x : player.x, oy = out ? out.y : c0 ? c0.y : player.y, oz = out ? 0 : c0 ? c0.z : player.z || 0, face = out ? out.dir || 0 : c0 ? c0.a : player.dir;
   const lamps = (world.lamps || []).filter(l => Math.abs(l.x - ox) < 420 && Math.abs(l.y - oy) < 420);
   // look outward from you, ring by ring, for street centre lines it fits on; take the closest to 60 away
   for (let r = 40; r <= 330; r += 15) {
