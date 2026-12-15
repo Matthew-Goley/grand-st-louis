@@ -402,6 +402,10 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
     <div class="btns"><button id="dbgcash" type="button">Add $1,000,000</button></div>
   </section>
   <section>
+    <div class="row"><span>Nuke</span></div>
+    <div class="btns"><button id="dbgruin" type="button">Clear nuke damage</button></div>
+  </section>
+  <section>
     <div class="row"><span>Teleport</span></div>
     <div id="dbgtp" class="tp"></div>
   </section>
@@ -1379,6 +1383,7 @@ function ceilingAt(x, y, z) {
   if (gx < 0 || gy < 0 || gx >= W.DGN || gy >= W.DGN) return Infinity;
   let best = Infinity;
   for (const d of W.dGrid[gy * W.DGN + gx] || []) {
+    if (d[10]) continue; // (gone in a nuke's fireball: 08zo_ruin.js)
     const [dist, t] = segDist(x, y, d[0], d[1], d[2], d[3]);
     if (dist > d[6]) continue;
     const h = d[4] + (d[5] - d[4]) * t;
@@ -1390,10 +1395,13 @@ function groundAt(x, y, z) {
   _gaHole = false;
   const W = world, gx = Math.floor(x / W.DG), gy = Math.floor(y / W.DG);
   if (gx < 0 || gy < 0 || gx >= W.DGN || gy >= W.DGN) return 0;
+  // (the ground itself is at 0, except down in a nuke's crater: ruinGround, 08zo_ruin.js)
+  const g0 = RUIN.n ? ruinGround(x, y) : 0;
   const L = W.dGrid[gy * W.DGN + gx];
-  if (!L) return z + 14 >= 0 ? Math.max(0, roofAt(x, y, z)) : 0; // (no road surface here: the ground, or a roof)
+  if (!L) return z + 14 >= g0 ? Math.max(g0, roofAt(x, y, z)) : g0; // (no road surface here: the ground, or a roof)
   let n = 0;
   for (const d of L) {
+    if (d[10]) continue; // (gone in a nuke's fireball)
     const [dist, t] = segDist(x, y, d[0], d[1], d[2], d[3]);
     if (dist > d[6]) continue;
     const h = d[4] + (d[5] - d[4]) * t;
@@ -1407,7 +1415,7 @@ function groundAt(x, y, z) {
   // tunnel under it (the ground is then its roof)
   // the highway's own lanes over a cutting are its roof, solid out to their edge
   if (_gaHole && underRoof(x, y, ROOF_W + 60)) _gaHole = false;
-  let best = !_gaHole && z + 14 >= 0 ? 0 : -1e9;
+  let best = !_gaHole && z + 14 >= g0 ? g0 : -1e9;
   let bk = -1;
   for (let k = 0; k < n; k++) if (_gaH[k] <= z + 14 && _gaH[k] > best) { best = _gaH[k]; bk = k; }
   // where two road surfaces overlap at nearly the same height (a ramp peeling off a sloping highway), the one
@@ -1416,7 +1424,7 @@ function groundAt(x, y, z) {
   if (bk >= 0) best = _gaH[bk];
   // a building's roof is a surface too (roofAt in 04_physics.js: you can land on one and walk or drive on it)
   const rf = roofAt(x, y, z); if (rf > best) best = rf;
-  return best > -1e8 ? best : 0;
+  return best > -1e8 ? best : g0;
 }
 // ---------- building the St. Louis map ----------
 // genWorld runs once at start-up. Steps: land and rivers, highways with their on and off ramps and the
@@ -4641,7 +4649,8 @@ function circleVsTiles(px, py, r, waterSolid, out, z) {
   _cb = 0; _cnx = 0; _cny = 0; z = z || 0;
   if (waterSolid && z < 4) {
     const x0 = Math.floor((px - r) / T), x1 = Math.floor((px + r) / T), y0 = Math.floor((py - r) / T), y1 = Math.floor((py + r) / T);
-    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (tile(tx, ty) === WATER) rectPen(px, py, r, tx * T, ty * T, tx * T + T, ty * T + T);
+    // (a nuke's crater is dry ground, even where it cut into the river: ruinGround, 08zo_ruin.js)
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (tile(tx, ty) === WATER && !(RUIN.n && ruinGround((tx + 0.5) * T, (ty + 0.5) * T) < -1)) rectPen(px, py, r, tx * T, ty * T, tx * T + T, ty * T + T);
   }
   const W = world, CG = W.CG, n = W.CGN, gx0 = Math.floor((px - r) / CG), gx1 = Math.floor((px + r) / CG), gy0 = Math.floor((py - r) / CG), gy1 = Math.floor((py + r) / CG);
   wallStamp++;
@@ -4663,7 +4672,7 @@ function circleVsTiles(px, py, r, waterSolid, out, z) {
       const w = W.walls[i];
       if (w.stamp === wallStamp) continue;
       w.stamp = wallStamp;
-      if (z < w[4] - 6 || z > w[4] + w[5]) continue;
+      if (w.gone || z < w[4] - 6 || z > w[4] + w[5]) continue; // (gone: taken by a nuke, 08zo_ruin.js)
       const ax = w[0], ay = w[1], ex = w[2] - ax, ey = w[3] - ay, l2 = ex * ex + ey * ey;
       const t = l2 > 0 ? clamp(((px - ax) * ex + (py - ay) * ey) / l2, 0, 1) : 0, qx = ax + ex * t, qy = ay + ey * t;
       const ddx = px - qx, ddy = py - qy, d = Math.hypot(ddx, ddy), rr2 = r + w[6];
@@ -4735,6 +4744,7 @@ function circleVsTrees(px, py, r, out) {
     const arr = world.tGrid.get(ty * MAP + tx);
     if (!arr) continue;
     for (const t of arr) {
+      if (t.gone) continue; // (knocked down by a nuke)
       const dx = px - t.x, dy = py - t.y, rs = r + (t.tr || 5), d2 = dx * dx + dy * dy;
       if (d2 < rs * rs && d2 > 1e-6) { const d = Math.sqrt(d2), pen = rs - d; if (pen > best) { best = pen; nx = dx / d; ny = dy / d; } }
     }
@@ -4845,7 +4855,8 @@ function onImpact(c, imp, other, x, y, fx) {
   }
 }
 function physicsStep(dt) {
-  const cars = game.cars, n = cars.length;
+  // (a car can leave the list part way through, one that lands in the river (splashCar): the list is copied first)
+  const cars = game.cars.slice(), n = cars.length;
   for (let k = 0; k < n; k++) cars[k].physics(dt);
   for (let k = 0; k < n; k++) carWorld(cars[k]);
   for (let a = 0; a < n; a++) {
@@ -5399,7 +5410,7 @@ function updatePlane(p, dt) {
   const g2 = groundAt(p.x, p.y, p.z + 5);
   if (p.z <= g2) {
     if (p.air && (p.vz < -170 || Math.abs(p.roll) > 0.45 || p.pitch < -0.22)) { crashPlane(p, tileAt(p.x, p.y) === WATER); return; }
-    if (tileAt(p.x, p.y) === WATER) { crashPlane(p, true); return; }
+    if (tileAt(p.x, p.y) === WATER && !(RUIN.n && ruinGround(p.x, p.y) < -1)) { crashPlane(p, true); return; }
     if (p.air && flying) toastOnce('Touchdown', 2);
     p.z = g2; if (p.vz < 0) p.vz = 0; if (p.pitch < 0) p.pitch = 0; p.air = false;
   }
@@ -5410,7 +5421,7 @@ function updatePlane(p, dt) {
     if (hg > 0 && p.z < hg - 2) { crashPlane(p); return; }
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const L = world.tGrid.get((ty + dy) * MAP + tx + dx);
-      if (L) for (const t of L) if (t.kind && p.z < t.h * 0.85 && Math.hypot(t.x - p.x, t.y - p.y) < t.r * 0.7 + 10) { crashPlane(p); return; }
+      if (L) for (const t of L) if (t.kind && !t.gone && p.z < t.h * 0.85 && Math.hypot(t.x - p.x, t.y - p.y) < t.r * 0.7 + 10) { crashPlane(p); return; }
     }
   }
   // the airliner's wheels fold away once it is well clear of the ground, and come down again low
@@ -5642,7 +5653,7 @@ function spawnTraffic(fx, fy, anywhere) {
     lanePoint(e, fwd, lane, s, _lp);
     if (_lp[4] > 1) continue;
     const x = _lp[0], y = _lp[1], dd = Math.hypot(x - fx, y - fy);
-    if (dd < dMin || dd > dMax || (!anywhere && onScreen(x, y, 80))) continue;
+    if (dd < dMin || dd > dMax || (!anywhere && onScreen(x, y, 80)) || ruinDead(x, y)) continue; // (nothing drives in a nuke's dead zone)
     if (game.cars.some(c => Math.abs(c.x - x) < 70 && Math.abs(c.y - y) < 70)) continue;
     const c = new Car(pick(TRAFFIC_MIX), x, y, Math.atan2(_lp[3], _lp[2]));
     c.ai = new TrafficAI(c, e, fwd, lane, s);
@@ -6870,7 +6881,7 @@ function spawnPed(fx, fy, anywhere) {
   for (let k = 0; k < 25; k++) {
     const a = rr(0, TAU), R = pedR(), r = anywhere ? rr(60, 1250) : rr(Math.max(450, R * 0.6), R + 320);
     const tx = Math.floor((fx + Math.cos(a) * r) / T), ty = Math.floor((fy + Math.sin(a) * r) / T);
-    if (tile(tx, ty) !== WALK) continue;
+    if (tile(tx, ty) !== WALK || ruinDead((tx + 0.5) * T, (ty + 0.5) * T)) continue; // (nobody walks in a nuke's dead zone)
     if (!anywhere && onScreen((tx + 0.5) * T, (ty + 0.5) * T, 40)) continue;
     game.peds.push(new Ped(tx, ty));
     return true;
@@ -6890,6 +6901,12 @@ function manageWorld(dt) {
       if (onScreen(c.x, c.y, 60)) for (let n = 0; n < 8; n++) addPart('smoke', c.x + rr(-14, 14), c.y + rr(-10, 10), rr(-30, 30), rr(-30, 30), rr(0.6, 1.1), rr(6, 10), '#cfc6b4', false, 14, 1.6);
       game.cars.splice(k, 1); continue;
     }
+    // traffic does not drive on into a nuke's dead zone (08zo_ruin.js): out of sight it is gone, in sight it stops
+    // where it is and is left there, like a parked car
+    if (c.ai instanceof TrafficAI && !c.dead && ruinDead(c.x, c.y, true)) {
+      if (!onScreen(c.x, c.y, 60)) { game.cars.splice(k, 1); continue; }
+      c.ai = null; c.parked = true; c.slot = null; c.inThr = 0; c.inBrake = 1;
+    }
     // a traffic car stuck for half a minute (a jam, a wall) goes once nobody is looking
     if (c.ai instanceof TrafficAI && c.speed < 6) { c.stuckT = (c.stuckT || 0) + 0.25; if (c.stuckT > 30 && !onScreen(c.x, c.y, 100)) { game.cars.splice(k, 1); continue; } } else c.stuckT = 0;
     if (c.parked) {
@@ -6907,7 +6924,7 @@ function manageWorld(dt) {
   for (const c of game.cars) if (c.parked) parked++;
   for (let n = 0; n < 6 && parked < 46; n++) {
     const slots = Math.random() < 0.15 ? world.copSlots : world.parkSlots, sl = slots[Math.floor(Math.random() * slots.length)];
-    if (!sl || sl.used) continue;
+    if (!sl || sl.used || ruinDead(sl.x, sl.y)) continue;
     const d = Math.hypot(sl.x - fx, sl.y - fy);
     if (d > viewR() + 300 || d < 520 || onScreen(sl.x, sl.y, 60)) continue;
     if (game.cars.some(o => Math.abs(o.x - sl.x) < 40 && Math.abs(o.y - sl.y) < 40)) continue;
@@ -6919,7 +6936,12 @@ function manageWorld(dt) {
   for (let n = 0; n < 2 && traffic < game.trafficTarget; n++) if (spawnTraffic(fx, fy)) traffic++;
   for (let k = game.peds.length - 1; k >= 0; k--) {
     const p = game.peds[k];
-    if ((Math.hypot(p.x - fx, p.y - fy) > pedR() + 650 || p.state === 'lost') && !onScreen(p.x, p.y, 60)) game.peds.splice(k, 1);
+    if ((Math.hypot(p.x - fx, p.y - fy) > pedR() + 650 || p.state === 'lost') && !onScreen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
+    // nobody stays in a nuke's dead zone (08zo_ruin.js): out of sight they are gone, in sight they run from it
+    if (!(p instanceof CopPed) && ruinDead(p.x, p.y, true)) {
+      if (!onScreen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
+      if (p.state === 'walk' || p.state === 'idle' || p.state === 'busstop') { const S = RUIN.sites.reduce((a, b) => Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a); p.scare(S.x, S.y, rr(8, 12)); }
+    }
   }
   for (let n = 0; n < 3 && game.peds.length < game.pedTarget; n++) spawnPed(fx, fy, false);
 }
@@ -7060,7 +7082,7 @@ function onLand(c, imp) {
     sfxThud(clamp(imp / 500, 0.3, 1), c.x, c.y);
   }
   if (c.player) addShake(clamp(imp / 60, 3, 10));
-  if (tileAt(c.x, c.y) === WATER) { splashCar(c); return; }
+  if (tileAt(c.x, c.y) === WATER && !(RUIN.n && ruinGround(c.x, c.y) < -1)) { splashCar(c); return; } // (not in a nuke's dry crater)
   if (c.player && game.jump) {
     const J = game.jump; game.jump = null;
     const dist = Math.hypot(c.x - J.x, c.y - J.y);
@@ -7188,7 +7210,8 @@ function clearPolice() {
   for (let k = game.cars.length - 1; k >= 0; k--) { const c = game.cars[k]; if (c.ai instanceof PoliceAI && !c.player) game.cars.splice(k, 1); }
   for (let k = game.peds.length - 1; k >= 0; k--) if (game.peds[k].cop) game.peds.splice(k, 1);
 }
-const nearestPlace = list => { let best = list[0], bd = 1e18; for (const p of list) { const d = Math.hypot(p.x - PP.x, p.y - PP.y); if (d < bd) { bd = d; best = p; } } return best; };
+// (a hospital or station a nuke has wrecked is passed over: ruinDead, 08zo_ruin.js)
+const nearestPlace = list => { let best = list[0], bd = 1e18; for (const p of list) { const d = Math.hypot(p.x - PP.x, p.y - PP.y) + (ruinDead(p.x, p.y) ? 1e9 : 0); if (d < bd) { bd = d; best = p; } } return best; };
 function respawnAt(p) {
   INT.leave(); // (out of the apartment or its lobby, if you were in them)
   if (player.car) { player.car.player = false; player.car.inThr = 0; player.car.inBrake = 1; player.car = null; }
@@ -7220,6 +7243,8 @@ function knockOut(crash) {
 function goHome() {
   if (game.fade) return;
   failJob('You went home');
+  // (if a nuke has brought your tower down, home is your house in St. Charles)
+  if (RUIN.wrecked(APT.b, APT.AF + 40)) { startFade('Home', 'Your apartment tower is gone. Back at your house in St. Charles.', () => { clearPolice(); respawnAt(world.places.houseSpawn); }); return; }
   startFade('Home', 'Back at your apartment at Ballpark Village.', () => {
     clearPolice(); respawnAt(world.places.spawn);
     const s = world.places.startCar, c = game.startCar;
@@ -8374,7 +8399,7 @@ function fjUpdate(p, dt) {
       p.treeT -= dt;
       if (p.treeT <= 0 && p.z < 160) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const L = world.tGrid.get((ty + dy) * MAP + tx + dx);
-        if (L) for (const t of L) if (t.kind && p.z < t.h * 0.85 && Math.hypot(t.x - p.x, t.y - p.y) < t.r * 0.7 + 14) { fjDamage(p, 60); p.treeT = 0.6; addShake(6); }
+        if (L) for (const t of L) if (t.kind && !t.gone && p.z < t.h * 0.85 && Math.hypot(t.x - p.x, t.y - p.y) < t.r * 0.7 + 14) { fjDamage(p, 60); p.treeT = 0.6; addShake(6); }
       }
     }
   }
@@ -9712,6 +9737,96 @@ function glProgram(vs, fs) {
   for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, info.name); }
   return { p, u };
 }
+// ---------- a nuke's damage (08zo_ruin.js does the rest) ----------
+// By distance from ground zero, as a real one would leave it: the crater (RC its bowl, out to RR its rim of thrown-up
+// earth); the fireball's reach (R0), where nothing standing is left; R1, where buildings are flattened into rubble;
+// R2, where most are collapsed; R3, where many fall and the rest lose their upper floors; R4, where windows are
+// broken and the power is out; RT, how far the flash's heat chars what faces it. CD is the crater's depth, CH its
+// rim's height. The shaders and the game's own collisions both use these.
+const NKR = { RC: 430, RR: 790, R0: 1050, R1: 1850, R2: 2750, R3: 3900, R4: 6400, RT: 5200, CD: 78, CH: 24 };
+const nkGlsl = () => Object.keys(NKR).map(k => `const float NK_${k} = ${NKR[k].toFixed(1)};`).join('\n');
+// Up to four blasts at once (uNk: each one's ground zero x and z on the map, the ground's height there and the
+// seconds since it went off, below 0 for none). uNkMode says what is being drawn: 0 untouched (cars, people, the
+// crater and rubble themselves), 1 the city's chunks (part kind 12 is a building), 2 the designed buildings
+// (instanced), 3 trees, lamps, bushes and rocks (instanced; uNkProp: 0 a tree, 1 a lamp, 2 a rock, 3 a bush),
+// 4 a building drawn whole by its own code (OWN). Part kind 13 is rubble (08zo_ruin.js), which rises as its
+// building comes down: aux x the seconds after the blast it lands, y which blast, z the ground under it.
+const GLSL_NK = `
+${nkGlsl()}
+uniform vec4 uNk[4];
+uniform float uNkMode, uNkProp;
+float nkH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float nkN(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(nkH(i), nkH(i + vec2(1.0, 0.0)), f.x), mix(nkH(i + vec2(0.0, 1.0)), nkH(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// how far the shockwave has got after t seconds (NUKE.front in 08zn_nuke.js), and the seconds since it passed d
+float nkFront(float t) { return 1250.0 * t + 1500.0 * (1.0 - exp(-t / 0.6)); }
+float nkSince(vec4 N, float d) { return (nkFront(N.w) - d) / (1250.0 + 2500.0 * exp(-N.w / 0.6)); }
+// the height a building is brought down to at distance d (r its own random number, q a little noise for a ragged
+// top): below the ground in the fireball's reach, a low heap of rubble, a collapsed shell, and further out some fall
+// while the rest only lose their upper floors (ruinCut in 08zo_ruin.js is the same for collisions)
+float nkCut(float d, float r, float q) {
+  if (d < NK_R0) return -3.0;
+  if (d < NK_R1) return 3.0 + 7.0 * q + 5.0 * r;
+  if (d < NK_R2) { float k = (d - NK_R1) / (NK_R2 - NK_R1); return mix(6.0, 28.0, k) + 18.0 * q + 12.0 * r; }
+  if (d < NK_R3) { float k = (d - NK_R2) / (NK_R3 - NK_R2); return r < mix(0.85, 0.25, k) ? mix(30.0, 70.0, k) + 30.0 * q : mix(45.0, 260.0, k * k) + 60.0 * q + 100.0 * r; }
+  return 1e5;
+}
+`;
+// The vertex side: buildings sink into broken stumps as the front passes, leaning away from the blast; trees and
+// lamps are stripped and knocked flat; rubble rises
+const GLSL_NK_V = GLSL_NK + `
+// w a building's point in the world, c where the building stands, r its random number, base the height it stands
+// at; returns the height it was cut down to (1e5: untouched)
+float nkBring(inout vec3 w, vec2 c, float r, float base) {
+  float cut = 1e5;
+  for (int i = 0; i < 4; i++) {
+    vec4 N = uNk[i];
+    if (N.w < 0.0) continue;
+    vec2 dv = c - N.xy; float d = length(dv);
+    if (d > NK_R3) continue;
+    float s = nkSince(N, d);
+    if (s <= 0.0) continue;
+    float k = clamp(s / 0.9, 0.0, 1.0); k = k * k * (3.0 - 2.0 * k);
+    float h = base + nkCut(d, r, nkN(w.xz * 0.07 + float(i) * 7.0)), low = max(0.0, w.y - h) * k;
+    w.y -= low;
+    w.xz += dv / max(d, 1.0) * min(low * 0.06, 18.0);
+    if (k > 0.97) cut = min(cut, h); // (its broken top shows once it is down)
+  }
+  return cut;
+}
+// p a tree's, lamp's, bush's or rock's point from its foot (already sized and turned), c where it stands, leaf 1 for
+// its leaves: stripped close in and thinned further out, the whole thing knocked over away from the blast (flat
+// close in, a lean further out, falling with gravity once the front has passed); returns how scorched it is by the
+// flash (0 to 1)
+float nkProp(inout vec3 p, vec2 c, float leaf) {
+  float burn = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 N = uNk[i];
+    if (N.w < 0.0) continue;
+    vec2 dv = c - N.xy; float d = length(dv);
+    if (d > NK_R4) continue;
+    burn = max(burn, (1.0 - smoothstep(NK_R1, NK_RT, d)) * clamp(N.w * 4.0, 0.0, 1.0));
+    float s = nkSince(N, d);
+    if (s <= 0.0) continue;
+    float r = nkH(c * 0.37 + float(i));
+    if (d < NK_R0 && uNkProp != 2.0) { p = vec3(0.0, -80.0, 0.0); return 1.0; }
+    if (leaf > 0.5) {
+      if (d < (uNkProp == 3.0 ? NK_R1 : NK_R2 * (0.85 + 0.25 * r))) { p = vec3(0.0, -80.0, 0.0); return 1.0; }
+      if (d < NK_R3) { float th = 1.0 - (d - NK_R2) / (NK_R3 - NK_R2); p.xz *= 1.0 - 0.4 * th * (0.6 + 0.4 * r); p.y *= 1.0 - 0.12 * th; }
+    }
+    if (uNkProp < 1.5) {
+      float ang = d < NK_R1 ? 1.52 : d < NK_R2 ? mix(1.35, 0.45, (d - NK_R1) / (NK_R2 - NK_R1)) * (0.7 + 0.5 * r) : d < NK_R3 ? mix(0.35, 0.03, (d - NK_R2) / (NK_R3 - NK_R2)) * r : 0.0;
+      float k = clamp(s / 1.1, 0.0, 1.0); ang *= k * k * (uNkProp == 1.0 ? 0.92 : 1.0);
+      vec2 u = dv / max(d, 1.0);
+      float a = dot(p.xz, u), h = p.y, ca = cos(ang), sa = sin(ang);
+      p.xz += u * (a * ca + h * sa - a); p.y = -a * sa + h * ca + 1.5 * sa;
+    }
+  }
+  return burn;
+}
+`;
 // Lighting shared by everything lit: sun with shadows, sky and ground ambient, the night light map, fog.
 const GLSL_LIGHT = `
 uniform vec3 uEye, uSunDir, uSunCol, uAmbSky, uAmbGnd, uFogCol, uTint, uFogSun, uSunSky;
@@ -9794,6 +9909,9 @@ uniform float uTime, uSteer, uRotor, uSpin;
 uniform vec4 uTrk;
 uniform vec2 uGun;
 out vec3 vWP; out vec3 vN; out vec3 vCol; out vec2 vUV; out vec4 vAux; flat out float vMat; flat out vec3 vX; flat out float vTag;
+// (a nuke's damage: the height a building was cut down to, 1e5 if not; how scorched a tree or lamp is)
+out float vNkCut; out float vNkB;
+${GLSL_NK_V}
 #ifdef INST
 // one copy of an instanced model: position and turn, scale (x, height, z; z 0 means the same as x) and a seed,
 // and up to three colours. Trees use the first colour for their leaves (material 14); the buildings of the city
@@ -9815,10 +9933,11 @@ void main() {
   float ic = cos(iP.w), is = sin(iP.w);
   p = vec3(p.x * ic + p.z * is, p.y, -p.x * is + p.z * ic); n = vec3(n.x * ic + n.z * is, n.y, -n.x * is + n.z * ic);
   if (m == 14.0) { float s = sin(uTime * 1.6 + iP.x * 0.013 + iP.z * 0.017) * aAux.z * clamp(aPos.y / 40.0, 0.0, 1.0); p.x += s; p.z += s * 0.7; }
+  vNkB = uNkMode == 3.0 ? nkProp(p, iP.xz, m == 14.0 ? 1.0 : 0.0) : 0.0;
   p += iP.xyz;
   vCol = m == 14.0 || rk == 5.0 ? aCol.rgb * iC : rk == 6.0 ? aCol.rgb * iC2 : rk == 7.0 ? aCol.rgb * iC3 : aCol.rgb;
 #else
-  vCol = aCol.rgb;
+  vCol = aCol.rgb; vNkB = 0.0;
   if (m == 14.0) { float s = sin(uTime * 1.6 + aAux.x * 0.013 + aAux.y * 0.017) * aAux.z; p.x += s; p.z += s * 0.7; }
 #endif
   if ((rk > 0.5 && rk < 4.5) || rk == 8.0 || rk == 9.0) {
@@ -9850,6 +9969,15 @@ void main() {
     p.xy = aAux.xy + vec2(q.x * s1 - q.y * s2, q.x * s2 + q.y * s1); n.xy = vec2(n.x * s1 - n.y * s2, n.x * s2 + n.y * s1);
   }
   vec4 w = uModel * vec4(p, 1.0);
+  // a nuke's shockwave bringing buildings down (GLSL_NK_V), and the rubble rising as they fall
+  vNkCut = 1e5;
+  if (uNkMode > 0.5 && uNkMode != 3.0) {
+#ifdef INST
+    if (uNkMode == 2.0) vNkCut = nkBring(w.xyz, iP.xz, fract(iS.w * 7.13), iP.y);
+#endif
+    if (uNkMode == 4.0 || (uNkMode == 1.0 && rk == 12.0)) vNkCut = nkBring(w.xyz, w.xz, 0.5, 0.0);
+  }
+  if (rk == 13.0) { vec4 N = uNk[int(aAux.y + 0.5)]; float k = clamp((N.w - aAux.x) / 1.2, 0.0, 1.0); w.y = mix(aAux.z - 3.0, w.y, k * k * (3.0 - 2.0 * k)); }
   vWP = w.xyz; vN = mat3(uModel) * n; vUV = aUV; vAux = aAux; vMat = m;
   vX = vec3(-1.0, 0.0, 0.0); vTag = rk;
 #ifdef INST
@@ -9862,6 +9990,8 @@ precision highp float;
 ${GLSL_LIGHT}
 ${GLSL_SURF}
 in vec3 vWP; in vec3 vN; in vec3 vCol; in vec2 vUV; in vec4 vAux; flat in float vMat; flat in vec3 vX; flat in float vTag;
+in float vNkCut; in float vNkB;
+${GLSL_NK}
 uniform vec3 uPaint, uStripe;
 uniform float uOccT;
 uniform float uBrake, uSiren, uDmg, uWreck, uGlow;
@@ -10066,12 +10196,58 @@ void main() {
   // more of a mirror at a glancing angle
   else if (m == 20.0) { spec = 2.2; }
   if (dead > 0.5 && m != 3.0) alb = mix(alb, vec3(0.16, 0.15, 0.14), 0.8);
+  // a nuke's damage (GLSL_NK, 08zo_ruin.js): the crater swallows everything in it (it has its own mesh), whatever
+  // stands in the fireball's reach is gone, the flash chars what faces it, the blast leaves soot and dust, the broken
+  // tops of buildings are rubble with embers glowing in it for minutes, and the power is out for miles
+  float nkPow = 1.0;
+  vec3 nkEm = vec3(0.0); // (embers: they glow whether or not the power is on)
+  if (uNkMode > 0.5) for (int i = 0; i < 4; i++) {
+    vec4 N = uNk[i];
+    if (N.w < 0.0) continue;
+    vec2 dv = vWP.xz - N.xy; float d = length(dv);
+    if (d > NK_R4) continue;
+    if (d < NK_RR - 2.0) discard;
+    float s = nkSince(N, d);
+    if (d < NK_R0 && s > 0.0 && (uNkMode != 1.0 || vTag == 12.0 || vWP.y > 1.0)) discard;
+    nkPow = 0.0;
+    float nz = vnoise(vWP.xz * 0.05 + vec2(vWP.y * 0.03, 0.0));
+    vec3 soot = vec3(0.07, 0.062, 0.055) * (0.7 + 0.6 * nz);
+    if (uNkMode == 3.0) {
+      // a tree or lamp: leaves scorched brown by the flash, bark and paint charred
+      float b = vNkB * (0.6 + 0.4 * nz);
+      alb = m == 14.0 ? mix(alb, mix(vec3(0.36, 0.22, 0.08), vec3(0.1, 0.07, 0.04), b), clamp(b * 1.6, 0.0, 1.0)) : mix(alb, soot, b * 0.85);
+      continue;
+    }
+    vec3 toB = normalize(vec3(N.x, N.z + 500.0, N.y) - vWP);
+    float th = (1.0 - smoothstep(NK_R0, NK_RT, d)) * smoothstep(-0.1, 0.6, dot(n, toB)) * clamp(N.w * 4.0, 0.0, 1.0);
+    float bl = s > 0.0 ? 1.0 - smoothstep(NK_R1, NK_R3 * 1.15, d) : 0.0;
+    // (whatever is left low down in the fireball's reach is burnt black)
+    alb = mix(alb, soot, clamp(th * (0.72 + 0.28 * nz) + bl * 0.5 + (1.0 - smoothstep(NK_R0, NK_R1, d)) * 0.5, 0.0, 0.95));
+    spec *= 1.0 - max(th, bl);
+    // (broken glass and dark rooms where the windows were)
+    if (s > 0.0 && d < NK_R4 && m == 3.0) alb *= 0.35;
+    // the broken top of a building that came down: rubble, with embers in it
+    float rb = vNkCut < 1e4 ? smoothstep(vNkCut - 9.0, vNkCut - 2.0, vWP.y) : 0.0;
+    if (rb > 0.0) {
+      float g = vnoise(vWP.xz * 0.35 + vec2(vWP.y * 0.2, 1.7));
+      vec3 rc = mix(vec3(0.44, 0.41, 0.38), vec3(0.1, 0.09, 0.08), smoothstep(0.3, 0.7, g)) * (0.75 + 0.5 * vnoise(vWP.xz * 1.3));
+      alb = mix(alb, rc, rb); spec *= 1.0 - rb;
+      float emb = smoothstep(0.74, 0.9, vnoise(vWP.xz * 0.11 + vec2(vWP.y * 0.07, uTime * 0.04))) * rb * exp(-max(s - 4.0, 0.0) / 420.0) * step(d, NK_R2);
+      nkEm += vec3(1.0, 0.34, 0.07) * emb * (0.12 + 2.6 * uNight) * (0.75 + 0.25 * sin(uTime * 3.1 + vWP.x * 0.2));
+    }
+  }
+  // rubble (08zo_ruin.js): embers glowing in it close in, fading over minutes
+  if (vTag == 13.0) {
+    vec4 N = uNk[int(vAux.y + 0.5)];
+    float s = N.w - vAux.x, emb = smoothstep(0.76, 0.9, vnoise(vWP.xz * 0.13 + vec2(vWP.y * 0.09, uTime * 0.04))) * vAux.w * exp(-max(s - 4.0, 0.0) / 420.0);
+    nkEm += vec3(1.0, 0.34, 0.07) * emb * (0.12 + 2.6 * uNight) * (0.75 + 0.25 * sin(uTime * 2.7 + vWP.z * 0.2));
+  }
   float sh = shadowAt(vWP, n);
   if (uRoom.w > 0.0) sh *= 0.3; // (indoors the sun comes in only through the windows: most of it is shut out)
   if (bk > 0.0) n = gHOn > 0.5 && wmask < 0.01 && bh < 1.2 ? surfTilt(n, tu, tv, bk) : surfBump(n, vWP, bh * (1.0 - wmask), bk);
   vec3 c = m == 10.0 ? alb : lit(alb, n, vWP, spec, sh);
   c += alb * uRoom.rgb * uRoom.w * (0.72 + 0.28 * n.y);
-  c += em + alb * uGlow;
+  c += em * nkPow + nkEm + alb * uGlow;
   float oa = 1.0;
   if (m == 20.0) {
     vec3 v = normalize(uEye - vWP), r = reflect(-v, n);
@@ -10086,10 +10262,12 @@ void main() {
 const VS_DEPTH = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec4 aNorm;
+layout(location=2) in vec4 aCol;
 layout(location=4) in vec4 aAux;
 uniform mat4 uVP, uModel;
 uniform float uRotor;
 uniform vec2 uGun;
+${GLSL_NK_V}
 #ifdef INST
 layout(location=5) in vec4 iP;
 layout(location=6) in vec4 iS;
@@ -10098,7 +10276,12 @@ void main() {
 #ifdef INST
   vec3 p = aPos * vec3(iS.x, iS.y, iS.z > 0.0 ? iS.z : iS.x);
   float ic = cos(iP.w), is = sin(iP.w);
-  gl_Position = uVP * vec4(vec3(p.x * ic + p.z * is, p.y, -p.x * is + p.z * ic) + iP.xyz, 1.0);
+  p = vec3(p.x * ic + p.z * is, p.y, -p.x * is + p.z * ic);
+  // (a nuke's damage casts its shadow too: GLSL_NK_V)
+  if (uNkMode == 3.0) nkProp(p, iP.xz, floor(aCol.a * 255.0 + 0.5) == 14.0 ? 1.0 : 0.0);
+  vec3 w = p + iP.xyz;
+  if (uNkMode == 2.0) nkBring(w, iP.xz, fract(iS.w * 7.13), iP.y);
+  gl_Position = uVP * vec4(w, 1.0);
 #else
   // (the tank's turret, part kind 2, and its gun, kind 10, cast their shadows where they point: see VS_MESH)
   vec3 p = aPos;
@@ -10113,7 +10296,14 @@ void main() {
     float cs = cos(uRotor), sn = sin(uRotor);
     p.xz = c + vec2(r.x * cs + r.y * sn, -r.x * sn + r.y * cs);
   }
-  gl_Position = uVP * (uModel * vec4(p, 1.0));
+  vec3 w = (uModel * vec4(p, 1.0)).xyz;
+  if (uNkMode == 4.0 || (uNkMode == 1.0 && rk == 12.0)) nkBring(w, w.xz, 0.5, 0.0);
+  else if (uNkMode == 1.0 && w.y > 1.0) {
+    // (anything else standing in the fireball's reach, or in the crater, is gone: its shadow with it)
+    for (int i = 0; i < 4; i++) { vec4 N = uNk[i]; float d = length(w.xz - N.xy); if (N.w >= 0.0 && (d < NK_RR || (d < NK_R0 && nkSince(N, d) > 0.0))) w.y = -400.0; }
+  }
+  if (rk == 13.0) { vec4 N = uNk[int(aAux.y + 0.5)]; float k = clamp((N.w - aAux.x) / 1.2, 0.0, 1.0); w.y = mix(aAux.z - 3.0, w.y, k * k * (3.0 - 2.0 * k)); }
+  gl_Position = uVP * vec4(w, 1.0);
 #endif
 }`;
 const withInst = src => src.replace('#version 300 es', '#version 300 es\n#define INST');
@@ -10136,6 +10326,7 @@ in vec3 vWP; in vec2 vUV; in vec3 vN;
 uniform sampler2D uTex;
 uniform float uSea;
 uniform vec3 uSeaCol, uSkyRefl;
+${GLSL_NK}
 out vec4 o;
 void main() {
   vec4 t = uSea > 0.5 ? vec4(uSeaCol, 0.5) : texture(uTex, vUV);
@@ -10143,6 +10334,25 @@ void main() {
   if (t.a < 0.2) discard;
   float water = clamp((1.0 - t.a) * 2.0, 0.0, 1.0);
   vec3 alb = t.rgb, n = normalize(vN);
+  // a nuke (GLSL_NK, 08zo_ruin.js): the crater is a hole here, filled by its own mesh; round it the ground is fused to
+  // dark glass close in, charred black further out and scorched brown by the flash beyond, with streaks running out
+  // from ground zero, and grey ash settles over it once the dust comes down
+  for (int i = 0; i < 4; i++) {
+    vec4 N = uNk[i];
+    if (N.w < 0.0) continue;
+    vec2 dv = vWP.xz - N.xy; float dn = length(dv);
+    if (dn < NK_RR - 3.0) discard;
+    if (dn > NK_RT * 1.15 || water > 0.6) continue;
+    float st = vnoise(vec2(atan(dv.y, dv.x) * 70.0, dn * 0.002)), nz = vnoise(vWP.xz * 0.02), k = clamp(N.w * 3.0, 0.0, 1.0);
+    float gl0 = 1.0 - smoothstep(NK_RR, NK_R0, dn + (st - 0.5) * 300.0);
+    float ch = 1.0 - smoothstep(NK_R1 * 0.9, NK_R2 + 300.0 * st, dn + (nz - 0.5) * 400.0);
+    float sc = 1.0 - smoothstep(NK_R2, NK_RT, dn + (nz - 0.5) * 900.0);
+    vec3 a2 = mix(alb, alb * vec3(0.6, 0.48, 0.34) + vec3(0.04, 0.03, 0.01), sc * (0.55 + 0.45 * nz));
+    a2 = mix(a2, vec3(0.085, 0.072, 0.06) * (0.7 + 0.6 * st), ch * (0.88 + 0.12 * st));
+    a2 = mix(a2, vec3(0.06, 0.075, 0.06) + vec3(0.05, 0.08, 0.04) * vnoise(vWP.xz * 0.3), gl0);
+    a2 = mix(a2, vec3(0.3, 0.28, 0.26) * (0.8 + 0.4 * nz), (1.0 - smoothstep(NK_R0, NK_R2, dn)) * smoothstep(6.0, 40.0, N.w) * 0.35);
+    alb = mix(alb, a2, k);
+  }
   float d = distance(vWP, uEye);
   if (water < 0.98) { float dn = 1.0 - smoothstep(110.0, 420.0, d); alb *= 1.0 + (vnoise(vWP.xz * 0.42) - 0.5) * 0.15 * dn * (1.0 - water); }
   float sh = shadowAt(vWP, n);
@@ -12807,7 +13017,13 @@ function buildCity() {
   const mbs = Array.from({ length: N }, () => new MeshB(2048));
   const top = new Float32Array(N).fill(40);
   const cid = (x, y) => clamp(Math.floor(y / CH), 0, NCH - 1) * NCH + clamp(Math.floor(x / CH), 0, NCH - 1);
-  for (const b of Wd.buildings) { const k = cid(b.x, b.y); top[k] = Math.max(top[k], addBuilding(mbs[k], b) || 0); }
+  for (const b of Wd.buildings) {
+    const k = cid(b.x, b.y), mb = mbs[k], n0 = mb.n;
+    top[k] = Math.max(top[k], addBuilding(mb, b) || 0);
+    // (a building's parts are part kind 12, so a nuke's shockwave knows what to bring down: GLSL_NK in 08_gl.js;
+    // its turning parts keep their own kinds)
+    for (let i = n0; i < mb.n; i++) { const o = i * 44 + 15, rk = mb.b[o]; if (rk === 0 || (rk >= 5 && rk <= 7)) mb.b[o] = 12; }
+  }
   if (Wd.arch) { const k = cid(Wd.arch.x, Wd.arch.y); addArch(mbs[k], Wd.arch); top[k] = Math.max(top[k], Wd.arch.h + 20); }
   civicCity(mbs, cid, top); // bus stop shelters (08y_transit.js)
   // barriers, parapets and railings: each run is one smooth strip. Its two faces follow the line with
@@ -17857,7 +18073,7 @@ function civicFrame(dt) {
         const s = rr(s0, s1);
         lanePoint(e, fwd, e.lanes - 1, s, _lp);
         const dd = Math.hypot(_lp[0] - fx, _lp[1] - fy);
-        if (dd < dMin || dd > dMax || onScreen(_lp[0], _lp[1], 120) || Math.abs(_lp[4]) > 0.5) continue;
+        if (dd < dMin || dd > dMax || onScreen(_lp[0], _lp[1], 120) || Math.abs(_lp[4]) > 0.5 || ruinDead(_lp[0], _lp[1])) continue;
         if (game.cars.some(o => Math.abs(o.x - _lp[0]) < 110 && Math.abs(o.y - _lp[1]) < 110)) continue;
         const free = BUS_LIVERIES.map((L, i) => i).filter(i => !CIVT.used.has(i) && (BUS_LIVERIES[i].type !== 'schoolbus' || Math.random() < 0.4));
         if (!free.length) break;
@@ -17880,7 +18096,7 @@ function civicFrame(dt) {
     let made = 0;
     for (const st of CIVIC.stops) {
       if (made >= 3) break;
-      if (Math.abs(st.x - fx) > R || Math.abs(st.y - fy) > R || (waiting.get(st) || 0) >= st.want || game.peds.length >= game.pedTarget + 10) continue;
+      if (Math.abs(st.x - fx) > R || Math.abs(st.y - fy) > R || (waiting.get(st) || 0) >= st.want || game.peds.length >= game.pedTarget + 10 || ruinDead(st.x, st.y)) continue;
       if (game.state === 'play' && onScreen(st.x, st.y, 40) && st.seen) continue;
       st.seen = true;
       const n = waiting.get(st) || 0, p = new Ped(clamp(Math.floor(st.x / T), 0, MAP - 1), clamp(Math.floor(st.y / T), 0, MAP - 1));
@@ -17898,7 +18114,7 @@ function civicFrame(dt) {
     CIVT.st = 0.5;
     for (const st of world.stations) {
       const d = Math.hypot(st.x - PP.x, st.y - PP.y);
-      if (d > viewR() + 600) continue;
+      if (d > viewR() + 600 || ruinDead(st.x, st.y)) continue; // (nobody posted at a station a nuke has wrecked)
       st.cops = st.cops.filter(p => game.peds.includes(p));
       if (st.cops.length < 2 && (d > 600 || !onScreen(st.door[0], st.door[1], 30)) && game.heat < 1) {
         const b = st.b, fx2 = -b.sa * Math.sign(b.front[0] * -b.sa + b.front[1] * b.ca), fy2 = b.ca * Math.sign(b.front[0] * -b.sa + b.front[1] * b.ca), side = st.cops.length ? -1 : 1;
@@ -17994,9 +18210,10 @@ OWN.drawGlass = () => {
   let any = false; for (const e of OWN.list) if (e.seen && e.glass3) any = true;
   if (!any) return;
   const M = R3.prog.mesh; setCommon(M);
-  gl.uniformMatrix4fv(M.u.uModel, false, IDENT); gl.uniform1f(M.u.uSurf, 0);
+  gl.uniformMatrix4fv(M.u.uModel, false, IDENT); gl.uniform1f(M.u.uSurf, 0); gl.uniform1f(M.u.uNkMode, 4); // (a nuke brings it down with the rest)
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   for (const e of OWN.list) if (e.seen && e.glass3) ownDraw(e.glass3);
+  gl.uniform1f(M.u.uNkMode, 0);
 };
 // the sun's shadow map: the outsides
 OWN.shadow = (P, cx, cz, S) => {
@@ -18208,7 +18425,7 @@ DEALER.after = (W, tiles, obbFill) => {
     // its door: E there opens the store
     const dp = OWN.toMap(b, D.door.x, D.d / 2 + 16);
     st.door = { x: dp[0], y: dp[1] };
-    DOORS.list.push({ x: dp[0], y: dp[1], r: 32, label: 'Enter ' + D.name, ok: () => game.state === 'play', act: () => DEALER.open(st, 'foot') });
+    DOORS.list.push({ x: dp[0], y: dp[1], r: 32, label: 'Enter ' + D.name, ok: () => game.state === 'play' && !RUIN.wrecked(b, 40), act: () => DEALER.open(st, 'foot') });
   }
 };
 
@@ -18229,7 +18446,7 @@ DEALER.update = dt => {
   const c = player.car;
   if (!c || c.dead || game.fade) { DEALER.bayT = 0; return; }
   let st = null;
-  for (const s of DEALER.stores) if (Math.abs(c.x - s.x) < 400 && Math.abs(c.y - s.y) < 400 && DEALER.inBay(s, c.x, c.y, 4)) st = s;
+  for (const s of DEALER.stores) if (Math.abs(c.x - s.x) < 400 && Math.abs(c.y - s.y) < 400 && DEALER.inBay(s, c.x, c.y, 4) && !RUIN.wrecked(s.b, 40)) st = s;
   if (!st) { DEALER.bayT = 0; if (DEALER.armT > 0) DEALER.armT -= dt; else DEALER.armed = true; return; }
   if (!DEALER.armed) return;
   if (heatLevel() >= 1) { toastOnce('The store is closed while the police are on you', 4); return; }
@@ -23084,7 +23301,7 @@ APT.after = (W, tiles, obbFill) => {
   W.places.apt = { x: b.x, y: b.y };
   W.landmarks.unshift({ x: b.x, y: b.y, name: 'Your Apartment', type: 'home', b });
   // the doors: in from the street, and inside (the apartment's front door, the elevators, the lobby's doors out)
-  DOORS.list.push({ x: door[0], y: door[1], r: 34, label: 'Enter One Cardinal Way', ok: () => !INT.on, act: () => INT.enterLobby() });
+  DOORS.list.push({ x: door[0], y: door[1], r: 34, label: 'Enter One Cardinal Way', ok: () => !INT.on && !RUIN.wrecked(b, APT.AF + 40), act: () => INT.enterLobby() });
   const IN = (lx, lz, z, r, label, room, act) => { const p = OWN.toMap(b, lx, lz); DOORS.list.push({ x: p[0], y: p[1], z, r, label, ok: () => INT.on && INT.room === room, act }); };
   IN(APT.aptDoor[0], APT.aptDoor[1] + 6, APT.AF, 16, 'Take the elevator down to the lobby', 'apt', () => INT.ride('lobby'));
   for (const x of [-32, 0, 32]) IN(x, 12, 0, 14, 'Elevator up to your apartment', 'lobby', () => INT.ride('apt'));
@@ -39535,7 +39752,7 @@ FP.update = function (dt) {
   // (more people on the paths near you, put where nobody is looking)
   for (let k = 0; k < 3 && n < 26 && game.peds.length < game.pedTarget + 20; k++) {
     const path = FP.paths[Math.floor(Math.random() * FP.paths.length)], q = path.pts[Math.floor(Math.random() * path.pts.length)];
-    if (path.kind === 'cart' || Math.hypot(q[0] - PP.x, q[1] - PP.y) > pedR() + 300 || onScreen(q[0], q[1], 40)) continue;
+    if (path.kind === 'cart' || Math.hypot(q[0] - PP.x, q[1] - PP.y) > pedR() + 300 || onScreen(q[0], q[1], 40) || ruinDead(q[0], q[1])) continue;
     const tx = Math.floor(q[0] / T), ty = Math.floor(q[1] / T);
     if (tile(tx, ty) !== WALK) continue;
     game.peds.push(new Ped(tx, ty)); n++;
@@ -39653,7 +39870,7 @@ function drawChute(M) {
 // J drops it; it falls exactly like a Mk 84 and where it lands NUKE.boom sets this file going. The rest of the game
 // calls three hooks: NUKE.update every frame (frameLogic, 10_main.js), NUKE.draw in the main pass's see-through
 // part (renderMain, 08d_render.js: blending on, depth writes off, culling off) and NUKE.overlay over the finished
-// picture before the HUD (render). Buildings are not touched yet.
+// picture before the HUD (render). What it leaves behind, the crater and the city brought down, is 08zo_ruin.js (RUIN).
 //
 // What happens, in order (t is seconds since it went off):
 //   t = 0    a white flash fills the screen (NUKE.overlay) and a light brighter than the sun lights the whole city
@@ -39772,9 +39989,8 @@ NUKE.boom = (x, y, z) => {
     addHeat(0, 5); game.lastSeen = game.time;
     game.crime = { label: 'Nuclear detonation', t: 5, rank: 99 };
   }
-  // the scorched ground round ground zero
-  game.decals.push({ x, y, r: 900 }, { x: x + rr(-200, 200), y: y + rr(-200, 200), r: 560 }, { x, y, r: 320 });
-  while (game.decals.length > 30) game.decals.shift();
+  // what it leaves behind: the crater, the scorched ground, the city brought down round it (08zo_ruin.js)
+  b.ruin = RUIN.add(x, y);
   // the fires it leaves behind, starting a moment after the shockwave passes them
   for (let k = 0; k < 16; k++) {
     const a = rr(0, TAU), d = rr(160, NUKE.R_KILL * 0.55);
@@ -39800,6 +40016,7 @@ NUKE.update = dt => {
     nkAfter(b, dt);
     if (b.t > NUKE.LIFE) NUKE.list.splice(i, 1);
   }
+  RUIN.update(dt); // (the city coming down as the front reaches it, the fires in the ruins: 08zo_ruin.js)
 };
 
 // what the shockwave reaches this frame, between radius r0 and r1 (anything already behind the front when it
@@ -40636,6 +40853,391 @@ NUKE.overlay = () => {
   }
   ctx.restore();
 };
+// ---------- what a nuke leaves behind (RUIN) ----------
+// NUKE (08zn_nuke.js) is the blast itself: the flash, the fireball, the cloud, the shockwave and what it does to cars,
+// people and planes. This is the lasting damage, by distance from ground zero as a real one leaves it (the radii in
+// NKR, 08_gl.js): a crater with a rim of thrown-up earth; inside the fireball's reach (R0) nothing standing is left;
+// buildings flattened into rubble (R1), mostly collapsed (R2), many fallen and the rest without their upper floors
+// (R3); windows broken and the power out (R4); the flash's heat charring whatever faces it (RT). Most of it is drawn
+// by the shaders from four numbers a blast (uNk, GLSL_NK in 08_gl.js), so nothing in the city is rebuilt; here is
+// the rest:
+//   - the crater's mesh, and the ground's height in it (ruinGround, used by groundAt), so you can drive into it
+//   - heaps of rubble and thrown blocks round every building that came down (part kind 13: each rises as the front
+//     reaches it), and boulders thrown out of the crater
+//   - the game's own solid things changed as the front reaches them (RUIN.update): buildings cut down to their
+//     stumps (b.cTop, b.roofZ and the height map planes crash into, world.hgt), decks, walls, columns and stunt ramps
+//     gone in the fireball's reach (d[10], w.gone, r.gone), trees knocked down out of the way (t.gone), street lamps
+//     dark (l.off)
+//   - fires burning in the ruins for minutes (RUIN.fires), and no traffic, people or parked cars in the dead zone
+//     (ruinDead)
+// None of it is saved: it lasts until the game is reloaded, or the debug panel's Clear nuke damage (RUIN.clear). At
+// most four at once (MAX, one shader slot each): a fifth puts the city back where the oldest was.
+const RUIN = { sites: [], MAX: 4, u: new Float32Array(16).fill(-1), n: 0, touched: new Set(), hgt0: new Map(), lampIx: null, stats: { b: 0, heaps: 0, verts: 0, ms: 0 } };
+
+// the height a building is cut down to at distance d (r its own random number): nkCut in 08_gl.js with its noise
+// at its middle
+function ruinCut(d, r) {
+  const R = NKR, q = 0.5;
+  if (d < R.R0) return -3;
+  if (d < R.R1) return 3 + 7 * q + 5 * r;
+  if (d < R.R2) { const k = (d - R.R1) / (R.R2 - R.R1); return lerp(6, 28, k) + 18 * q + 12 * r; }
+  if (d < R.R3) { const k = (d - R.R2) / (R.R3 - R.R2); return r < lerp(0.85, 0.25, k) ? lerp(30, 70, k) + 30 * q : lerp(45, 260, k * k) + 60 * q + 100 * r; }
+  return 1e5;
+}
+// a building's own random number, as the shader works it out (from the seed in its copy, bldInstance; 0.5 for the
+// buildings drawn into the city's chunks)
+const ruinR = b => { if (!b.proto) return 0.5; const s = 0.001 + ((b.seed || 0) % 1) * 0.998, v = s * 7.13; return v - Math.floor(v); };
+
+// ---------- the crater ----------
+// a bowl (depth CD) out to RC with a rim of thrown-up earth (CH high) fading out by RR, roughened by a little noise
+const ruinNoise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  return lerp(lerp(hash2(i, j), hash2(i + 1, j), sx), lerp(hash2(i, j + 1), hash2(i + 1, j + 1), sx), sy); };
+function craterH(S, dx, dy) {
+  const R = NKR, r = Math.hypot(dx, dy), u = r / R.RC;
+  if (r >= R.RR) return 0;
+  let h = u < 1 ? -R.CD * (1 - u * u) : 0;
+  h += R.CH * Math.exp(-(((u - 1.08) / 0.3) ** 2)) * (1 - smoothstepJS(R.RR * 0.8, R.RR, r));
+  // (lumps: more on the rim and the walls, the fused floor smoother)
+  const a = Math.atan2(dy, dx), nz = ruinNoise(a * 9 + S.seed, r / 55) * 0.6 + ruinNoise(a * 23 + S.seed * 2, r / 21) * 0.4 - 0.5;
+  return h + nz * 7 * smoothstepJS(R.RC * 0.35, R.RC * 0.9, r) * (1 - smoothstepJS(R.RR * 0.85, R.RR, r));
+}
+// the ground's own height at x, y (0, or down in a crater): groundAt uses it for the ground
+function ruinGround(x, y) {
+  let g = 0, RR = NKR.RR;
+  for (const S of RUIN.sites) { const dx = x - S.x, dy = y - S.y; if (dx * dx + dy * dy < RR * RR) g = Math.min(g, craterH(S, dx, dy)); }
+  return g;
+}
+// is x, y in a blast's dead zone (no traffic, people or parked cars appear there)? settled: only once the blast is
+// ten seconds old (what was there when it went off is the shockwave's to deal with)
+function ruinDead(x, y, settled) {
+  if (!RUIN.n) return false;
+  for (const S of RUIN.sites) if ((!settled || S.t > 10) && Math.hypot(x - S.x, y - S.y) < NKR.R2) return true;
+  return false;
+}
+// the crater's mesh: rings out from ground zero, fused dark glass on the floor (material 3, so it glints), the
+// walls streaked grey-brown, the rim lumpy with thrown-up earth, its outer edge as dark as the glassed ground round it;
+// and boulders and slabs thrown out over the rim
+function ruinCraterMesh(S) {
+  const R = NKR, mb = new MeshB(12000), SEG = 144, rings = [];
+  for (let k = 0; k <= 16; k++) rings.push(R.RC * 0.92 * Math.pow(k / 16, 0.8));
+  for (let k = 1; k <= 18; k++) rings.push(R.RC * 0.92 + (R.RR - R.RC * 0.92) * k / 18);
+  rings.push(R.RR + 14);
+  const Hc = (dx, dy) => Math.hypot(dx, dy) >= R.RR ? 0.25 : craterH(S, dx, dy);
+  const col = (r, a) => {
+    const u = r / R.RC, n = ruinNoise(a * 31 + S.seed, r / 18), st = ruinNoise(a * 70 + S.seed * 3, r / 300);
+    let c;
+    if (u < 0.55) c = [24 + 12 * n, 32 + 16 * n, 26 + 8 * n]; // (fused into dark green glass)
+    else if (u < 1.0) { const k = (u - 0.55) / 0.45; c = [lerp(40, 78, k), lerp(44, 66, k), lerp(36, 54, k)]; }
+    else { const k = clamp((r - R.RC) / (R.RR - R.RC), 0, 1); c = [lerp(92, 22, k * k), lerp(80, 26, k * k), lerp(64, 22, k * k)]; }
+    const m = (0.72 + 0.4 * n) * (st < 0.3 ? 0.6 : 1);
+    return [c[0] * m, c[1] * m, c[2] * m];
+  };
+  const base = mb.n, NR = rings.length;
+  for (let i = 0; i < NR; i++) for (let j = 0; j < SEG; j++) {
+    const r = rings[i], a = j / SEG * TAU, dx = Math.cos(a) * r, dy = Math.sin(a) * r, h = Hc(dx, dy), e = 4;
+    const gx = (Hc(dx + e, dy) - Hc(dx - e, dy)) / (2 * e), gz = (Hc(dx, dy + e) - Hc(dx, dy - e)) / (2 * e), l = Math.hypot(gx, 1, gz);
+    mb.v(S.x + dx, h, S.y + dy, -gx / l, 1 / l, -gz / l, col(r, a), 0);
+  }
+  for (let i = 0; i + 1 < NR; i++) for (let j = 0; j < SEG; j++) {
+    const a = base + i * SEG + j, b = base + i * SEG + (j + 1) % SEG, c = base + (i + 1) * SEG + (j + 1) % SEG, d = base + (i + 1) * SEG + j;
+    mb.i3(a, b, c); mb.i3(a, c, d);
+  }
+  // boulders and slabs of earth and concrete thrown out over the rim, thinning further out
+  const sm = new MeshB(64), rnd = mulberry(S.seed * 1e4);
+  for (let k = 0; k < 170; k++) {
+    const r = R.RC * 0.7 + Math.pow(rnd(), 1.6) * (R.R0 - R.RC * 0.7), a = rnd() * TAU, x = S.x + Math.cos(a) * r, y = S.y + Math.sin(a) * r;
+    const s = (r < R.RR ? 4 : 3) + rnd() * (r < R.RR ? 9 : 6), hh = s * (0.35 + rnd() * 0.5), g = r < R.RR ? craterH(S, x - S.x, y - S.y) : 0, v = 0.45 + rnd() * 0.45;
+    // (earth and concrete, scorched and grey with dust; each a little out of square)
+    const c = rnd() < 0.55 ? [64 * v, 56 * v, 47 * v] : [86 * v, 82 * v, 76 * v], c2 = [c[0] * 0.7, c[1] * 0.7, c[2] * 0.7];
+    sm.box(-s * 0.5, -hh * 0.3, -s * 0.4, s * 0.5, hh, s * 0.4, [c, c2, c2], 0);
+    for (let i = 0; i < sm.n; i++) { const o = i * 11; sm.f[o] *= 0.85 + rnd() * 0.3; sm.f[o + 2] *= 0.85 + rnd() * 0.3; if (sm.f[o + 1] > 0) sm.f[o + 1] *= 0.7 + rnd() * 0.5; }
+    appendX(mb, sm, x, y, rnd() * TAU);
+    for (let i = mb.n - 24; i < mb.n; i++) mb.f[i * 11 + 1] += g;
+  }
+  return mb;
+}
+// a small seeded random number source (so a blast's rubble is the same if it is rebuilt)
+function mulberry(a) { a = a >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+// ---------- rubble ----------
+// round a building brought down to its stump (cut, its base height z0): a heap spilling out past its walls,
+// furthest on the side away from the blast, and blocks of its walls, slabs and steel thrown out beyond, in its
+// own colours, sooted and grey with dust. A building that only lost its upper floors gets the fallen part spilled
+// round its foot. Inside the fireball's reach (vaporised) only a scatter of scorched debris is left.
+function ruinHeap(mb, sm, S, b, d, cut, rnd) {
+  const ux = (b.x - S.x) / Math.max(1, d), uy = (b.y - S.y) / Math.max(1, d), ca = b.ca === undefined ? Math.cos(b.a || 0) : b.ca, sa = b.sa === undefined ? Math.sin(b.a || 0) : b.sa;
+  const hw = b.hw, hd = b.hd, z0 = b.z0 || 0, top = b.cTop0 || b.cTop || b.H, vap = d < NKR.R0, low = cut - z0;
+  if (!(hw > 2 && hd > 2)) return;
+  const wc = b.wallRGB || [150, 140, 130], soot = clamp(1 - (d - NKR.R0) / (NKR.R3 - NKR.R0), 0, 1);
+  const tint = (c, k) => [lerp(c[0] * k, 34, soot * 0.6), lerp(c[1] * k, 30, soot * 0.6), lerp(c[2] * k, 27, soot * 0.6)];
+  const W = (lx, ly) => [b.x + lx * ca - ly * sa, b.y + lx * sa + ly * ca];
+  const fallen = Math.max(0, top - Math.max(low, 0)); // (how much of it came down)
+  const big = Math.min(1, fallen / 120);
+  if (!vap) {
+    // the heap: three rings from the ground up, pushed away from the blast, with ragged heights
+    const hh = clamp(low > 0 && low < 60 ? low * 0.8 + 3 : 4 + 10 * big, 3, 30), spill = 6 + Math.min(hw, hd) * 0.25 + 22 * big, N = 10;
+    const ring = (sc, y, push, jit) => {
+      const P = [];
+      for (let k = 0; k < N; k++) {
+        const a = k / N * TAU, cx = Math.cos(a), cy = Math.sin(a), e = Math.max(Math.abs(cx) / (hw + 0.1), Math.abs(cy) / (hd + 0.1));
+        let lx = cx / e * sc, ly = cy / e * sc;
+        const [mx, my] = W(lx, ly), j = 1 + (rnd() - 0.5) * jit;
+        P.push([b.x + (mx - b.x) * j + ux * push, y * (0.75 + rnd() * 0.5), b.y + (my - b.y) * j + uy * push]);
+      }
+      return P;
+    };
+    const sc0 = 1 + spill / Math.max(hw, hd), r0 = ring(sc0, 0.2, spill * 0.5, 0.25), r1 = ring(1.0, hh * 0.65, spill * 0.25, 0.2), r2 = ring(0.55, hh, spill * 0.1, 0.3);
+    const cDust = tint(wc, 0.62), cDark = tint(wc, 0.4), cCon = tint([118, 112, 104], 0.85);
+    for (const [A, B, c] of [[r0, r1, cDust], [r1, r2, cCon]]) for (let k = 0; k < N; k++) {
+      const a = A[k], a2 = A[(k + 1) % N], b2 = B[(k + 1) % N], b1 = B[k];
+      mb.quad([a[0], a[1] + z0, a[2]], [a2[0], a2[1] + z0, a2[2]], [b2[0], b2[1] + z0, b2[2]], [b1[0], b1[1] + z0, b1[2]], rnd() < 0.3 ? cDark : c, 0);
+    }
+    const mid = [r2.reduce((s, p) => s + p[0], 0) / N, hh * 1.05 + z0, r2.reduce((s, p) => s + p[2], 0) / N];
+    for (let k = 0; k < N; k++) { const a = r2[k], c = r2[(k + 1) % N]; mb.tri([a[0], a[1] + z0, a[2]], [c[0], c[1] + z0, c[2]], mid, rnd() < 0.4 ? cDark : cCon, 0); }
+  }
+  // blocks of wall, slabs of floor and bent steel, thrown out away from the blast
+  const nb = vap ? 2 + Math.floor(rnd() * 3) : 3 + Math.min(9, Math.floor(top / 30)), reach = vap ? 60 : 20 + 70 * big;
+  for (let k = 0; k < nb; k++) {
+    const t = rnd(), lx = (rnd() - 0.5) * 2 * hw, ly = (rnd() - 0.5) * 2 * hd, [px, py] = W(lx, ly), off = reach * t * t + (vap ? 20 : 0);
+    const x = px + ux * off + (rnd() - 0.5) * 20, y = py + uy * off + (rnd() - 0.5) * 20;
+    const steel = !vap && top > 120 && rnd() < 0.25, s = steel ? 1.2 : 3 + rnd() * (vap ? 5 : 10), L = steel ? 18 + rnd() * 26 : s * (1 + rnd()), hb = steel ? 1.4 : s * (0.3 + rnd() * 0.5);
+    const c = vap ? [28 + rnd() * 20, 26 + rnd() * 16, 22 + rnd() * 14] : steel ? [64, 52, 44] : tint(rnd() < 0.5 ? wc : [126, 120, 110], 0.55 + rnd() * 0.3);
+    sm.box(-L / 2, 0, -s / 2, L / 2, hb, s / 2, c, 0);
+    const gy = off < 4 && !vap ? Math.max(0, Math.min(low, 20)) * (1 - t) : 0; // (blocks near the middle lie on the heap)
+    appendX(mb, sm, x, y, rnd() * TAU);
+    for (let i = mb.n - 24; i < mb.n; i++) { const o = i * 11 + 1; mb.f[o] = mb.f[o] * (0.8 + 0.4 * rnd()) + z0 + gy - 0.4; }
+  }
+}
+// every heap for a blast, grouped by the city's 1024 squares so each group is culled like a chunk; returns the
+// groups ({ mesh, x0, z0, x1, z1, y1 })
+function ruinRubble(S) {
+  const t0 = performance.now(), groups = new Map(), sm = new MeshB(64), rnd = mulberry(S.seed * 7919);
+  for (const it of S.items) {
+    if (it.k !== 'b' || it.d > NKR.R3) continue;
+    const b = it.o;
+    if (b.kind === 'leg' || b.kind === 'reserve' || b.kind === 'fountain') continue;
+    if (it.cut >= (b.cTop0 || b.cTop || b.H) - 2) continue; // (it stands)
+    if (it.d < NKR.RR) continue; // (in the crater: nothing left)
+    const k = clamp(Math.floor(b.y / CH), 0, NCH - 1) * NCH + clamp(Math.floor(b.x / CH), 0, NCH - 1);
+    let G = groups.get(k); if (!G) groups.set(k, G = { mb: new MeshB(4096), x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9, y1: 40 });
+    const n0 = G.mb.n;
+    ruinHeap(G.mb, sm, S, b, it.d, it.cut, rnd);
+    // (each vertex: rubble that rises when the front reaches it, for this blast's slot, with its embers close in)
+    const M = G.mb, at = NUKE.timeAt(it.d) + 0.15, em = it.d < NKR.R2 ? 1 - it.d / NKR.R2 : 0;
+    for (let i = n0; i < M.n; i++) {
+      const o = i * 11; M.b[o * 4 + 15] = 13; M.f[o + 7] = at; M.f[o + 8] = S.slot; M.f[o + 9] = b.z0 || 0; M.f[o + 10] = em;
+      const x = M.f[o], z = M.f[o + 2], y = M.f[o + 1];
+      if (x < G.x0) G.x0 = x; if (x > G.x1) G.x1 = x; if (z < G.z0) G.z0 = z; if (z > G.z1) G.z1 = z; if (y > G.y1) G.y1 = y;
+    }
+    RUIN.stats.heaps++;
+  }
+  const out = [];
+  for (const G of groups.values()) { if (!G.mb.n) continue; RUIN.stats.verts += G.mb.n; out.push({ mesh: G.mb.upload(), x0: G.x0, z0: G.z0, x1: G.x1, z1: G.z1, y1: G.y1 + 10 }); }
+  RUIN.stats.ms = performance.now() - t0;
+  return out;
+}
+
+// ---------- a blast ----------
+// called by NUKE.boom where it struck: finds everything it will reach, in the order the front reaches it, and
+// builds the crater and the rubble
+RUIN.add = (x, y) => {
+  if (RUIN.sites.length >= RUIN.MAX) RUIN.drop(RUIN.sites[0]);
+  const used = new Set(RUIN.sites.map(S => S.slot));
+  let slot = 0; while (used.has(slot)) slot++;
+  const S = { x, y, t: 0, slot, seed: (Math.abs(Math.floor(x * 7 + y * 13)) % 9973) / 9973 + 0.1, items: [], next: 0, fires: [], rubble: [], crater: null };
+  const R = NKR, W = world, items = S.items, dOf = (px, py) => Math.hypot(px - x, py - y);
+  const segD = (ax, ay, bx, by) => segDist(x, y, ax, ay, bx, by)[0];
+  for (const b of W.buildings) {
+    const d = dOf(b.x, b.y);
+    if (d > R.R3 + Math.max(b.hw, b.hd)) continue;
+    if (b.cTop0 === undefined) b.cTop0 = b.cTop;
+    items.push({ k: 'b', o: b, d: Math.max(0, d), cut: (b.z0 || 0) + ruinCut(d, ruinR(b)) });
+  }
+  for (const w of W.walls) {
+    const d = segD(w[0], w[1], w[2], w[3]), kind = w[7];
+    if (kind === 'trench' || kind === 'fill') { if (d < R.RR) items.push({ k: 'w', o: w, d, gone: true }); continue; }
+    if (d < R.R0) items.push({ k: 'w', o: w, d, gone: true });
+    else if (kind === 'fence' && d < R.R1) items.push({ k: 'w', o: w, d, gone: true });
+    else if (kind === 'post' && d < R.R3) items.push({ k: 'w', o: w, d, h: ruinCut(d, 0.5) - w[4] });
+  }
+  for (const dk of W.decks) {
+    const d = segD(dk[0], dk[1], dk[2], dk[3]) - dk[6];
+    if (d < R.RR || (d < R.R0 && Math.max(dk[4], dk[5]) > 1)) items.push({ k: 'd', o: dk, d: Math.max(0, d) });
+  }
+  for (const t of W.trees) { const d = dOf(t.x, t.y); if (d < R.R2) items.push({ k: 't', o: t, d }); }
+  for (const l of W.lamps) { const d = dOf(l.x, l.y); if (d < R.R4) items.push({ k: 'l', o: l, d: 0 }); } // (the power goes with the flash)
+  for (const r of W.ramps) { const d = dOf(r.x, r.y); if (d < R.R0) items.push({ k: 'r', o: r, d }); }
+  items.sort((p, q) => p.d - q.d);
+  // fires in the ruins: more close in, burning for minutes; the biggest buildings give the biggest
+  const rnd = mulberry(S.seed * 31337);
+  for (const it of items) {
+    if (it.k !== 'b' || it.d < R.R0 * 0.9 || it.d > R.R3 || S.fires.length >= 110) continue;
+    const b = it.o, p = it.d < R.R1 ? 0.5 : it.d < R.R2 ? 0.3 : 0.1;
+    if (b.kind === 'leg' || rnd() > p) continue;
+    S.fires.push({ x: b.x + (rnd() - 0.5) * b.hw, y: b.y + (rnd() - 0.5) * b.hd, z: Math.max(2, Math.min(it.cut, b.cTop0 || b.H)), at: NUKE.timeAt(it.d) + 1 + rnd() * 8, end: 180 + rnd() * 420, k: 0.9 + Math.min(1.6, Math.hypot(b.hw, b.hd) / 60), e: 0 });
+  }
+  RUIN.sites.push(S); RUIN.n = RUIN.sites.length;
+  S.crater = ruinCraterMesh(S).upload();
+  RUIN.stats.b = items.filter(i => i.k === 'b').length; RUIN.stats.heaps = 0; RUIN.stats.verts = 0;
+  S.rubble = ruinRubble(S);
+  ruinLamps(S, true);
+  return S;
+};
+// each frame (from NUKE.update): the front reaching things, the fires
+RUIN.update = dt => {
+  for (const S of RUIN.sites) {
+    S.t += dt;
+    const fr = NUKE.front(S.t), I = S.items;
+    let changed = false;
+    while (S.next < I.length && I[S.next].d <= fr) { ruinReach(S, I[S.next]); S.next++; changed = true; }
+    if (changed) RUIN.hgtFix();
+  }
+  ruinFires(dt);
+  RUIN.frame();
+  // (in your apartment when the tower comes down round you: knocked out, waking at a hospital it did not reach)
+  if (INT.on && RUIN.wrecked(APT.b, APT.AF + 40) && !game.fade) knockOut();
+};
+// has a nuke cut building b down below height h (above its foot)?
+RUIN.wrecked = (b, h) => !!b && b.nkCut !== undefined && b.nkCut < (b.z0 || 0) + h;
+// the shader's numbers: each slot's ground zero, and the seconds since it went off
+RUIN.frame = () => {
+  const u = RUIN.u; u.fill(0); for (let i = 0; i < 4; i++) u[i * 4 + 3] = -1;
+  for (const S of RUIN.sites) { const o = S.slot * 4; u[o] = S.x; u[o + 1] = S.y; u[o + 2] = 0; u[o + 3] = S.t; }
+};
+// the front reaching one thing (and putting it back where every blast has let it go: RUIN.redo)
+function ruinReach(S, it) {
+  it.hit = true;
+  const o = it.o; (o.nkIts || (o.nkIts = [])).push(it);
+  RUIN.touched.add(o);
+  ruinApply(o, it.k);
+  // (a building coming down near you throws up dust)
+  if (it.k === 'b' && it.d > NKR.R0 && it.cut < (it.o.cTop0 || it.o.H) - 4 && onScreen(it.o.x, it.o.y, 200) && Math.hypot(it.o.x - PP.x, it.o.y - PP.y) < 2600 && Math.random() < 0.35) {
+    const b = it.o, ux = (b.x - S.x) / Math.max(1, it.d), uy = (b.y - S.y) / Math.max(1, it.d), s = Math.min(1.6, Math.hypot(b.hw, b.hd) / 50);
+    for (let k = 0; k < 3; k++) fxAdd(1, b.x + rr(-b.hw, b.hw) * 0.6, b.y + rr(-b.hd, b.hd) * 0.6, rr(8, Math.min(60, b.H)), ux * rr(60, 180), uy * rr(60, 180), rr(10, 40), rr(18, 30) * s, rr(50, 110) * s, rr(2.5, 5), 0, 0, 1.2, 6, rr(0, 0.3));
+  }
+}
+// what a thing is now, from every blast whose front has reached it (or as it was, if none has)
+function ruinApply(o, k) {
+  const its = o.nkIts || [];
+  if (k === 'b') {
+    if (o.nk0 === undefined) o.nk0 = [o.cTop, o.roofZ];
+    let cut = 1e9; for (const it of its) cut = Math.min(cut, it.cut);
+    if (cut >= 1e8) { o.cTop = o.nk0[0]; o.roofZ = o.nk0[1]; o.nkCut = undefined; return; }
+    o.nkCut = cut;
+    // (cut below its foot: nothing is left; else solid up to its broken top, which you can stand on)
+    if (cut <= (o.z0 || 0) + 1) { o.cTop = -50; o.roofZ = 0; }
+    else if (cut < o.nk0[0]) { o.cTop = cut; o.roofZ = Math.min(o.nk0[1] > 1e8 ? cut : o.nk0[1], cut); }
+  } else if (k === 'w') {
+    if (o.nk0 === undefined) o.nk0 = o[5];
+    o.gone = its.some(it => it.gone);
+    let h = o.nk0; for (const it of its) if (it.h !== undefined) h = Math.min(h, Math.max(0.5, it.h));
+    o[5] = h;
+  } else if (k === 'd') o[10] = its.length ? 1 : 0;
+  else if (k === 't') o.gone = its.length > 0;
+  else if (k === 'r') o.gone = its.length > 0;
+  else if (k === 'l') { if (o.nk0 === undefined) o.nk0 = !!o.off; o.off = its.length ? true : o.nk0; }
+}
+// the height map planes crash into, over every building brought down
+RUIN.hgtFix = () => {
+  const W = world, H = RUIN.hgt0;
+  for (const o of RUIN.touched) {
+    if (o.nk0 === undefined || o.hw === undefined || o.nkFix === o.nkCut) continue;
+    o.nkFix = o.nkCut;
+    const r = Math.hypot(o.hw, o.hd), top = o.nkCut === undefined ? null : Math.max(0, Math.round(o.nkCut) + 2);
+    for (let ty = Math.max(0, Math.floor((o.y - r) / T)); ty <= Math.min(MAP - 1, Math.floor((o.y + r) / T)); ty++) for (let tx = Math.max(0, Math.floor((o.x - r) / T)); tx <= Math.min(MAP - 1, Math.floor((o.x + r) / T)); tx++) {
+      const dx = (tx + 0.5) * T - o.x, dy = (ty + 0.5) * T - o.y, lx = dx * o.ca + dy * o.sa, ly = -dx * o.sa + dy * o.ca;
+      if (Math.abs(lx) >= o.hw - 4 || Math.abs(ly) >= o.hd - 4) continue;
+      const k = ty * MAP + tx;
+      if (!H.has(k)) H.set(k, W.hgt[k]);
+      W.hgt[k] = top === null ? H.get(k) : Math.min(H.get(k), top);
+    }
+  }
+};
+// street lamps: their glass dark where the power is out (the copies' colours in PROPS, 08b_models.js)
+function ruinLamps(S, on) {
+  const A = PROPS.all.lamp; if (!A || !A.data) return;
+  const d = A.data;
+  if (!RUIN.lampIx) RUIN.lampIx = new Float32Array(d.length).fill(-1);
+  for (let i = 0; i < A.n; i++) {
+    const o = i * 12, x = d[o], y = d[o + 2];
+    let dark = false;
+    for (const Q of RUIN.sites) if (Math.hypot(x - Q.x, y - Q.y) < NKR.R4) dark = true;
+    if (dark && RUIN.lampIx[o] < 0) { RUIN.lampIx[o] = d[o + 8]; RUIN.lampIx[o + 1] = d[o + 9]; RUIN.lampIx[o + 2] = d[o + 10]; d[o + 8] = d[o + 9] = d[o + 10] = 0.12; }
+    else if (!dark && RUIN.lampIx[o] >= 0) { d[o + 8] = RUIN.lampIx[o]; d[o + 9] = RUIN.lampIx[o + 1]; d[o + 10] = RUIN.lampIx[o + 2]; RUIN.lampIx[o] = -1; }
+  }
+}
+// fires in the ruins near you (the game's own flames and smoke, fxBurn): the nearest dozen on screen
+function ruinFires(dt) {
+  if (!RUIN.n) return;
+  const near = [];
+  for (const S of RUIN.sites) for (const f of S.fires) {
+    const age = S.t - f.at;
+    if (age < 0 || age > f.end) continue;
+    const d = Math.hypot(f.x - PP.x, f.y - PP.y);
+    if (d < 3200 && onScreen(f.x, f.y, 200)) near.push([d, f, age]);
+  }
+  near.sort((p, q) => p[0] - q[0]);
+  for (let i = 0; i < near.length && i < 12; i++) {
+    const [, f, age] = near[i];
+    if ((f.e -= dt) > 0) continue;
+    f.e = rr(0.14, 0.26);
+    fxBurn(f.x + rr(-14, 14), f.y + rr(-14, 14), f.z, f.k * (1 - smoothstepJS(f.end * 0.6, f.end, age)));
+  }
+}
+// puts the city back where one blast was (the fifth blast drops the first), or everywhere (RUIN.clear)
+RUIN.drop = S => {
+  const i = RUIN.sites.indexOf(S); if (i < 0) return;
+  RUIN.sites.splice(i, 1); RUIN.n = RUIN.sites.length;
+  const free = M => { gl.deleteBuffer(M.vbo); gl.deleteBuffer(M.ibo); gl.deleteVertexArray(M.vao); };
+  if (S.crater) free(S.crater);
+  for (const G of S.rubble) free(G.mesh);
+  for (const it of S.items) if (it.hit) { const L = it.o.nkIts; L.splice(L.indexOf(it), 1); ruinApply(it.o, it.k); }
+  for (const it of S.items) if (it.k === 'b') it.o.nkFix = null;
+  RUIN.hgtFix();
+  ruinLamps(S, false);
+  RUIN.frame();
+};
+RUIN.clear = () => { while (RUIN.sites.length) RUIN.drop(RUIN.sites[0]); RUIN.touched.clear(); RUIN.hgt0.clear(); };
+
+// ---------- drawing ----------
+// the crater and the rubble (after the city's chunks: the main pass's mesh program, M)
+RUIN.draw = M => {
+  if (!RUIN.n) return;
+  const C = cam3;
+  gl.uniform1f(M.u.uNkMode, 0); gl.uniform1f(M.u.uSurf, 0); gl.uniformMatrix4fv(M.u.uModel, false, IDENT);
+  gl.disable(gl.CULL_FACE);
+  for (const S of RUIN.sites) {
+    const R = NKR.R0;
+    if (S.crater && boxIn(FR, S.x - R, -NKR.CD - 10, S.y - R, S.x + R, 60, S.y + R)) { gl.bindVertexArray(S.crater.vao); gl.drawElements(gl.TRIANGLES, S.crater.count, gl.UNSIGNED_INT, 0); }
+    for (const G of S.rubble) {
+      if (!boxIn(FR, G.x0, -5, G.z0, G.x1, G.y1, G.z1) || boxDist(G.x0, 0, G.z0, G.x1, G.y1, G.z1) > C.fogE) continue;
+      gl.bindVertexArray(G.mesh.vao); gl.drawElements(gl.TRIANGLES, G.mesh.count, gl.UNSIGNED_INT, 0);
+    }
+  }
+  gl.enable(gl.CULL_FACE);
+};
+// the same into the sun's shadow map (the depth program P)
+RUIN.shadow = P => {
+  if (!RUIN.n) return;
+  gl.uniform1f(P.u.uNkMode, 0); gl.uniformMatrix4fv(P.u.uModel, false, IDENT);
+  for (const S of RUIN.sites) {
+    if (S.crater && boxIn(SFR, S.x - NKR.R0, -NKR.CD - 10, S.y - NKR.R0, S.x + NKR.R0, 60, S.y + NKR.R0)) { gl.bindVertexArray(S.crater.vao); gl.drawElements(gl.TRIANGLES, S.crater.count, gl.UNSIGNED_INT, 0); }
+    for (const G of S.rubble) if (boxIn(SFR, G.x0, -5, G.z0, G.x1, G.y1, G.z1)) { gl.bindVertexArray(G.mesh.vao); gl.drawElements(gl.TRIANGLES, G.mesh.count, gl.UNSIGNED_INT, 0); }
+  }
+};
+// on the city map and the minimap: the crater, and the dead zone scorched round it (P turns a map point into the
+// canvas, s is the scale; on the minimap, ruinRadar, the canvas is already centred on you)
+RUIN.map = (g, P, s) => {
+  for (const S of RUIN.sites) {
+    const [x, y] = P(S.x, S.y);
+    const gr = g.createRadialGradient(x, y, 0, x, y, NKR.R3 * s);
+    gr.addColorStop(0, 'rgba(20,16,12,0.85)'); gr.addColorStop(NKR.R1 / NKR.R3, 'rgba(40,30,22,0.6)'); gr.addColorStop(NKR.R2 / NKR.R3, 'rgba(70,50,30,0.35)'); gr.addColorStop(1, 'rgba(90,60,30,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, NKR.R3 * s, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(10,8,6,0.95)'; g.beginPath(); g.arc(x, y, Math.max(2, NKR.RC * s), 0, TAU); g.fill();
+    g.strokeStyle = 'rgba(150,120,90,0.9)'; g.lineWidth = Math.max(1, NKR.CH * s * 0.4); g.beginPath(); g.arc(x, y, Math.max(3, NKR.RC * 1.1 * s), 0, TAU); g.stroke();
+  }
+};
+RUIN.radar = (g, k) => { if (RUIN.n) RUIN.map(g, (x, y) => [(x - PP.x) * k, (y - PP.y) * k], k); };
 // ---------- filling the open grass: woods, groves, brush, rocks ----------
 // After everything else is placed (genWorld's tree stage calls fillGrass), the land still holds big flat lawns
 // nobody would leave like that: leftovers between roads and ramps, the corners of big junctions, odd blocks with no
@@ -41798,6 +42400,9 @@ function setCommon(P, vp) {
   if (u.uRotor) gl.uniform1f(u.uRotor, 0);
   if (u.uSurf) gl.uniform1f(u.uSurf, 0);
   if (u.uRoom) gl.uniform4f(u.uRoom, 0, 0, 0, 0);
+  // (a nuke's damage, 08zo_ruin.js: every blast's ground zero and time; what is drawn says how it is damaged)
+  if (u.uNk) gl.uniform4fv(u.uNk, RUIN.u);
+  if (u.uNkMode) gl.uniform1f(u.uNkMode, 0);
   if (u.uTexQ) gl.uniform1f(u.uTexQ, texLevel());
 }
 // the Building textures level (08a_surf.js): the setting, or on Auto by the graphics level (off without a graphics card)
@@ -41924,11 +42529,14 @@ function renderShadows() {
   gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
   gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2.5, 4);
   const P = R3.prog.depth; gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.uVP, false, R3.shVP); gl.uniformMatrix4fv(P.u.uModel, false, IDENT);
+  gl.uniform4fv(P.u.uNk, RUIN.u); gl.uniform1f(P.u.uNkMode, 1);
   for (const ch of W3.chunks) {
     if (!boxIn(SFR, ch.x0, -50, ch.z0, ch.x1, ch.y1, ch.z1)) continue;
     gl.bindVertexArray(ch.mesh.vao); gl.drawElements(gl.TRIANGLES, ch.mesh.count, gl.UNSIGNED_INT, 0);
     if (ch.sx) { gl.bindVertexArray(ch.sx.vao); gl.drawElements(gl.TRIANGLES, ch.sx.count, gl.UNSIGNED_INT, 0); }
   }
+  gl.uniform1f(P.u.uNkMode, 0);
+  RUIN.shadow(P); // (a nuke's crater and rubble, 08zo_ruin.js)
   for (const c of game.cars) {
     if (Math.abs(c.x - cx) > S + 400 || Math.abs(c.y - cz) > S + 400) continue;
     carMatrix(c); gl.uniformMatrix4fv(P.u.uModel, false, R3.m);
@@ -41937,11 +42545,13 @@ function renderShadows() {
     if (c.type === 'tank') tankUniforms(P.u, null);
   }
   FILL.drawTrains(P.u, true); // (the trains, 08z_fill.js)
-  OWN.shadow(P); // (the car stores and the apartment tower)
+  gl.uniform1f(P.u.uNkMode, 4); OWN.shadow(P); gl.uniform1f(P.u.uNkMode, 0); // (the car stores and the apartment tower)
   if (heli.on) { heliMatrix(); gl.uniformMatrix4fv(P.u.uModel, false, R3.m); gl.bindVertexArray(MESH.heli.vao); gl.drawElements(gl.TRIANGLES, MESH.heli.count, gl.UNSIGNED_INT, 0); }
   const PI = R3.prog.depthI; gl.useProgram(PI.p); gl.uniformMatrix4fv(PI.u.uVP, false, R3.shVP);
-  drawProps(SFR, cx, cz, S * 1.45);
-  drawBuildings(SFR, cx, cz, S * 1.45, true);
+  gl.uniform4fv(PI.u.uNk, RUIN.u);
+  gl.uniform1f(PI.u.uNkMode, 3); drawProps(SFR, cx, cz, S * 1.45, 0, PI.u);
+  gl.uniform1f(PI.u.uNkMode, 2); drawBuildings(SFR, cx, cz, S * 1.45, true);
+  gl.uniform1f(PI.u.uNkMode, 0);
   gl.disable(gl.POLYGON_OFFSET_FILL);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
@@ -42151,20 +42761,26 @@ function renderMain() {
   const M = R3.prog.mesh; setCommon(M);
   gl.bindTexture(gl.TEXTURE_2D, R3.signs);
   gl.uniform1f(M.u.uSurf, 1); // (the city's buildings get their materials; cars and the rest do not)
+  gl.uniform1f(M.u.uNkMode, 1); // (a nuke's damage to the city: its buildings are part kind 12, GLSL_NK in 08_gl.js)
   for (const ch of W3.chunks) {
     if (!boxIn(FR, ch.x0, -50, ch.z0, ch.x1, ch.y1, ch.z1) || boxDist(ch.x0, 0, ch.z0, ch.x1, ch.y1, ch.z1) > C.fogE) continue;
     gl.bindVertexArray(ch.mesh.vao); gl.drawElements(gl.TRIANGLES, ch.mesh.count, gl.UNSIGNED_INT, 0);
   }
   gl.uniform1f(M.u.uSurf, 0);
+  RUIN.draw(M); // (a nuke's crater and rubble, 08zo_ruin.js)
+  gl.uniform1f(M.u.uNkMode, 4);
   OWN.draw(M); // (the car stores and the apartment tower, inside and out: 08dc_own.js)
+  gl.uniform1f(M.u.uNkMode, 0);
   drawCars(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawChute(M); drawRings(M); drawCrates(M); drawHeli(M);
   // (trees and lamps stop at 4500 when the fighter's view reaches much further: there would be far too many)
-  setCommon(R3.prog.meshI); drawProps(FR, C.eye[0], C.eye[2], fjIn() ? Math.min(C.fogE, 4500) : C.fogE, C.mode !== 'top' && game.state !== 'title' ? 26 : 0);
+  setCommon(R3.prog.meshI); gl.uniform1f(R3.prog.meshI.u.uNkMode, 3);
+  drawProps(FR, C.eye[0], C.eye[2], fjIn() ? Math.min(C.fogE, 4500) : C.fogE, C.mode !== 'top' && game.state !== 'title' ? 26 : 0, R3.prog.meshI.u);
   // the city's buildings: detailed out to the Building detail distance (Auto follows the graphics level, and
   // without a graphics card it stays at Low)
   BLDR.lodD = BLD_LOD[SETTINGS.bld >= 0 ? SETTINGS.bld : GQ.soft ? 0 : Math.min(2, GQ.level)];
-  gl.uniform1f(R3.prog.meshI.u.uSurf, 1);
+  gl.uniform1f(R3.prog.meshI.u.uSurf, 1); gl.uniform1f(R3.prog.meshI.u.uNkMode, 2);
   drawBuildings(FR, C.eye[0], C.eye[2], C.fogE + 300, false);
+  gl.uniform1f(R3.prog.meshI.u.uNkMode, 0);
   drawPeds();
   collectSprites();
   drawFarLights();
@@ -42236,7 +42852,9 @@ function renderGroundRequests() { computeView(); groundVisit(false); }
 
 // trees and lamps: picks the ones inside a view (planes F, within maxD of cx, cz), then draws each kind at once.
 // minD leaves out the ones right beside the camera, which would only block the view.
-function drawProps(F, cx, cz, maxD, minD) {
+// u: the program's uniforms, to say which kind each is for a nuke's damage (uNkProp: 0 a tree, 1 a lamp, 2 a rock, 3 a bush)
+const NK_PROP = { treeA: 0, treeB: 0, palm: 0, oak: 0, pine: 0, lamp: 1, rock: 2, bush: 3 };
+function drawProps(F, cx, cz, maxD, minD, u) {
   const mn = (minD || 0) * (minD || 0);
   const vis = PROPS.vis;
   const c0x = clamp(Math.floor((cx - maxD) / CH), 0, NCH - 1), c1x = clamp(Math.floor((cx + maxD) / CH), 0, NCH - 1), c0z = clamp(Math.floor((cz - maxD) / CH), 0, NCH - 1), c1z = clamp(Math.floor((cz + maxD) / CH), 0, NCH - 1);
@@ -42259,6 +42877,7 @@ function drawProps(F, cx, cz, maxD, minD) {
     }
     }
     if (!n) continue;
+    if (u && u.uNkProp) gl.uniform1f(u.uNkProp, NK_PROP[k]);
     gl.bindBuffer(gl.ARRAY_BUFFER, A.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, vis, 0, n * 11);
     gl.bindVertexArray(A.mesh.vao); gl.drawElementsInstanced(gl.TRIANGLES, A.mesh.count, gl.UNSIGNED_INT, 0, n);
   }
@@ -42270,7 +42889,7 @@ function rampLift(c) {
   if (c.z > 1) return null;
   for (const r of world.ramps) {
     const dx = c.x - r.x, dy = c.y - r.y;
-    if (dx * dx + dy * dy > 3600) continue;
+    if (dx * dx + dy * dy > 3600 || r.gone) continue;
     const ca = Math.cos(r.a), sa = Math.sin(r.a), lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
     if (Math.abs(lx) > 34 || Math.abs(ly) > 24 + c.wid * 0.3) continue;
     const along = Math.cos(c.a - r.a);
@@ -44005,6 +44624,7 @@ function drawRadar(cx, cy, R) {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(world.minimap, -PP.x * k, -PP.y * k, WORLD * k, WORLD * k);
   ctx.imageSmoothingEnabled = true;
+  RUIN.radar(ctx, k); // (a nuke's crater and the scorched land round it, 08zo_ruin.js)
   NAV.drawRadar(ctx, k, R); // (the route, 09c_nav.js)
   const blip = (wx, wy, col, r, edge) => {
     let dx = (wx - PP.x) * k, dy = (wy - PP.y) * k;
@@ -44400,6 +45020,8 @@ function drawBigMap(W, H) {
       }
     }
   }
+  // a nuke's crater and the scorched land round it (08zo_ruin.js)
+  RUIN.map(ctx, P, s);
   // Lambert airport as it is: its aprons, taxiways, runways and buildings, and their names (08s_lambert.js)
   LAM.map(ctx, P, s);
   // the route and its pin (09c_nav.js)
@@ -46483,13 +47105,15 @@ for (const b of document.querySelectorAll('#pc .dt')) b.addEventListener('click'
 $('pcoff').addEventListener('click', () => INT.closePC());
 $('pc').addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('button')) e.preventDefault(); });
 $('dbgcash').addEventListener('click', e => { save.cash += 1e6; persist(); e.target.blur(); toast('Debug: plus ' + money(1e6)); });
+// (puts the city back where a nuke went off: its crater, rubble and everything it knocked down, 08zo_ruin.js)
+$('dbgruin').addEventListener('click', e => { const n = RUIN.n; RUIN.clear(); e.target.blur(); toast(n ? 'Debug: the city is rebuilt' : 'Debug: no nuke damage to clear'); });
 gunBtn.addEventListener('mousedown', e => e.preventDefault()); // keep the keyboard on the game
 gunBtn.addEventListener('click', openGuns);
 garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

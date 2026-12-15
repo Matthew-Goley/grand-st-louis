@@ -116,7 +116,9 @@ with sync_playwright() as p:
         const c = new __ph.Car('sedan', x, y, a + 1); c.parked = true; c.ai = null; c.touched = true; c.nkTag = tag; c.nkD = d; c.x0 = x; c.y0 = y; __ph.game.cars.push(c);
         const q = new __ph.Ped(Math.floor(x / 32), Math.floor(y / 32)); q.x = x + Math.cos(a) * 40; q.y = y + Math.sin(a) * 40; q.state = 'idle'; q.nkTag = tag; q.nkD = d + 40; __ph.game.peds.push(q);
       };
-      ins.forEach((d, i) => put(d, i * 1.3, 'in')); outs.forEach((d, i) => put(d, 0.6 + i * 2.1, 'out'));
+      // (the ones inside are laid out away from the river to the east: with the buildings round ground zero vaporised,
+      // nothing stops a wreck thrown from close in, and one that lands in the river is gone)
+      ins.forEach((d, i) => put(d, Math.PI + (i - 2) * 0.55, 'in')); outs.forEach((d, i) => put(d, 0.6 + i * 2.1, 'out'));
     }""", [hit, inside, outside])
     tick(page, 2)
     r = page.evaluate("""() => { const f = __ph.fighter(); __ph.keys.KeyJ = true; __ph.tick(1, 16.7); __ph.keys.KeyJ = false;

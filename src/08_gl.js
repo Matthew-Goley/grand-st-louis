@@ -76,6 +76,96 @@ function glProgram(vs, fs) {
   for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, info.name); }
   return { p, u };
 }
+// ---------- a nuke's damage (08zo_ruin.js does the rest) ----------
+// By distance from ground zero, as a real one would leave it: the crater (RC its bowl, out to RR its rim of thrown-up
+// earth); the fireball's reach (R0), where nothing standing is left; R1, where buildings are flattened into rubble;
+// R2, where most are collapsed; R3, where many fall and the rest lose their upper floors; R4, where windows are
+// broken and the power is out; RT, how far the flash's heat chars what faces it. CD is the crater's depth, CH its
+// rim's height. The shaders and the game's own collisions both use these.
+const NKR = { RC: 430, RR: 790, R0: 1050, R1: 1850, R2: 2750, R3: 3900, R4: 6400, RT: 5200, CD: 78, CH: 24 };
+const nkGlsl = () => Object.keys(NKR).map(k => `const float NK_${k} = ${NKR[k].toFixed(1)};`).join('\n');
+// Up to four blasts at once (uNk: each one's ground zero x and z on the map, the ground's height there and the
+// seconds since it went off, below 0 for none). uNkMode says what is being drawn: 0 untouched (cars, people, the
+// crater and rubble themselves), 1 the city's chunks (part kind 12 is a building), 2 the designed buildings
+// (instanced), 3 trees, lamps, bushes and rocks (instanced; uNkProp: 0 a tree, 1 a lamp, 2 a rock, 3 a bush),
+// 4 a building drawn whole by its own code (OWN). Part kind 13 is rubble (08zo_ruin.js), which rises as its
+// building comes down: aux x the seconds after the blast it lands, y which blast, z the ground under it.
+const GLSL_NK = `
+${nkGlsl()}
+uniform vec4 uNk[4];
+uniform float uNkMode, uNkProp;
+float nkH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float nkN(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(nkH(i), nkH(i + vec2(1.0, 0.0)), f.x), mix(nkH(i + vec2(0.0, 1.0)), nkH(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// how far the shockwave has got after t seconds (NUKE.front in 08zn_nuke.js), and the seconds since it passed d
+float nkFront(float t) { return 1250.0 * t + 1500.0 * (1.0 - exp(-t / 0.6)); }
+float nkSince(vec4 N, float d) { return (nkFront(N.w) - d) / (1250.0 + 2500.0 * exp(-N.w / 0.6)); }
+// the height a building is brought down to at distance d (r its own random number, q a little noise for a ragged
+// top): below the ground in the fireball's reach, a low heap of rubble, a collapsed shell, and further out some fall
+// while the rest only lose their upper floors (ruinCut in 08zo_ruin.js is the same for collisions)
+float nkCut(float d, float r, float q) {
+  if (d < NK_R0) return -3.0;
+  if (d < NK_R1) return 3.0 + 7.0 * q + 5.0 * r;
+  if (d < NK_R2) { float k = (d - NK_R1) / (NK_R2 - NK_R1); return mix(6.0, 28.0, k) + 18.0 * q + 12.0 * r; }
+  if (d < NK_R3) { float k = (d - NK_R2) / (NK_R3 - NK_R2); return r < mix(0.85, 0.25, k) ? mix(30.0, 70.0, k) + 30.0 * q : mix(45.0, 260.0, k * k) + 60.0 * q + 100.0 * r; }
+  return 1e5;
+}
+`;
+// The vertex side: buildings sink into broken stumps as the front passes, leaning away from the blast; trees and
+// lamps are stripped and knocked flat; rubble rises
+const GLSL_NK_V = GLSL_NK + `
+// w a building's point in the world, c where the building stands, r its random number, base the height it stands
+// at; returns the height it was cut down to (1e5: untouched)
+float nkBring(inout vec3 w, vec2 c, float r, float base) {
+  float cut = 1e5;
+  for (int i = 0; i < 4; i++) {
+    vec4 N = uNk[i];
+    if (N.w < 0.0) continue;
+    vec2 dv = c - N.xy; float d = length(dv);
+    if (d > NK_R3) continue;
+    float s = nkSince(N, d);
+    if (s <= 0.0) continue;
+    float k = clamp(s / 0.9, 0.0, 1.0); k = k * k * (3.0 - 2.0 * k);
+    float h = base + nkCut(d, r, nkN(w.xz * 0.07 + float(i) * 7.0)), low = max(0.0, w.y - h) * k;
+    w.y -= low;
+    w.xz += dv / max(d, 1.0) * min(low * 0.06, 18.0);
+    if (k > 0.97) cut = min(cut, h); // (its broken top shows once it is down)
+  }
+  return cut;
+}
+// p a tree's, lamp's, bush's or rock's point from its foot (already sized and turned), c where it stands, leaf 1 for
+// its leaves: stripped close in and thinned further out, the whole thing knocked over away from the blast (flat
+// close in, a lean further out, falling with gravity once the front has passed); returns how scorched it is by the
+// flash (0 to 1)
+float nkProp(inout vec3 p, vec2 c, float leaf) {
+  float burn = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 N = uNk[i];
+    if (N.w < 0.0) continue;
+    vec2 dv = c - N.xy; float d = length(dv);
+    if (d > NK_R4) continue;
+    burn = max(burn, (1.0 - smoothstep(NK_R1, NK_RT, d)) * clamp(N.w * 4.0, 0.0, 1.0));
+    float s = nkSince(N, d);
+    if (s <= 0.0) continue;
+    float r = nkH(c * 0.37 + float(i));
+    if (d < NK_R0 && uNkProp != 2.0) { p = vec3(0.0, -80.0, 0.0); return 1.0; }
+    if (leaf > 0.5) {
+      if (d < (uNkProp == 3.0 ? NK_R1 : NK_R2 * (0.85 + 0.25 * r))) { p = vec3(0.0, -80.0, 0.0); return 1.0; }
+      if (d < NK_R3) { float th = 1.0 - (d - NK_R2) / (NK_R3 - NK_R2); p.xz *= 1.0 - 0.4 * th * (0.6 + 0.4 * r); p.y *= 1.0 - 0.12 * th; }
+    }
+    if (uNkProp < 1.5) {
+      float ang = d < NK_R1 ? 1.52 : d < NK_R2 ? mix(1.35, 0.45, (d - NK_R1) / (NK_R2 - NK_R1)) * (0.7 + 0.5 * r) : d < NK_R3 ? mix(0.35, 0.03, (d - NK_R2) / (NK_R3 - NK_R2)) * r : 0.0;
+      float k = clamp(s / 1.1, 0.0, 1.0); ang *= k * k * (uNkProp == 1.0 ? 0.92 : 1.0);
+      vec2 u = dv / max(d, 1.0);
+      float a = dot(p.xz, u), h = p.y, ca = cos(ang), sa = sin(ang);
+      p.xz += u * (a * ca + h * sa - a); p.y = -a * sa + h * ca + 1.5 * sa;
+    }
+  }
+  return burn;
+}
+`;
 // Lighting shared by everything lit: sun with shadows, sky and ground ambient, the night light map, fog.
 const GLSL_LIGHT = `
 uniform vec3 uEye, uSunDir, uSunCol, uAmbSky, uAmbGnd, uFogCol, uTint, uFogSun, uSunSky;
@@ -158,6 +248,9 @@ uniform float uTime, uSteer, uRotor, uSpin;
 uniform vec4 uTrk;
 uniform vec2 uGun;
 out vec3 vWP; out vec3 vN; out vec3 vCol; out vec2 vUV; out vec4 vAux; flat out float vMat; flat out vec3 vX; flat out float vTag;
+// (a nuke's damage: the height a building was cut down to, 1e5 if not; how scorched a tree or lamp is)
+out float vNkCut; out float vNkB;
+${GLSL_NK_V}
 #ifdef INST
 // one copy of an instanced model: position and turn, scale (x, height, z; z 0 means the same as x) and a seed,
 // and up to three colours. Trees use the first colour for their leaves (material 14); the buildings of the city
@@ -179,10 +272,11 @@ void main() {
   float ic = cos(iP.w), is = sin(iP.w);
   p = vec3(p.x * ic + p.z * is, p.y, -p.x * is + p.z * ic); n = vec3(n.x * ic + n.z * is, n.y, -n.x * is + n.z * ic);
   if (m == 14.0) { float s = sin(uTime * 1.6 + iP.x * 0.013 + iP.z * 0.017) * aAux.z * clamp(aPos.y / 40.0, 0.0, 1.0); p.x += s; p.z += s * 0.7; }
+  vNkB = uNkMode == 3.0 ? nkProp(p, iP.xz, m == 14.0 ? 1.0 : 0.0) : 0.0;
   p += iP.xyz;
   vCol = m == 14.0 || rk == 5.0 ? aCol.rgb * iC : rk == 6.0 ? aCol.rgb * iC2 : rk == 7.0 ? aCol.rgb * iC3 : aCol.rgb;
 #else
-  vCol = aCol.rgb;
+  vCol = aCol.rgb; vNkB = 0.0;
   if (m == 14.0) { float s = sin(uTime * 1.6 + aAux.x * 0.013 + aAux.y * 0.017) * aAux.z; p.x += s; p.z += s * 0.7; }
 #endif
   if ((rk > 0.5 && rk < 4.5) || rk == 8.0 || rk == 9.0) {
@@ -214,6 +308,15 @@ void main() {
     p.xy = aAux.xy + vec2(q.x * s1 - q.y * s2, q.x * s2 + q.y * s1); n.xy = vec2(n.x * s1 - n.y * s2, n.x * s2 + n.y * s1);
   }
   vec4 w = uModel * vec4(p, 1.0);
+  // a nuke's shockwave bringing buildings down (GLSL_NK_V), and the rubble rising as they fall
+  vNkCut = 1e5;
+  if (uNkMode > 0.5 && uNkMode != 3.0) {
+#ifdef INST
+    if (uNkMode == 2.0) vNkCut = nkBring(w.xyz, iP.xz, fract(iS.w * 7.13), iP.y);
+#endif
+    if (uNkMode == 4.0 || (uNkMode == 1.0 && rk == 12.0)) vNkCut = nkBring(w.xyz, w.xz, 0.5, 0.0);
+  }
+  if (rk == 13.0) { vec4 N = uNk[int(aAux.y + 0.5)]; float k = clamp((N.w - aAux.x) / 1.2, 0.0, 1.0); w.y = mix(aAux.z - 3.0, w.y, k * k * (3.0 - 2.0 * k)); }
   vWP = w.xyz; vN = mat3(uModel) * n; vUV = aUV; vAux = aAux; vMat = m;
   vX = vec3(-1.0, 0.0, 0.0); vTag = rk;
 #ifdef INST
@@ -226,6 +329,8 @@ precision highp float;
 ${GLSL_LIGHT}
 ${GLSL_SURF}
 in vec3 vWP; in vec3 vN; in vec3 vCol; in vec2 vUV; in vec4 vAux; flat in float vMat; flat in vec3 vX; flat in float vTag;
+in float vNkCut; in float vNkB;
+${GLSL_NK}
 uniform vec3 uPaint, uStripe;
 uniform float uOccT;
 uniform float uBrake, uSiren, uDmg, uWreck, uGlow;
@@ -430,12 +535,58 @@ void main() {
   // more of a mirror at a glancing angle
   else if (m == 20.0) { spec = 2.2; }
   if (dead > 0.5 && m != 3.0) alb = mix(alb, vec3(0.16, 0.15, 0.14), 0.8);
+  // a nuke's damage (GLSL_NK, 08zo_ruin.js): the crater swallows everything in it (it has its own mesh), whatever
+  // stands in the fireball's reach is gone, the flash chars what faces it, the blast leaves soot and dust, the broken
+  // tops of buildings are rubble with embers glowing in it for minutes, and the power is out for miles
+  float nkPow = 1.0;
+  vec3 nkEm = vec3(0.0); // (embers: they glow whether or not the power is on)
+  if (uNkMode > 0.5) for (int i = 0; i < 4; i++) {
+    vec4 N = uNk[i];
+    if (N.w < 0.0) continue;
+    vec2 dv = vWP.xz - N.xy; float d = length(dv);
+    if (d > NK_R4) continue;
+    if (d < NK_RR - 2.0) discard;
+    float s = nkSince(N, d);
+    if (d < NK_R0 && s > 0.0 && (uNkMode != 1.0 || vTag == 12.0 || vWP.y > 1.0)) discard;
+    nkPow = 0.0;
+    float nz = vnoise(vWP.xz * 0.05 + vec2(vWP.y * 0.03, 0.0));
+    vec3 soot = vec3(0.07, 0.062, 0.055) * (0.7 + 0.6 * nz);
+    if (uNkMode == 3.0) {
+      // a tree or lamp: leaves scorched brown by the flash, bark and paint charred
+      float b = vNkB * (0.6 + 0.4 * nz);
+      alb = m == 14.0 ? mix(alb, mix(vec3(0.36, 0.22, 0.08), vec3(0.1, 0.07, 0.04), b), clamp(b * 1.6, 0.0, 1.0)) : mix(alb, soot, b * 0.85);
+      continue;
+    }
+    vec3 toB = normalize(vec3(N.x, N.z + 500.0, N.y) - vWP);
+    float th = (1.0 - smoothstep(NK_R0, NK_RT, d)) * smoothstep(-0.1, 0.6, dot(n, toB)) * clamp(N.w * 4.0, 0.0, 1.0);
+    float bl = s > 0.0 ? 1.0 - smoothstep(NK_R1, NK_R3 * 1.15, d) : 0.0;
+    // (whatever is left low down in the fireball's reach is burnt black)
+    alb = mix(alb, soot, clamp(th * (0.72 + 0.28 * nz) + bl * 0.5 + (1.0 - smoothstep(NK_R0, NK_R1, d)) * 0.5, 0.0, 0.95));
+    spec *= 1.0 - max(th, bl);
+    // (broken glass and dark rooms where the windows were)
+    if (s > 0.0 && d < NK_R4 && m == 3.0) alb *= 0.35;
+    // the broken top of a building that came down: rubble, with embers in it
+    float rb = vNkCut < 1e4 ? smoothstep(vNkCut - 9.0, vNkCut - 2.0, vWP.y) : 0.0;
+    if (rb > 0.0) {
+      float g = vnoise(vWP.xz * 0.35 + vec2(vWP.y * 0.2, 1.7));
+      vec3 rc = mix(vec3(0.44, 0.41, 0.38), vec3(0.1, 0.09, 0.08), smoothstep(0.3, 0.7, g)) * (0.75 + 0.5 * vnoise(vWP.xz * 1.3));
+      alb = mix(alb, rc, rb); spec *= 1.0 - rb;
+      float emb = smoothstep(0.74, 0.9, vnoise(vWP.xz * 0.11 + vec2(vWP.y * 0.07, uTime * 0.04))) * rb * exp(-max(s - 4.0, 0.0) / 420.0) * step(d, NK_R2);
+      nkEm += vec3(1.0, 0.34, 0.07) * emb * (0.12 + 2.6 * uNight) * (0.75 + 0.25 * sin(uTime * 3.1 + vWP.x * 0.2));
+    }
+  }
+  // rubble (08zo_ruin.js): embers glowing in it close in, fading over minutes
+  if (vTag == 13.0) {
+    vec4 N = uNk[int(vAux.y + 0.5)];
+    float s = N.w - vAux.x, emb = smoothstep(0.76, 0.9, vnoise(vWP.xz * 0.13 + vec2(vWP.y * 0.09, uTime * 0.04))) * vAux.w * exp(-max(s - 4.0, 0.0) / 420.0);
+    nkEm += vec3(1.0, 0.34, 0.07) * emb * (0.12 + 2.6 * uNight) * (0.75 + 0.25 * sin(uTime * 2.7 + vWP.z * 0.2));
+  }
   float sh = shadowAt(vWP, n);
   if (uRoom.w > 0.0) sh *= 0.3; // (indoors the sun comes in only through the windows: most of it is shut out)
   if (bk > 0.0) n = gHOn > 0.5 && wmask < 0.01 && bh < 1.2 ? surfTilt(n, tu, tv, bk) : surfBump(n, vWP, bh * (1.0 - wmask), bk);
   vec3 c = m == 10.0 ? alb : lit(alb, n, vWP, spec, sh);
   c += alb * uRoom.rgb * uRoom.w * (0.72 + 0.28 * n.y);
-  c += em + alb * uGlow;
+  c += em * nkPow + nkEm + alb * uGlow;
   float oa = 1.0;
   if (m == 20.0) {
     vec3 v = normalize(uEye - vWP), r = reflect(-v, n);
@@ -450,10 +601,12 @@ void main() {
 const VS_DEPTH = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec4 aNorm;
+layout(location=2) in vec4 aCol;
 layout(location=4) in vec4 aAux;
 uniform mat4 uVP, uModel;
 uniform float uRotor;
 uniform vec2 uGun;
+${GLSL_NK_V}
 #ifdef INST
 layout(location=5) in vec4 iP;
 layout(location=6) in vec4 iS;
@@ -462,7 +615,12 @@ void main() {
 #ifdef INST
   vec3 p = aPos * vec3(iS.x, iS.y, iS.z > 0.0 ? iS.z : iS.x);
   float ic = cos(iP.w), is = sin(iP.w);
-  gl_Position = uVP * vec4(vec3(p.x * ic + p.z * is, p.y, -p.x * is + p.z * ic) + iP.xyz, 1.0);
+  p = vec3(p.x * ic + p.z * is, p.y, -p.x * is + p.z * ic);
+  // (a nuke's damage casts its shadow too: GLSL_NK_V)
+  if (uNkMode == 3.0) nkProp(p, iP.xz, floor(aCol.a * 255.0 + 0.5) == 14.0 ? 1.0 : 0.0);
+  vec3 w = p + iP.xyz;
+  if (uNkMode == 2.0) nkBring(w, iP.xz, fract(iS.w * 7.13), iP.y);
+  gl_Position = uVP * vec4(w, 1.0);
 #else
   // (the tank's turret, part kind 2, and its gun, kind 10, cast their shadows where they point: see VS_MESH)
   vec3 p = aPos;
@@ -477,7 +635,14 @@ void main() {
     float cs = cos(uRotor), sn = sin(uRotor);
     p.xz = c + vec2(r.x * cs + r.y * sn, -r.x * sn + r.y * cs);
   }
-  gl_Position = uVP * (uModel * vec4(p, 1.0));
+  vec3 w = (uModel * vec4(p, 1.0)).xyz;
+  if (uNkMode == 4.0 || (uNkMode == 1.0 && rk == 12.0)) nkBring(w, w.xz, 0.5, 0.0);
+  else if (uNkMode == 1.0 && w.y > 1.0) {
+    // (anything else standing in the fireball's reach, or in the crater, is gone: its shadow with it)
+    for (int i = 0; i < 4; i++) { vec4 N = uNk[i]; float d = length(w.xz - N.xy); if (N.w >= 0.0 && (d < NK_RR || (d < NK_R0 && nkSince(N, d) > 0.0))) w.y = -400.0; }
+  }
+  if (rk == 13.0) { vec4 N = uNk[int(aAux.y + 0.5)]; float k = clamp((N.w - aAux.x) / 1.2, 0.0, 1.0); w.y = mix(aAux.z - 3.0, w.y, k * k * (3.0 - 2.0 * k)); }
+  gl_Position = uVP * vec4(w, 1.0);
 #endif
 }`;
 const withInst = src => src.replace('#version 300 es', '#version 300 es\n#define INST');
@@ -500,6 +665,7 @@ in vec3 vWP; in vec2 vUV; in vec3 vN;
 uniform sampler2D uTex;
 uniform float uSea;
 uniform vec3 uSeaCol, uSkyRefl;
+${GLSL_NK}
 out vec4 o;
 void main() {
   vec4 t = uSea > 0.5 ? vec4(uSeaCol, 0.5) : texture(uTex, vUV);
@@ -507,6 +673,25 @@ void main() {
   if (t.a < 0.2) discard;
   float water = clamp((1.0 - t.a) * 2.0, 0.0, 1.0);
   vec3 alb = t.rgb, n = normalize(vN);
+  // a nuke (GLSL_NK, 08zo_ruin.js): the crater is a hole here, filled by its own mesh; round it the ground is fused to
+  // dark glass close in, charred black further out and scorched brown by the flash beyond, with streaks running out
+  // from ground zero, and grey ash settles over it once the dust comes down
+  for (int i = 0; i < 4; i++) {
+    vec4 N = uNk[i];
+    if (N.w < 0.0) continue;
+    vec2 dv = vWP.xz - N.xy; float dn = length(dv);
+    if (dn < NK_RR - 3.0) discard;
+    if (dn > NK_RT * 1.15 || water > 0.6) continue;
+    float st = vnoise(vec2(atan(dv.y, dv.x) * 70.0, dn * 0.002)), nz = vnoise(vWP.xz * 0.02), k = clamp(N.w * 3.0, 0.0, 1.0);
+    float gl0 = 1.0 - smoothstep(NK_RR, NK_R0, dn + (st - 0.5) * 300.0);
+    float ch = 1.0 - smoothstep(NK_R1 * 0.9, NK_R2 + 300.0 * st, dn + (nz - 0.5) * 400.0);
+    float sc = 1.0 - smoothstep(NK_R2, NK_RT, dn + (nz - 0.5) * 900.0);
+    vec3 a2 = mix(alb, alb * vec3(0.6, 0.48, 0.34) + vec3(0.04, 0.03, 0.01), sc * (0.55 + 0.45 * nz));
+    a2 = mix(a2, vec3(0.085, 0.072, 0.06) * (0.7 + 0.6 * st), ch * (0.88 + 0.12 * st));
+    a2 = mix(a2, vec3(0.06, 0.075, 0.06) + vec3(0.05, 0.08, 0.04) * vnoise(vWP.xz * 0.3), gl0);
+    a2 = mix(a2, vec3(0.3, 0.28, 0.26) * (0.8 + 0.4 * nz), (1.0 - smoothstep(NK_R0, NK_R2, dn)) * smoothstep(6.0, 40.0, N.w) * 0.35);
+    alb = mix(alb, a2, k);
+  }
   float d = distance(vWP, uEye);
   if (water < 0.98) { float dn = 1.0 - smoothstep(110.0, 420.0, d); alb *= 1.0 + (vnoise(vWP.xz * 0.42) - 0.5) * 0.15 * dn * (1.0 - water); }
   float sh = shadowAt(vWP, n);

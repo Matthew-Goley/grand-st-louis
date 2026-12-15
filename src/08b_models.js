@@ -2136,7 +2136,13 @@ function buildCity() {
   const mbs = Array.from({ length: N }, () => new MeshB(2048));
   const top = new Float32Array(N).fill(40);
   const cid = (x, y) => clamp(Math.floor(y / CH), 0, NCH - 1) * NCH + clamp(Math.floor(x / CH), 0, NCH - 1);
-  for (const b of Wd.buildings) { const k = cid(b.x, b.y); top[k] = Math.max(top[k], addBuilding(mbs[k], b) || 0); }
+  for (const b of Wd.buildings) {
+    const k = cid(b.x, b.y), mb = mbs[k], n0 = mb.n;
+    top[k] = Math.max(top[k], addBuilding(mb, b) || 0);
+    // (a building's parts are part kind 12, so a nuke's shockwave knows what to bring down: GLSL_NK in 08_gl.js;
+    // its turning parts keep their own kinds)
+    for (let i = n0; i < mb.n; i++) { const o = i * 44 + 15, rk = mb.b[o]; if (rk === 0 || (rk >= 5 && rk <= 7)) mb.b[o] = 12; }
+  }
   if (Wd.arch) { const k = cid(Wd.arch.x, Wd.arch.y); addArch(mbs[k], Wd.arch); top[k] = Math.max(top[k], Wd.arch.h + 20); }
   civicCity(mbs, cid, top); // bus stop shelters (08y_transit.js)
   // barriers, parapets and railings: each run is one smooth strip. Its two faces follow the line with

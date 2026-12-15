@@ -241,6 +241,7 @@ function drawRadar(cx, cy, R) {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(world.minimap, -PP.x * k, -PP.y * k, WORLD * k, WORLD * k);
   ctx.imageSmoothingEnabled = true;
+  RUIN.radar(ctx, k); // (a nuke's crater and the scorched land round it, 08zo_ruin.js)
   NAV.drawRadar(ctx, k, R); // (the route, 09c_nav.js)
   const blip = (wx, wy, col, r, edge) => {
     let dx = (wx - PP.x) * k, dy = (wy - PP.y) * k;
@@ -636,6 +637,8 @@ function drawBigMap(W, H) {
       }
     }
   }
+  // a nuke's crater and the scorched land round it (08zo_ruin.js)
+  RUIN.map(ctx, P, s);
   // Lambert airport as it is: its aprons, taxiways, runways and buildings, and their names (08s_lambert.js)
   LAM.map(ctx, P, s);
   // the route and its pin (09c_nav.js)

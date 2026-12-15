@@ -837,6 +837,7 @@ function ceilingAt(x, y, z) {
   if (gx < 0 || gy < 0 || gx >= W.DGN || gy >= W.DGN) return Infinity;
   let best = Infinity;
   for (const d of W.dGrid[gy * W.DGN + gx] || []) {
+    if (d[10]) continue; // (gone in a nuke's fireball: 08zo_ruin.js)
     const [dist, t] = segDist(x, y, d[0], d[1], d[2], d[3]);
     if (dist > d[6]) continue;
     const h = d[4] + (d[5] - d[4]) * t;
@@ -848,10 +849,13 @@ function groundAt(x, y, z) {
   _gaHole = false;
   const W = world, gx = Math.floor(x / W.DG), gy = Math.floor(y / W.DG);
   if (gx < 0 || gy < 0 || gx >= W.DGN || gy >= W.DGN) return 0;
+  // (the ground itself is at 0, except down in a nuke's crater: ruinGround, 08zo_ruin.js)
+  const g0 = RUIN.n ? ruinGround(x, y) : 0;
   const L = W.dGrid[gy * W.DGN + gx];
-  if (!L) return z + 14 >= 0 ? Math.max(0, roofAt(x, y, z)) : 0; // (no road surface here: the ground, or a roof)
+  if (!L) return z + 14 >= g0 ? Math.max(g0, roofAt(x, y, z)) : g0; // (no road surface here: the ground, or a roof)
   let n = 0;
   for (const d of L) {
+    if (d[10]) continue; // (gone in a nuke's fireball)
     const [dist, t] = segDist(x, y, d[0], d[1], d[2], d[3]);
     if (dist > d[6]) continue;
     const h = d[4] + (d[5] - d[4]) * t;
@@ -865,7 +869,7 @@ function groundAt(x, y, z) {
   // tunnel under it (the ground is then its roof)
   // the highway's own lanes over a cutting are its roof, solid out to their edge
   if (_gaHole && underRoof(x, y, ROOF_W + 60)) _gaHole = false;
-  let best = !_gaHole && z + 14 >= 0 ? 0 : -1e9;
+  let best = !_gaHole && z + 14 >= g0 ? g0 : -1e9;
   let bk = -1;
   for (let k = 0; k < n; k++) if (_gaH[k] <= z + 14 && _gaH[k] > best) { best = _gaH[k]; bk = k; }
   // where two road surfaces overlap at nearly the same height (a ramp peeling off a sloping highway), the one
@@ -874,5 +878,5 @@ function groundAt(x, y, z) {
   if (bk >= 0) best = _gaH[bk];
   // a building's roof is a surface too (roofAt in 04_physics.js: you can land on one and walk or drive on it)
   const rf = roofAt(x, y, z); if (rf > best) best = rf;
-  return best > -1e8 ? best : 0;
+  return best > -1e8 ? best : g0;
 }

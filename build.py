@@ -61,6 +61,7 @@ ORDER = [
     '08zp_forest.js',      # Forest Park: its drives, lakes, paths, golf courses, woods, museums, zoo and the rest (FP)
     '08zq_chute.js',       # the parachute: CHUTE, chuteGravity, chuteMove, the canopy (drawChute)
     '08zn_nuke.js',        # the F/A-18's secret fifth weapon, the nuke: its blast, fireball, mushroom cloud and shockwave (NUKE)
+    '08zo_ruin.js',        # what a nuke leaves behind: the crater, rubble, collisions, fires, dead zone (RUIN)
     '08zr_scatter.js',     # filling the open grass: fillGrass (woods, groves, brush, rocks), bush and rock models
     '08c_ground.js',  # the 2D map art baked into ground and rooftop textures
     '08d_render.js',  # camera, lighting, drawing every frame, world overlays

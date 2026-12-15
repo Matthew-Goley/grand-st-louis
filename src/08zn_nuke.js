@@ -3,7 +3,7 @@
 // J drops it; it falls exactly like a Mk 84 and where it lands NUKE.boom sets this file going. The rest of the game
 // calls three hooks: NUKE.update every frame (frameLogic, 10_main.js), NUKE.draw in the main pass's see-through
 // part (renderMain, 08d_render.js: blending on, depth writes off, culling off) and NUKE.overlay over the finished
-// picture before the HUD (render). Buildings are not touched yet.
+// picture before the HUD (render). What it leaves behind, the crater and the city brought down, is 08zo_ruin.js (RUIN).
 //
 // What happens, in order (t is seconds since it went off):
 //   t = 0    a white flash fills the screen (NUKE.overlay) and a light brighter than the sun lights the whole city
@@ -122,9 +122,8 @@ NUKE.boom = (x, y, z) => {
     addHeat(0, 5); game.lastSeen = game.time;
     game.crime = { label: 'Nuclear detonation', t: 5, rank: 99 };
   }
-  // the scorched ground round ground zero
-  game.decals.push({ x, y, r: 900 }, { x: x + rr(-200, 200), y: y + rr(-200, 200), r: 560 }, { x, y, r: 320 });
-  while (game.decals.length > 30) game.decals.shift();
+  // what it leaves behind: the crater, the scorched ground, the city brought down round it (08zo_ruin.js)
+  b.ruin = RUIN.add(x, y);
   // the fires it leaves behind, starting a moment after the shockwave passes them
   for (let k = 0; k < 16; k++) {
     const a = rr(0, TAU), d = rr(160, NUKE.R_KILL * 0.55);
@@ -150,6 +149,7 @@ NUKE.update = dt => {
     nkAfter(b, dt);
     if (b.t > NUKE.LIFE) NUKE.list.splice(i, 1);
   }
+  RUIN.update(dt); // (the city coming down as the front reaches it, the fires in the ruins: 08zo_ruin.js)
 };
 
 // what the shockwave reaches this frame, between radius r0 and r1 (anything already behind the front when it

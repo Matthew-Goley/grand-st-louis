@@ -78,9 +78,10 @@ OWN.drawGlass = () => {
   let any = false; for (const e of OWN.list) if (e.seen && e.glass3) any = true;
   if (!any) return;
   const M = R3.prog.mesh; setCommon(M);
-  gl.uniformMatrix4fv(M.u.uModel, false, IDENT); gl.uniform1f(M.u.uSurf, 0);
+  gl.uniformMatrix4fv(M.u.uModel, false, IDENT); gl.uniform1f(M.u.uSurf, 0); gl.uniform1f(M.u.uNkMode, 4); // (a nuke brings it down with the rest)
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   for (const e of OWN.list) if (e.seen && e.glass3) ownDraw(e.glass3);
+  gl.uniform1f(M.u.uNkMode, 0);
 };
 // the sun's shadow map: the outsides
 OWN.shadow = (P, cx, cz, S) => {

@@ -538,7 +538,7 @@ function updatePlane(p, dt) {
   const g2 = groundAt(p.x, p.y, p.z + 5);
   if (p.z <= g2) {
     if (p.air && (p.vz < -170 || Math.abs(p.roll) > 0.45 || p.pitch < -0.22)) { crashPlane(p, tileAt(p.x, p.y) === WATER); return; }
-    if (tileAt(p.x, p.y) === WATER) { crashPlane(p, true); return; }
+    if (tileAt(p.x, p.y) === WATER && !(RUIN.n && ruinGround(p.x, p.y) < -1)) { crashPlane(p, true); return; }
     if (p.air && flying) toastOnce('Touchdown', 2);
     p.z = g2; if (p.vz < 0) p.vz = 0; if (p.pitch < 0) p.pitch = 0; p.air = false;
   }
@@ -549,7 +549,7 @@ function updatePlane(p, dt) {
     if (hg > 0 && p.z < hg - 2) { crashPlane(p); return; }
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const L = world.tGrid.get((ty + dy) * MAP + tx + dx);
-      if (L) for (const t of L) if (t.kind && p.z < t.h * 0.85 && Math.hypot(t.x - p.x, t.y - p.y) < t.r * 0.7 + 10) { crashPlane(p); return; }
+      if (L) for (const t of L) if (t.kind && !t.gone && p.z < t.h * 0.85 && Math.hypot(t.x - p.x, t.y - p.y) < t.r * 0.7 + 10) { crashPlane(p); return; }
     }
   }
   // the airliner's wheels fold away once it is well clear of the ground, and come down again low
@@ -781,7 +781,7 @@ function spawnTraffic(fx, fy, anywhere) {
     lanePoint(e, fwd, lane, s, _lp);
     if (_lp[4] > 1) continue;
     const x = _lp[0], y = _lp[1], dd = Math.hypot(x - fx, y - fy);
-    if (dd < dMin || dd > dMax || (!anywhere && onScreen(x, y, 80))) continue;
+    if (dd < dMin || dd > dMax || (!anywhere && onScreen(x, y, 80)) || ruinDead(x, y)) continue; // (nothing drives in a nuke's dead zone)
     if (game.cars.some(c => Math.abs(c.x - x) < 70 && Math.abs(c.y - y) < 70)) continue;
     const c = new Car(pick(TRAFFIC_MIX), x, y, Math.atan2(_lp[3], _lp[2]));
     c.ai = new TrafficAI(c, e, fwd, lane, s);

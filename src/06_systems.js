@@ -220,7 +220,7 @@ function spawnPed(fx, fy, anywhere) {
   for (let k = 0; k < 25; k++) {
     const a = rr(0, TAU), R = pedR(), r = anywhere ? rr(60, 1250) : rr(Math.max(450, R * 0.6), R + 320);
     const tx = Math.floor((fx + Math.cos(a) * r) / T), ty = Math.floor((fy + Math.sin(a) * r) / T);
-    if (tile(tx, ty) !== WALK) continue;
+    if (tile(tx, ty) !== WALK || ruinDead((tx + 0.5) * T, (ty + 0.5) * T)) continue; // (nobody walks in a nuke's dead zone)
     if (!anywhere && onScreen((tx + 0.5) * T, (ty + 0.5) * T, 40)) continue;
     game.peds.push(new Ped(tx, ty));
     return true;
@@ -240,6 +240,12 @@ function manageWorld(dt) {
       if (onScreen(c.x, c.y, 60)) for (let n = 0; n < 8; n++) addPart('smoke', c.x + rr(-14, 14), c.y + rr(-10, 10), rr(-30, 30), rr(-30, 30), rr(0.6, 1.1), rr(6, 10), '#cfc6b4', false, 14, 1.6);
       game.cars.splice(k, 1); continue;
     }
+    // traffic does not drive on into a nuke's dead zone (08zo_ruin.js): out of sight it is gone, in sight it stops
+    // where it is and is left there, like a parked car
+    if (c.ai instanceof TrafficAI && !c.dead && ruinDead(c.x, c.y, true)) {
+      if (!onScreen(c.x, c.y, 60)) { game.cars.splice(k, 1); continue; }
+      c.ai = null; c.parked = true; c.slot = null; c.inThr = 0; c.inBrake = 1;
+    }
     // a traffic car stuck for half a minute (a jam, a wall) goes once nobody is looking
     if (c.ai instanceof TrafficAI && c.speed < 6) { c.stuckT = (c.stuckT || 0) + 0.25; if (c.stuckT > 30 && !onScreen(c.x, c.y, 100)) { game.cars.splice(k, 1); continue; } } else c.stuckT = 0;
     if (c.parked) {
@@ -257,7 +263,7 @@ function manageWorld(dt) {
   for (const c of game.cars) if (c.parked) parked++;
   for (let n = 0; n < 6 && parked < 46; n++) {
     const slots = Math.random() < 0.15 ? world.copSlots : world.parkSlots, sl = slots[Math.floor(Math.random() * slots.length)];
-    if (!sl || sl.used) continue;
+    if (!sl || sl.used || ruinDead(sl.x, sl.y)) continue;
     const d = Math.hypot(sl.x - fx, sl.y - fy);
     if (d > viewR() + 300 || d < 520 || onScreen(sl.x, sl.y, 60)) continue;
     if (game.cars.some(o => Math.abs(o.x - sl.x) < 40 && Math.abs(o.y - sl.y) < 40)) continue;
@@ -269,7 +275,12 @@ function manageWorld(dt) {
   for (let n = 0; n < 2 && traffic < game.trafficTarget; n++) if (spawnTraffic(fx, fy)) traffic++;
   for (let k = game.peds.length - 1; k >= 0; k--) {
     const p = game.peds[k];
-    if ((Math.hypot(p.x - fx, p.y - fy) > pedR() + 650 || p.state === 'lost') && !onScreen(p.x, p.y, 60)) game.peds.splice(k, 1);
+    if ((Math.hypot(p.x - fx, p.y - fy) > pedR() + 650 || p.state === 'lost') && !onScreen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
+    // nobody stays in a nuke's dead zone (08zo_ruin.js): out of sight they are gone, in sight they run from it
+    if (!(p instanceof CopPed) && ruinDead(p.x, p.y, true)) {
+      if (!onScreen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
+      if (p.state === 'walk' || p.state === 'idle' || p.state === 'busstop') { const S = RUIN.sites.reduce((a, b) => Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a); p.scare(S.x, S.y, rr(8, 12)); }
+    }
   }
   for (let n = 0; n < 3 && game.peds.length < game.pedTarget; n++) spawnPed(fx, fy, false);
 }
@@ -410,7 +421,7 @@ function onLand(c, imp) {
     sfxThud(clamp(imp / 500, 0.3, 1), c.x, c.y);
   }
   if (c.player) addShake(clamp(imp / 60, 3, 10));
-  if (tileAt(c.x, c.y) === WATER) { splashCar(c); return; }
+  if (tileAt(c.x, c.y) === WATER && !(RUIN.n && ruinGround(c.x, c.y) < -1)) { splashCar(c); return; } // (not in a nuke's dry crater)
   if (c.player && game.jump) {
     const J = game.jump; game.jump = null;
     const dist = Math.hypot(c.x - J.x, c.y - J.y);
@@ -538,7 +549,8 @@ function clearPolice() {
   for (let k = game.cars.length - 1; k >= 0; k--) { const c = game.cars[k]; if (c.ai instanceof PoliceAI && !c.player) game.cars.splice(k, 1); }
   for (let k = game.peds.length - 1; k >= 0; k--) if (game.peds[k].cop) game.peds.splice(k, 1);
 }
-const nearestPlace = list => { let best = list[0], bd = 1e18; for (const p of list) { const d = Math.hypot(p.x - PP.x, p.y - PP.y); if (d < bd) { bd = d; best = p; } } return best; };
+// (a hospital or station a nuke has wrecked is passed over: ruinDead, 08zo_ruin.js)
+const nearestPlace = list => { let best = list[0], bd = 1e18; for (const p of list) { const d = Math.hypot(p.x - PP.x, p.y - PP.y) + (ruinDead(p.x, p.y) ? 1e9 : 0); if (d < bd) { bd = d; best = p; } } return best; };
 function respawnAt(p) {
   INT.leave(); // (out of the apartment or its lobby, if you were in them)
   if (player.car) { player.car.player = false; player.car.inThr = 0; player.car.inBrake = 1; player.car = null; }
@@ -570,6 +582,8 @@ function knockOut(crash) {
 function goHome() {
   if (game.fade) return;
   failJob('You went home');
+  // (if a nuke has brought your tower down, home is your house in St. Charles)
+  if (RUIN.wrecked(APT.b, APT.AF + 40)) { startFade('Home', 'Your apartment tower is gone. Back at your house in St. Charles.', () => { clearPolice(); respawnAt(world.places.houseSpawn); }); return; }
   startFade('Home', 'Back at your apartment at Ballpark Village.', () => {
     clearPolice(); respawnAt(world.places.spawn);
     const s = world.places.startCar, c = game.startCar;

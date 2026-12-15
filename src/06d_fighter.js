@@ -313,7 +313,7 @@ function fjUpdate(p, dt) {
       p.treeT -= dt;
       if (p.treeT <= 0 && p.z < 160) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const L = world.tGrid.get((ty + dy) * MAP + tx + dx);
-        if (L) for (const t of L) if (t.kind && p.z < t.h * 0.85 && Math.hypot(t.x - p.x, t.y - p.y) < t.r * 0.7 + 14) { fjDamage(p, 60); p.treeT = 0.6; addShake(6); }
+        if (L) for (const t of L) if (t.kind && !t.gone && p.z < t.h * 0.85 && Math.hypot(t.x - p.x, t.y - p.y) < t.r * 0.7 + 14) { fjDamage(p, 60); p.treeT = 0.6; addShake(6); }
       }
     }
   }

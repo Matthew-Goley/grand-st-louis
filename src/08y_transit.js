@@ -474,7 +474,7 @@ function civicFrame(dt) {
         const s = rr(s0, s1);
         lanePoint(e, fwd, e.lanes - 1, s, _lp);
         const dd = Math.hypot(_lp[0] - fx, _lp[1] - fy);
-        if (dd < dMin || dd > dMax || onScreen(_lp[0], _lp[1], 120) || Math.abs(_lp[4]) > 0.5) continue;
+        if (dd < dMin || dd > dMax || onScreen(_lp[0], _lp[1], 120) || Math.abs(_lp[4]) > 0.5 || ruinDead(_lp[0], _lp[1])) continue;
         if (game.cars.some(o => Math.abs(o.x - _lp[0]) < 110 && Math.abs(o.y - _lp[1]) < 110)) continue;
         const free = BUS_LIVERIES.map((L, i) => i).filter(i => !CIVT.used.has(i) && (BUS_LIVERIES[i].type !== 'schoolbus' || Math.random() < 0.4));
         if (!free.length) break;
@@ -497,7 +497,7 @@ function civicFrame(dt) {
     let made = 0;
     for (const st of CIVIC.stops) {
       if (made >= 3) break;
-      if (Math.abs(st.x - fx) > R || Math.abs(st.y - fy) > R || (waiting.get(st) || 0) >= st.want || game.peds.length >= game.pedTarget + 10) continue;
+      if (Math.abs(st.x - fx) > R || Math.abs(st.y - fy) > R || (waiting.get(st) || 0) >= st.want || game.peds.length >= game.pedTarget + 10 || ruinDead(st.x, st.y)) continue;
       if (game.state === 'play' && onScreen(st.x, st.y, 40) && st.seen) continue;
       st.seen = true;
       const n = waiting.get(st) || 0, p = new Ped(clamp(Math.floor(st.x / T), 0, MAP - 1), clamp(Math.floor(st.y / T), 0, MAP - 1));
@@ -515,7 +515,7 @@ function civicFrame(dt) {
     CIVT.st = 0.5;
     for (const st of world.stations) {
       const d = Math.hypot(st.x - PP.x, st.y - PP.y);
-      if (d > viewR() + 600) continue;
+      if (d > viewR() + 600 || ruinDead(st.x, st.y)) continue; // (nobody posted at a station a nuke has wrecked)
       st.cops = st.cops.filter(p => game.peds.includes(p));
       if (st.cops.length < 2 && (d > 600 || !onScreen(st.door[0], st.door[1], 30)) && game.heat < 1) {
         const b = st.b, fx2 = -b.sa * Math.sign(b.front[0] * -b.sa + b.front[1] * b.ca), fy2 = b.ca * Math.sign(b.front[0] * -b.sa + b.front[1] * b.ca), side = st.cops.length ? -1 : 1;

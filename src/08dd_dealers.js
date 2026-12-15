@@ -98,7 +98,7 @@ DEALER.after = (W, tiles, obbFill) => {
     // its door: E there opens the store
     const dp = OWN.toMap(b, D.door.x, D.d / 2 + 16);
     st.door = { x: dp[0], y: dp[1] };
-    DOORS.list.push({ x: dp[0], y: dp[1], r: 32, label: 'Enter ' + D.name, ok: () => game.state === 'play', act: () => DEALER.open(st, 'foot') });
+    DOORS.list.push({ x: dp[0], y: dp[1], r: 32, label: 'Enter ' + D.name, ok: () => game.state === 'play' && !RUIN.wrecked(b, 40), act: () => DEALER.open(st, 'foot') });
   }
 };
 
@@ -119,7 +119,7 @@ DEALER.update = dt => {
   const c = player.car;
   if (!c || c.dead || game.fade) { DEALER.bayT = 0; return; }
   let st = null;
-  for (const s of DEALER.stores) if (Math.abs(c.x - s.x) < 400 && Math.abs(c.y - s.y) < 400 && DEALER.inBay(s, c.x, c.y, 4)) st = s;
+  for (const s of DEALER.stores) if (Math.abs(c.x - s.x) < 400 && Math.abs(c.y - s.y) < 400 && DEALER.inBay(s, c.x, c.y, 4) && !RUIN.wrecked(s.b, 40)) st = s;
   if (!st) { DEALER.bayT = 0; if (DEALER.armT > 0) DEALER.armT -= dt; else DEALER.armed = true; return; }
   if (!DEALER.armed) return;
   if (heatLevel() >= 1) { toastOnce('The store is closed while the police are on you', 4); return; }

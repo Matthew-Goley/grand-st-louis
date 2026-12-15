@@ -226,7 +226,8 @@ function circleVsTiles(px, py, r, waterSolid, out, z) {
   _cb = 0; _cnx = 0; _cny = 0; z = z || 0;
   if (waterSolid && z < 4) {
     const x0 = Math.floor((px - r) / T), x1 = Math.floor((px + r) / T), y0 = Math.floor((py - r) / T), y1 = Math.floor((py + r) / T);
-    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (tile(tx, ty) === WATER) rectPen(px, py, r, tx * T, ty * T, tx * T + T, ty * T + T);
+    // (a nuke's crater is dry ground, even where it cut into the river: ruinGround, 08zo_ruin.js)
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (tile(tx, ty) === WATER && !(RUIN.n && ruinGround((tx + 0.5) * T, (ty + 0.5) * T) < -1)) rectPen(px, py, r, tx * T, ty * T, tx * T + T, ty * T + T);
   }
   const W = world, CG = W.CG, n = W.CGN, gx0 = Math.floor((px - r) / CG), gx1 = Math.floor((px + r) / CG), gy0 = Math.floor((py - r) / CG), gy1 = Math.floor((py + r) / CG);
   wallStamp++;
@@ -248,7 +249,7 @@ function circleVsTiles(px, py, r, waterSolid, out, z) {
       const w = W.walls[i];
       if (w.stamp === wallStamp) continue;
       w.stamp = wallStamp;
-      if (z < w[4] - 6 || z > w[4] + w[5]) continue;
+      if (w.gone || z < w[4] - 6 || z > w[4] + w[5]) continue; // (gone: taken by a nuke, 08zo_ruin.js)
       const ax = w[0], ay = w[1], ex = w[2] - ax, ey = w[3] - ay, l2 = ex * ex + ey * ey;
       const t = l2 > 0 ? clamp(((px - ax) * ex + (py - ay) * ey) / l2, 0, 1) : 0, qx = ax + ex * t, qy = ay + ey * t;
       const ddx = px - qx, ddy = py - qy, d = Math.hypot(ddx, ddy), rr2 = r + w[6];
@@ -320,6 +321,7 @@ function circleVsTrees(px, py, r, out) {
     const arr = world.tGrid.get(ty * MAP + tx);
     if (!arr) continue;
     for (const t of arr) {
+      if (t.gone) continue; // (knocked down by a nuke)
       const dx = px - t.x, dy = py - t.y, rs = r + (t.tr || 5), d2 = dx * dx + dy * dy;
       if (d2 < rs * rs && d2 > 1e-6) { const d = Math.sqrt(d2), pen = rs - d; if (pen > best) { best = pen; nx = dx / d; ny = dy / d; } }
     }
@@ -430,7 +432,8 @@ function onImpact(c, imp, other, x, y, fx) {
   }
 }
 function physicsStep(dt) {
-  const cars = game.cars, n = cars.length;
+  // (a car can leave the list part way through, one that lands in the river (splashCar): the list is copied first)
+  const cars = game.cars.slice(), n = cars.length;
   for (let k = 0; k < n; k++) cars[k].physics(dt);
   for (let k = 0; k < n; k++) carWorld(cars[k]);
   for (let a = 0; a < n; a++) {

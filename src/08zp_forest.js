@@ -739,7 +739,7 @@ FP.update = function (dt) {
   // (more people on the paths near you, put where nobody is looking)
   for (let k = 0; k < 3 && n < 26 && game.peds.length < game.pedTarget + 20; k++) {
     const path = FP.paths[Math.floor(Math.random() * FP.paths.length)], q = path.pts[Math.floor(Math.random() * path.pts.length)];
-    if (path.kind === 'cart' || Math.hypot(q[0] - PP.x, q[1] - PP.y) > pedR() + 300 || onScreen(q[0], q[1], 40)) continue;
+    if (path.kind === 'cart' || Math.hypot(q[0] - PP.x, q[1] - PP.y) > pedR() + 300 || onScreen(q[0], q[1], 40) || ruinDead(q[0], q[1])) continue;
     const tx = Math.floor(q[0] / T), ty = Math.floor(q[1] / T);
     if (tile(tx, ty) !== WALK) continue;
     game.peds.push(new Ped(tx, ty)); n++;

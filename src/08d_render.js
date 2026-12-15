@@ -558,6 +558,9 @@ function setCommon(P, vp) {
   if (u.uRotor) gl.uniform1f(u.uRotor, 0);
   if (u.uSurf) gl.uniform1f(u.uSurf, 0);
   if (u.uRoom) gl.uniform4f(u.uRoom, 0, 0, 0, 0);
+  // (a nuke's damage, 08zo_ruin.js: every blast's ground zero and time; what is drawn says how it is damaged)
+  if (u.uNk) gl.uniform4fv(u.uNk, RUIN.u);
+  if (u.uNkMode) gl.uniform1f(u.uNkMode, 0);
   if (u.uTexQ) gl.uniform1f(u.uTexQ, texLevel());
 }
 // the Building textures level (08a_surf.js): the setting, or on Auto by the graphics level (off without a graphics card)
@@ -684,11 +687,14 @@ function renderShadows() {
   gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
   gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2.5, 4);
   const P = R3.prog.depth; gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.uVP, false, R3.shVP); gl.uniformMatrix4fv(P.u.uModel, false, IDENT);
+  gl.uniform4fv(P.u.uNk, RUIN.u); gl.uniform1f(P.u.uNkMode, 1);
   for (const ch of W3.chunks) {
     if (!boxIn(SFR, ch.x0, -50, ch.z0, ch.x1, ch.y1, ch.z1)) continue;
     gl.bindVertexArray(ch.mesh.vao); gl.drawElements(gl.TRIANGLES, ch.mesh.count, gl.UNSIGNED_INT, 0);
     if (ch.sx) { gl.bindVertexArray(ch.sx.vao); gl.drawElements(gl.TRIANGLES, ch.sx.count, gl.UNSIGNED_INT, 0); }
   }
+  gl.uniform1f(P.u.uNkMode, 0);
+  RUIN.shadow(P); // (a nuke's crater and rubble, 08zo_ruin.js)
   for (const c of game.cars) {
     if (Math.abs(c.x - cx) > S + 400 || Math.abs(c.y - cz) > S + 400) continue;
     carMatrix(c); gl.uniformMatrix4fv(P.u.uModel, false, R3.m);
@@ -697,11 +703,13 @@ function renderShadows() {
     if (c.type === 'tank') tankUniforms(P.u, null);
   }
   FILL.drawTrains(P.u, true); // (the trains, 08z_fill.js)
-  OWN.shadow(P); // (the car stores and the apartment tower)
+  gl.uniform1f(P.u.uNkMode, 4); OWN.shadow(P); gl.uniform1f(P.u.uNkMode, 0); // (the car stores and the apartment tower)
   if (heli.on) { heliMatrix(); gl.uniformMatrix4fv(P.u.uModel, false, R3.m); gl.bindVertexArray(MESH.heli.vao); gl.drawElements(gl.TRIANGLES, MESH.heli.count, gl.UNSIGNED_INT, 0); }
   const PI = R3.prog.depthI; gl.useProgram(PI.p); gl.uniformMatrix4fv(PI.u.uVP, false, R3.shVP);
-  drawProps(SFR, cx, cz, S * 1.45);
-  drawBuildings(SFR, cx, cz, S * 1.45, true);
+  gl.uniform4fv(PI.u.uNk, RUIN.u);
+  gl.uniform1f(PI.u.uNkMode, 3); drawProps(SFR, cx, cz, S * 1.45, 0, PI.u);
+  gl.uniform1f(PI.u.uNkMode, 2); drawBuildings(SFR, cx, cz, S * 1.45, true);
+  gl.uniform1f(PI.u.uNkMode, 0);
   gl.disable(gl.POLYGON_OFFSET_FILL);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
@@ -911,20 +919,26 @@ function renderMain() {
   const M = R3.prog.mesh; setCommon(M);
   gl.bindTexture(gl.TEXTURE_2D, R3.signs);
   gl.uniform1f(M.u.uSurf, 1); // (the city's buildings get their materials; cars and the rest do not)
+  gl.uniform1f(M.u.uNkMode, 1); // (a nuke's damage to the city: its buildings are part kind 12, GLSL_NK in 08_gl.js)
   for (const ch of W3.chunks) {
     if (!boxIn(FR, ch.x0, -50, ch.z0, ch.x1, ch.y1, ch.z1) || boxDist(ch.x0, 0, ch.z0, ch.x1, ch.y1, ch.z1) > C.fogE) continue;
     gl.bindVertexArray(ch.mesh.vao); gl.drawElements(gl.TRIANGLES, ch.mesh.count, gl.UNSIGNED_INT, 0);
   }
   gl.uniform1f(M.u.uSurf, 0);
+  RUIN.draw(M); // (a nuke's crater and rubble, 08zo_ruin.js)
+  gl.uniform1f(M.u.uNkMode, 4);
   OWN.draw(M); // (the car stores and the apartment tower, inside and out: 08dc_own.js)
+  gl.uniform1f(M.u.uNkMode, 0);
   drawCars(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawChute(M); drawRings(M); drawCrates(M); drawHeli(M);
   // (trees and lamps stop at 4500 when the fighter's view reaches much further: there would be far too many)
-  setCommon(R3.prog.meshI); drawProps(FR, C.eye[0], C.eye[2], fjIn() ? Math.min(C.fogE, 4500) : C.fogE, C.mode !== 'top' && game.state !== 'title' ? 26 : 0);
+  setCommon(R3.prog.meshI); gl.uniform1f(R3.prog.meshI.u.uNkMode, 3);
+  drawProps(FR, C.eye[0], C.eye[2], fjIn() ? Math.min(C.fogE, 4500) : C.fogE, C.mode !== 'top' && game.state !== 'title' ? 26 : 0, R3.prog.meshI.u);
   // the city's buildings: detailed out to the Building detail distance (Auto follows the graphics level, and
   // without a graphics card it stays at Low)
   BLDR.lodD = BLD_LOD[SETTINGS.bld >= 0 ? SETTINGS.bld : GQ.soft ? 0 : Math.min(2, GQ.level)];
-  gl.uniform1f(R3.prog.meshI.u.uSurf, 1);
+  gl.uniform1f(R3.prog.meshI.u.uSurf, 1); gl.uniform1f(R3.prog.meshI.u.uNkMode, 2);
   drawBuildings(FR, C.eye[0], C.eye[2], C.fogE + 300, false);
+  gl.uniform1f(R3.prog.meshI.u.uNkMode, 0);
   drawPeds();
   collectSprites();
   drawFarLights();
@@ -996,7 +1010,9 @@ function renderGroundRequests() { computeView(); groundVisit(false); }
 
 // trees and lamps: picks the ones inside a view (planes F, within maxD of cx, cz), then draws each kind at once.
 // minD leaves out the ones right beside the camera, which would only block the view.
-function drawProps(F, cx, cz, maxD, minD) {
+// u: the program's uniforms, to say which kind each is for a nuke's damage (uNkProp: 0 a tree, 1 a lamp, 2 a rock, 3 a bush)
+const NK_PROP = { treeA: 0, treeB: 0, palm: 0, oak: 0, pine: 0, lamp: 1, rock: 2, bush: 3 };
+function drawProps(F, cx, cz, maxD, minD, u) {
   const mn = (minD || 0) * (minD || 0);
   const vis = PROPS.vis;
   const c0x = clamp(Math.floor((cx - maxD) / CH), 0, NCH - 1), c1x = clamp(Math.floor((cx + maxD) / CH), 0, NCH - 1), c0z = clamp(Math.floor((cz - maxD) / CH), 0, NCH - 1), c1z = clamp(Math.floor((cz + maxD) / CH), 0, NCH - 1);
@@ -1019,6 +1035,7 @@ function drawProps(F, cx, cz, maxD, minD) {
     }
     }
     if (!n) continue;
+    if (u && u.uNkProp) gl.uniform1f(u.uNkProp, NK_PROP[k]);
     gl.bindBuffer(gl.ARRAY_BUFFER, A.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, vis, 0, n * 11);
     gl.bindVertexArray(A.mesh.vao); gl.drawElementsInstanced(gl.TRIANGLES, A.mesh.count, gl.UNSIGNED_INT, 0, n);
   }
@@ -1030,7 +1047,7 @@ function rampLift(c) {
   if (c.z > 1) return null;
   for (const r of world.ramps) {
     const dx = c.x - r.x, dy = c.y - r.y;
-    if (dx * dx + dy * dy > 3600) continue;
+    if (dx * dx + dy * dy > 3600 || r.gone) continue;
     const ca = Math.cos(r.a), sa = Math.sin(r.a), lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
     if (Math.abs(lx) > 34 || Math.abs(ly) > 24 + c.wid * 0.3) continue;
     const along = Math.cos(c.a - r.a);
