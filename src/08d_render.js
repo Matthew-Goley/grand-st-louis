@@ -833,6 +833,7 @@ function drawFarLights() {
   gl.uniformMatrix4fv(u.uVP, false, C.vp); gl.uniform3f(u.uEye, C.eye[0], C.eye[1], C.eye[2]);
   gl.uniform1f(u.uPx, view.h / (2 * Math.tan(C.fov / 2))); gl.uniform1f(u.uTime, game.time); gl.uniform2f(u.uFog, C.fogS, C.fogE);
   gl.uniform1f(u.uNight, Math.min(1, LT.night * 1.2));
+  gl.uniform4fv(u.uNk, RUIN.u); // (dark where a nuke has cut the power, 08zo_ruin.js)
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
   gl.bindVertexArray(FARL.vao); gl.drawArrays(gl.POINTS, 0, FARL.n);
   gl.depthMask(true); gl.disable(gl.BLEND);

@@ -967,14 +967,16 @@ uniform mat4 uVP;
 uniform vec3 uEye;
 uniform float uPx, uTime;
 uniform vec2 uFog;
+uniform vec4 uNk[4]; // (a nuke's blasts: no power out to NK_R4, GLSL_NK)
 out vec3 vC; out float vA;
 void main() {
   vec4 c = uVP * vec4(aP.xyz, 1.0);
-  float d = distance(aP.xyz, uEye);
+  float d = distance(aP.xyz, uEye), on = 1.0;
+  for (int i = 0; i < 4; i++) if (uNk[i].w >= 0.0 && distance(aP.xz, uNk[i].xy) < ${NKR.R4.toFixed(1)}) on = 0.0;
   gl_Position = c;
   gl_PointSize = clamp(uPx * 46.0 / max(d, 1.0), 2.6, 9.0);
   float fl = aC.w > 0.5 ? step(0.25, fract(sin(floor(uTime * 9.0) + aP.x) * 43758.5)) : 1.0;
-  vC = aC.rgb; vA = smoothstep(700.0, 1500.0, d) * (1.0 - smoothstep(uFog.x, uFog.y, d) * 0.85) * fl;
+  vC = aC.rgb; vA = smoothstep(700.0, 1500.0, d) * (1.0 - smoothstep(uFog.x, uFog.y, d) * 0.85) * fl * on;
 }`;
 const FS_FARL = `#version 300 es
 precision highp float;
