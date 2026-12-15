@@ -37,6 +37,10 @@ PLT.fighter = { name: 'F/A-18 Hornet', thrust: FJ_SPEC.mil, drag: 0, climbCost: 
 //   rkt   unguided rockets from the two pods, fired in ripples of `ripple`; the motor burns for `burn` seconds
 //   bomb  Mk 84 2000 lb bombs, dropped one a press (hold J to drop a stick)
 //   aim9  AIM-9X Sidewinders, which chase the locked target (K and L pick it)
+//   nuke  the secret fifth weapon: one B61 nuclear bomb on the centreline. `secret` keeps it out of the Q and mouse
+//         wheel cycle and off the cards until it is picked, which only the 5 key does. It falls exactly like a
+//         Mk 84 (the same drag, so the same steps and the same CCIP pipper), and where it lands NUKE.boom
+//         (08zn_nuke.js) sets off the blast, the fireball, the mushroom cloud and the shockwave.
 // R and dmg are each explosion's reach and damage, size how big it looks; reload is the seconds a weapon that has
 // run dry takes to come back on its own (landing at Lambert reloads everything at once).
 const FJ_W = [
@@ -44,7 +48,9 @@ const FJ_W = [
   { k: 'rkt', hud: 'RKT', name: 'Rockets', ripple: 4, gap: 0.055, acc: 5200, burn: 0.8, R: 115, dmg: 320, size: 1.15, reload: 30 },
   { k: 'bomb', hud: 'MK84', name: 'Mk 84 bombs', drag: 1.6e-5, R: 290, dmg: 1600, size: 3.2, reload: 35 },
   { k: 'aim9', hud: '9X', name: 'AIM-9X Sidewinder', acc: 2600, burn: 2.2, turn: 7000, R: 95, dmg: 900, size: 1.4, rmax: 7000, rmin: 250, reload: 30 },
+  { k: 'nuke', hud: 'NUKE', name: 'B61 nuclear bomb', secret: true, drag: 1.6e-5, reload: 150 },
 ];
+const FJ_NUKE = 4; // (where the nuke is in FJ_W)
 const FJ_GUN_HIT = { kick: 45 }; // (what a cannon round counts as in hitThing: it shoves the car it hits)
 const FJ = { rounds: [], bombs: [], rockets: [], msl: [], acc: 0, view: 'chase', ckYaw: 0, ckPitch: 0, warn: '', pullT: 0 };
 try { FJ.view = localStorage.getItem(SAVE_KEY + '-fcam') === 'cockpit' ? 'cockpit' : 'chase'; } catch (e) { /* storage unavailable */ }
@@ -102,7 +108,7 @@ function fjReset(p) {
   p.alpha = 0; p.n = 1; p.pk = 0; p.rk = 0; p.spool = 0; p.ab = 0; p.abOn = false; p.sb = 0; p.peakG = 1; p.gear = 1;
   fjRearm(p, true);
   p.sel = 0; p.gunT = 0; p.firing = 0; p.rq = 0; p.ripT = 0; p.podK = 0; p.relT = 0; p.mslT = 0; p.rearmT = 0; p.smokeT = 0; p.treeT = 0;
-  p.armMsg = false;
+  p.armMsg = false; p.shk = null;
 }
 function fjRearm(p, quiet) {
   p.st = fjStations().map(s => ({ type: s.type, x: s.x, y: s.y, z: s.z, n: s.type === 'pod' ? FJ_POD : 1 }));
@@ -110,9 +116,14 @@ function fjRearm(p, quiet) {
   p.max = { gun: 578, rkt: count('pod'), bomb: count('bomb'), aim9: count('aim9') };
   p.am = Object.assign({}, p.max);
   p.rl = { gun: 0, rkt: 0, bomb: 0, aim9: 0 };
+  // the secret nuke is counted on its own (nk, nkMax, nkRl), apart from the four everyday weapons in am, max and rl
+  p.nkMax = count('nuke'); p.nk = p.nkMax; p.nkRl = 0;
   p.hp = p.T.hp; p.peakG = 1;
   if (!quiet) { toast('Rearmed and repaired', 2.4); sfxPickup(); }
 }
+// how many of a weapon are left (by its key in FJ_W), and how many seconds until an empty one reloads
+const fjAmmo = (p, k) => (k === 'nuke' ? p.nk || 0 : p.am[k]);
+const fjRlLeft = (p, i) => Math.max(0, Math.ceil(FJ_W[i].reload - (FJ_W[i].k === 'nuke' ? p.nkRl || 0 : p.rl[FJ_W[i].k])));
 // Lambert's longest runway: its middle, heading and length (from the airport's own plan, 08s_lambert.js)
 function fjRunway() {
   if (typeof LAM !== 'undefined' && LAM.RUNWAYS && LAM.W) {
@@ -150,7 +161,7 @@ function fjAtBase(p) {
   if (Z) return p.x > Z[0] && p.x < Z[2] && p.y > Z[1] && p.y < Z[3];
   return Math.hypot(p.x - p.home.x, p.y - p.home.y) < 2500;
 }
-const fjNeedsRearm = p => p.hp < p.T.hp || Object.keys(p.max).some(k => p.am[k] < p.max[k]);
+const fjNeedsRearm = p => p.hp < p.T.hp || Object.keys(p.max).some(k => p.am[k] < p.max[k]) || (p.nk || 0) < (p.nkMax || 0);
 function fjDamage(p, dmg) {
   if (p.dead) return;
   p.hp -= dmg;
@@ -222,6 +233,7 @@ function fjUpdate(p, dt) {
       p.V = p.v; p.alpha = p.pitch - g; p.air = true; p.pk = Math.max(p.pk, 0.3);
       if (flying) toastOnce('Airborne. The wheels fold away on their own', 3);
     }
+    if (p.shk && (p.shk.t += dt) >= p.shk.dur) p.shk = null; // (a shockwave on the ground only rattles it)
     // stopped at Lambert: the ground crew rearms and repairs it in two seconds
     if (flying && fjAtBase(p) && Math.abs(p.v) < 40 && fjNeedsRearm(p)) { p.rearmT += dt; if (p.rearmT > 2) { fjRearm(p); p.rearmT = 0; } }
     else p.rearmT = 0;
@@ -244,11 +256,14 @@ function fjUpdate(p, dt) {
     const bank = Math.atan2(-rv[2], uz);
     let pr = p.rk * S.roll;
     if (Math.abs(rollIn) < 0.01 && Math.abs(bank) < 0.5 && uz > 0) pr += -bank * 1.8;
-    const yr = gR / V + yawIn * 0.35;
+    let yr = gR / V + yawIn * 0.35, qk = 0;
+    // a nuke's shockwave slamming into the jet (fjShock): it tumbles it for a moment, rising and dying away
+    const K = p.shk, ke = K ? Math.sin(Math.PI * clamp(K.t / K.dur, 0, 1)) : 0;
+    if (K) { pr += K.roll * ke; qk = K.pitch * ke; yr += K.yaw * ke; }
     // turn the frame: roll about fv, pitch about rv, yaw about uv
     let c = Math.cos(pr * dt), s = Math.sin(pr * dt);
     for (let k = 0; k < 3; k++) { const r = rv[k], u = uv[k]; rv[k] = r * c - u * s; uv[k] = u * c + r * s; }
-    c = Math.cos(q * dt); s = Math.sin(q * dt);
+    c = Math.cos((q + qk) * dt); s = Math.sin((q + qk) * dt);
     for (let k = 0; k < 3; k++) { const f = fv[k], u = uv[k]; fv[k] = f * c + u * s; uv[k] = u * c - f * s; }
     c = Math.cos(yr * dt); s = Math.sin(yr * dt);
     for (let k = 0; k < 3; k++) { const f = fv[k], r = rv[k]; fv[k] = f * c + r * s; rv[k] = r * c - f * s; }
@@ -259,6 +274,12 @@ function fjUpdate(p, dt) {
       for (const v of [fv, rv]) { const x = v[0], y = v[1]; v[0] = x * tc - y * ts; v[1] = x * ts + y * tc; }
       p.x = clamp(p.x, 50, WORLD - 50); p.y = clamp(p.y, 50, WORLD - 50);
       if (flying) toastOnce('That is the edge of the map', 3);
+    }
+    // ...and shoves it away from the blast: the push is added to the jet's velocity, which bends the flight path
+    if (K) {
+      const vx = fv[0] * V + K.ax * ke * dt, vy = fv[1] * V + K.ay * ke * dt, vz = fv[2] * V + K.az * ke * dt;
+      V = Math.max(40, Math.hypot(vx, vy, vz)); fv[0] = vx / V; fv[1] = vy / V; fv[2] = vz / V;
+      if ((K.t += dt) >= K.dur) p.shk = null;
     }
     fjNorm(fv); const d = fjDot(rv, fv); for (let k = 0; k < 3; k++) rv[k] -= fv[k] * d; fjNorm(rv); fjCross(fv, rv, uv);
     // speed: thrust against drag, and climbing costs speed (diving gains it)
@@ -303,6 +324,13 @@ function fjUpdate(p, dt) {
   }
   if (flying) { player.x = p.x; player.y = p.y; player.z = p.z; player.dir = p.a; }
 }
+// a nuke's shockwave reaching the jet (NUKE.update, 08zn_nuke.js): (ux, uy, uz) is the way from the blast to the jet,
+// k how hard it hits, from 0 far off (a bump) to 1 right over it. For a moment (dur) the jet is pushed away from
+// the blast (its speed changes by up to about 900) and thrown into a tumble: roll, pitch and yaw rates that rise and die away.
+function fjShock(p, ux, uy, uz, k) {
+  const dur = 0.35 + 0.4 * k, dv = 120 + 780 * k, a = dv / (dur * 2 / Math.PI), sg = () => (Math.random() < 0.5 ? -1 : 1);
+  p.shk = { t: 0, dur, ax: ux * a, ay: uy * a, az: uz * a, roll: sg() * rr(0.8, 1.4) * (0.5 + 3.2 * k), pitch: sg() * rr(0.5, 1) * (0.3 + 1.9 * k), yaw: sg() * rr(0.2, 0.6) * (0.2 + 0.9 * k) };
+}
 // heading, pitch and roll of the nose (the flight path tipped up by the angle of attack), for drawing and the HUD
 function fjAttitude(p) {
   const fv = p.fv, uv = p.uv, rv = p.rv, ca = Math.cos(p.alpha), sa = Math.sin(p.alpha);
@@ -329,10 +357,18 @@ function fjSelect(i) {
   const p = player.plane;
   if (!fjIn() || !FJ_W[i]) return;
   if (p.sel !== i) { p.sel = i; sfxEmpty(); }
+  if (FJ_W[i].secret) { NUKE.prepare(); toastOnce('B61 selected. Release high and fast, then turn away', 3); return; } // (the blast's noise is made ready while you line up)
   toastOnce(FJ_W[i].name + ': ' + fjCount(p, i) + (FJ_W[i].k === 'gun' ? ' rounds' : ' left'), 1.2); // (once, however often it is picked)
 }
-function fjNext(dir) { const p = player.plane; if (fjIn()) fjSelect((p.sel + dir + FJ_W.length) % FJ_W.length); }
-const fjCount = (p, i) => p.am[FJ_W[i].k];
+// Q and the mouse wheel step to the next (or last) weapon, passing over the secret one: only the 5 key picks it
+function fjNext(dir) {
+  const p = player.plane;
+  if (!fjIn()) return;
+  let i = p.sel;
+  for (let k = 0; k < FJ_W.length; k++) { i = (i + dir + FJ_W.length) % FJ_W.length; if (!FJ_W[i].secret) break; }
+  fjSelect(i);
+}
+const fjCount = (p, i) => fjAmmo(p, FJ_W[i].k);
 // the station a store leaves from next: the loaded one of that kind furthest out, left and right in turn
 function fjTakeStore(p, type) {
   const list = p.st.filter(s => s.type === type && s.n > 0);
@@ -350,7 +386,9 @@ function fjWeapons(dt) {
   if (fjIn()) fjWarnings(p); else FJ.warn = '';
   fjAudio(dt);
   if (!fjIn() || game.fade) return;
-  for (const w of FJ_W) if (p.am[w.k] <= 0) { p.rl[w.k] += dt; if (p.rl[w.k] >= w.reload) { p.am[w.k] = p.max[w.k]; p.rl[w.k] = 0; for (const s of p.st) if ((w.k === 'rkt' && s.type === 'pod') || s.type === w.k) s.n = s.type === 'pod' ? FJ_POD : 1; toast(w.name + ' reloaded', 2); sfxPickup(); } }
+  for (const w of FJ_W) if (!w.secret && p.am[w.k] <= 0) { p.rl[w.k] += dt; if (p.rl[w.k] >= w.reload) { p.am[w.k] = p.max[w.k]; p.rl[w.k] = 0; for (const s of p.st) if ((w.k === 'rkt' && s.type === 'pod') || s.type === w.k) s.n = s.type === 'pod' ? FJ_POD : 1; toast(w.name + ' reloaded', 2); sfxPickup(); } }
+  // the nuke takes much longer to come back on its own (landing at Lambert brings a new one at once)
+  if (p.nkMax > 0 && p.nk <= 0) { p.nkRl += dt; if (p.nkRl >= FJ_W[FJ_NUKE].reload) { p.nk = p.nkMax; p.nkRl = 0; for (const s of p.st) if (s.type === 'nuke') s.n = 1; if (p.sel === FJ_NUKE) toast(FJ_W[FJ_NUKE].name + ' reloaded', 2); } }
   const pickle = ctl.fire, trigger = !!keys.Space || (pickle && p.sel === 0);
   const armed = p.air;
   if ((pickle || trigger) && !armed) { if (!p.armMsg) { toastOnce('Master arm is safe on the ground. Weapons work once you are airborne', 3); p.armMsg = true; } return; }
@@ -374,7 +412,8 @@ function fjWeapons(dt) {
   } else p.rkT = 0;
   if (pickle && w.k === 'bomb' && p.relT <= 0 && p.am.bomb > 0) { p.relT = 0.28; fjDropBomb(p); fjCrime(); }
   if (pickle && w.k === 'aim9' && p.mslT <= 0 && p.am.aim9 > 0) { p.mslT = 1; fjFireMissile(p); fjCrime(); }
-  if (pickle && w.k !== 'gun' && p.am[w.k] <= 0 && pressed.has('KeyJ')) toastOnce(w.name + ' empty, reloading. Land at Lambert to rearm at once', 2.5);
+  if (pickle && w.k === 'nuke' && p.relT <= 0 && p.nk > 0) { p.relT = 1.5; fjDropNuke(p); fjCrime(); }
+  if (pickle && w.k !== 'gun' && fjAmmo(p, w.k) <= 0 && pressed.has('KeyJ')) toastOnce(w.name + ' empty, reloading. Land at Lambert to rearm at once', 2.5);
 }
 function fjCrime() { if (game.time - shotCrimeT > 1.5) { shotCrimeT = game.time; crime('shots'); } }
 function fjFireRound(p) {
@@ -404,6 +443,18 @@ function fjDropBomb(p) {
   const s = fjBombStart(p, st, {});
   s.W = FJ_W[2]; FJ.bombs.push(s);
   sfxThud(0.5, p.x, p.y);
+}
+// the nuke: it leaves the centreline like a Mk 84 and falls the same way (FJ.bombs), and goes off where it lands
+function fjDropNuke(p) {
+  const st = p.st.find(s => s.type === 'nuke' && s.n > 0);
+  if (!st) return;
+  const hit = fjPredict(p, 'nuke'), tti = hit ? hit.t : null; // (how long it will fall, for the HUD's countdown)
+  st.n = 0; p.nk--;
+  const s = fjBombStart(p, st, {});
+  s.W = FJ_W[FJ_NUKE]; s.tti = tti; FJ.bombs.push(s);
+  sfxThud(0.8, p.x, p.y);
+  NUKE.prepare();
+  toast('Weapon away. Get clear of the blast', 3);
 }
 // a bomb's start: where it hangs, with the jet's speed and the ejector's push away from the jet
 function fjBombStart(p, st, s) {
@@ -449,10 +500,12 @@ function fjSolid(x, y, z) {
 // where a bomb or rocket let go now would land: { x, y, z, t } or null (the HUD's CCIP pipper)
 const FJ_PRED = { x: 0, y: 0, z: 0, t: 0 }, _fjPS = {};
 function fjPredict(p, kind) {
-  const W = kind === 'bomb' ? FJ_W[2] : FJ_W[1], st = fjTakeStore(p, kind === 'bomb' ? 'bomb' : 'pod') || p.st.find(s => s.type === (kind === 'bomb' ? 'bomb' : 'pod'));
+  // (the nuke falls as a bomb does, from its own station on the centreline)
+  const drop = kind === 'bomb' || kind === 'nuke', stT = kind === 'rkt' ? 'pod' : kind;
+  const W = kind === 'nuke' ? FJ_W[FJ_NUKE] : kind === 'bomb' ? FJ_W[2] : FJ_W[1], st = fjTakeStore(p, stT) || p.st.find(s => s.type === stT);
   if (!st) return null;
-  const s = kind === 'bomb' ? fjBombStart(p, st, _fjPS) : fjRocketStart(p, st, _fjPS);
-  const step = kind === 'bomb' ? fjBombStep : fjRocketStep, h = FJ_STEP * 2, maxT = kind === 'bomb' ? 30 : 12;
+  const s = drop ? fjBombStart(p, st, _fjPS) : fjRocketStart(p, st, _fjPS);
+  const step = drop ? fjBombStep : fjRocketStep, h = FJ_STEP * 2, maxT = drop ? 30 : 12;
   let px = s.x, py = s.y, pz = s.z;
   while (s.t < maxT) {
     px = s.x; py = s.y; pz = s.z;
@@ -630,7 +683,9 @@ function fjProjectiles(dt) {
     const hit = n ? fjSweep(x0, y0, z0, b.x, b.y, b.z, null) : null;
     if (hit || b.t > 40) {
       const f = hit ? hit.f : 1, x = x0 + (b.x - x0) * f, y = y0 + (b.y - y0) * f, z = Math.max(groundAt(x, y, z0 + (b.z - z0) * f + 5), z0 + (b.z - z0) * f);
-      FJ.bombs.splice(i, 1); fjBlast(x, y, z, b.W);
+      FJ.bombs.splice(i, 1);
+      if (b.W.k === 'nuke') NUKE.boom(x, y, z); // (the blast, the cloud and the shockwave: 08zn_nuke.js)
+      else fjBlast(x, y, z, b.W);
     }
   }
   for (let i = FJ.rockets.length - 1; i >= 0; i--) {
@@ -786,7 +841,9 @@ function fjCamera(C, dt) {
   if (FJ.view === 'cockpit') {
     // the pilot's eye, looking a little below the nose (so the HUD sits high), turned by any mouse look
     if (!C.drag) { FJ.ckYaw *= Math.exp(-dt * 2.5); FJ.ckPitch *= Math.exp(-dt * 2.5); }
-    const e = fjPoint(p, fjEyeB(), _fjE, A), lp = -0.07 + FJ.ckPitch, cy = Math.cos(FJ.ckYaw), sy = Math.sin(FJ.ckYaw), cp = Math.cos(lp), spp = Math.sin(lp);
+    // (a shake jolts the pilot's head: the whole view, cockpit and all, jerks a little)
+    const jx = cam.shake > 0.05 ? cam.sx * 0.0011 : 0, jy = cam.shake > 0.05 ? cam.sy * 0.0011 : 0;
+    const e = fjPoint(p, fjEyeB(), _fjE, A), lp = -0.07 + FJ.ckPitch + jy, cy = Math.cos(FJ.ckYaw + jx), sy = Math.sin(FJ.ckYaw + jx), cp = Math.cos(lp), spp = Math.sin(lp);
     const fx = (F[0] * cy + R[0] * sy) * cp + U[0] * spp, fy = (F[1] * cy + R[1] * sy) * cp + U[1] * spp, fz = (F[2] * cy + R[2] * sy) * cp + U[2] * spp;
     const ux = U[0] * cp - (F[0] * cy + R[0] * sy) * spp, uy = U[1] * cp - (F[1] * cy + R[1] * sy) * spp, uz = U[2] * cp - (F[2] * cy + R[2] * sy) * spp;
     let ex = e[0], ey = e[1], ez = e[2];

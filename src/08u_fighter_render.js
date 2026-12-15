@@ -26,7 +26,7 @@ function fjStandIn(gear) {
 }
 function fjStandInStores() {
   const one = (len, r, y, col) => { const mb = new MeshB(200); mb.box(-len / 2, y - r, -r, len / 2, y + r, r, col, 0); mb.box(len / 2, y - r * 0.6, -r * 0.6, len / 2 + r * 2, y + r * 0.6, r * 0.6, col, 0); return mb.upload(); };
-  return { bomb: one(34, 3.4, -5, [80, 90, 60]), pod: one(30, 4, -5, [200, 205, 210]), rocket: one(14, 1, 0, [220, 220, 215]), aim9: one(30, 1.3, -2, [235, 235, 230]) };
+  return { bomb: one(34, 3.4, -5, [80, 90, 60]), pod: one(30, 4, -5, [200, 205, 210]), rocket: one(14, 1, 0, [220, 220, 215]), aim9: one(30, 1.3, -2, [235, 235, 230]), nuke: one(40, 3.2, -5, [178, 182, 184]) };
 }
 function fjStandInCockpit() {
   const mb = new MeshB(400), P = [34, 36, 40], F = [70, 74, 80], e = fjEyeB();
@@ -105,7 +105,8 @@ function drawFighters(M) {
     gl.uniformMatrix4fv(u.uModel, false, _fjMT); gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
     if (glow) R3.sd.add(0, o.x - o.vx / sp * 9, o.z - o.vz / sp * 9, o.y - o.vy / sp * 9, 0, 0, 0, 0, glow, glow, 1, 0.78, 0.45, 1, UV.flare);
   };
-  for (const b of FJ.bombs) draw(b, MESH.fstore.bomb, 0);
+  // (the B61 falls with the bombs, FJ_W's secret fifth weapon: drawn with its own model)
+  for (const b of FJ.bombs) draw(b, b.W && b.W.k === 'nuke' ? MESH.fstore.nuke || MESH.fstore.bomb : MESH.fstore.bomb, 0);
   for (const r of FJ.rockets) draw(r, MESH.fstore.rocket, r.t < r.W.burn ? 9 : 0);
   for (const m of FJ.msl) draw(m, MESH.fstore.aim9, m.t < m.W.burn ? 12 : 0);
 }

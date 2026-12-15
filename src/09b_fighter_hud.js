@@ -206,12 +206,13 @@ function hudBankScale(p, A) {
 }
 // the weapon and master arm block (lower right) and the master mode (lower left)
 function hudWeaponBlock(p) {
-  const w = FJ_W[p.sel], bx = 76, by = 128, ag = w.k === 'rkt' || w.k === 'bomb';
+  const w = FJ_W[p.sel], bx = 76, by = 128, ag = w.k === 'rkt' || w.k === 'bomb' || w.k === 'nuke';
   ctx.font = hudFontM(700, 21); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+  hudNukeAway(p);
   if (!HF.ck) { if (p.rearmT > 0) { ctx.textAlign = 'center'; ctx.fillText('REARMING ' + Math.round(p.rearmT / 2 * 100) + '%', 0, -120); } return; }
-  const n = p.am[w.k], txt = w.hud + ' ' + n;
+  const n = fjAmmo(p, w.k), txt = w.hud + ' ' + n;
   ctx.fillText(txt, bx, by);
-  if (n <= 0) { ctx.fillStyle = HG.dim; ctx.fillText('RLD ' + Math.max(0, Math.ceil(w.reload - p.rl[w.k])), bx, by + 22); ctx.fillStyle = HG.col; }
+  if (n <= 0) { ctx.fillStyle = HG.dim; ctx.fillText('RLD ' + fjRlLeft(p, p.sel), bx, by + 22); ctx.fillStyle = HG.col; }
   else ctx.fillText(p.air ? 'ARM' : 'SAFE', bx, by + 22);
   if (!p.air) { const tw = ctx.measureText('SAFE').width; hudLine(bx - 2, by + 15, bx + tw + 2, by + 15); }
   ctx.textAlign = 'right';
@@ -220,6 +221,16 @@ function hudWeaponBlock(p) {
   const h = fjHome();
   if (h) { ctx.textAlign = 'left'; ctx.fillStyle = HG.dim; ctx.fillText('LAM ' + fmtNm(Math.hypot(h.x - p.x, h.y - p.y)), bx, by + 44); ctx.fillStyle = HG.col; }
   if (p.rearmT > 0) { ctx.textAlign = 'center'; ctx.fillText('REARMING ' + Math.round(p.rearmT / 2 * 100) + '%', 0, HF.ck ? -60 : -120); }
+}
+// while the B61 falls: the seconds until it goes off, flashing, and BREAK AWAY (get clear before the shockwave)
+function hudNukeAway(p) {
+  const b = FJ.bombs.find(q => q.W && q.W.k === 'nuke');
+  if (!b) return;
+  const left = b.tti ? Math.max(0, b.tti - b.t) : null, y = HF.ck ? 22 : -150;
+  ctx.save(); ctx.textAlign = 'center'; ctx.font = hudFontM(800, 26);
+  if (Math.floor(game.time * 3) % 3) ctx.fillText('BREAK AWAY', 0, y);
+  if (left !== null) { ctx.font = hudFontM(700, 21); ctx.fillText('DET ' + left.toFixed(1), 0, y + 26); }
+  ctx.restore();
 }
 // what the selected weapon needs on the glass: the gun's funnel or pipper, the bomb and rocket pipper (CCIP),
 // the Sidewinder's seeker circle and launch zone
@@ -253,12 +264,14 @@ function hudWeaponSymbols(p, A, fpm) {
       }
       for (const P of [L, Rt]) { ctx.beginPath(); for (let k = 0; k < P.length; k += 2) ctx.lineTo(P[k], P[k + 1]); ctx.stroke(); }
     }
-  } else if (w.k === 'bomb' || w.k === 'rkt') {
-    if (p.am[w.k] <= 0 || !p.air) return;
+  } else if (w.k === 'bomb' || w.k === 'rkt' || w.k === 'nuke') {
+    if (fjAmmo(p, w.k) <= 0 || !p.air) return;
     const hit = fjPredict(p, w.k);
     if (!hit) return;
     const on = hudPt(hit.x, hit.y, hit.z, _hS);
     if (!on) return;
+    // the nuke: where everything will be wiped out, a dashed ring on the ground round the pipper
+    if (w.k === 'nuke') hudNukeRing(hit);
     // in the cockpit a pipper below the glass is held at its edge on the fall line (and dashed: release later)
     let px = _hS[0], py = _hS[1], held = false;
     if (HF.ck) {
@@ -269,14 +282,18 @@ function hudWeaponSymbols(p, A, fpm) {
       }
     }
     // the bomb fall line, from the flight path marker down to the pipper
-    if (w.k === 'bomb' && fpm) { ctx.setLineDash(held ? [8, 6] : []); hudLine(fpm[0], fpm[1] + 9, px, py - 12 * s); ctx.setLineDash([]); }
-    const r = (w.k === 'bomb' ? 16 : 12) * s;
+    const drop = w.k === 'bomb' || w.k === 'nuke';
+    if (drop && fpm) { ctx.setLineDash(held ? [8, 6] : []); hudLine(fpm[0], fpm[1] + 9, px, py - 12 * s); ctx.setLineDash([]); }
+    const r = (w.k === 'nuke' ? 20 : w.k === 'bomb' ? 16 : 12) * s;
     ctx.beginPath(); ctx.arc(px, py, r, 0, TAU); ctx.stroke();
     ctx.beginPath(); ctx.arc(px, py, 2.2, 0, TAU); ctx.fill();
     if (w.k === 'rkt') { hudLine(px - r - 10 * s, py, px - r, py); hudLine(px + r, py, px + r + 10 * s, py); }
+    // (the nuke's pipper has four ticks round it)
+    if (w.k === 'nuke') for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4, ca = Math.cos(a), sa = Math.sin(a); hudLine(px + ca * r, py + sa * r, px + ca * (r + 9 * s), py + sa * (r + 9 * s)); }
     ctx.font = hudFontM(700, 19 * s); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     const rng = Math.hypot(hit.x - p.x, hit.y - p.y, hit.z - p.z);
-    ctx.fillText((w.k === 'bomb' ? 'TTI ' + hit.t.toFixed(1) : fmtNm(rng)), px + r + 8 * s, py + (w.k === 'rkt' ? 16 * s : 0));
+    ctx.fillText((drop ? 'TTI ' + hit.t.toFixed(1) : fmtNm(rng)), px + r + 8 * s, py + (w.k === 'rkt' ? 16 * s : 0));
+    if (w.k === 'nuke') ctx.fillText('B61', px + r + 8 * s, py + 20 * s);
     FJ.ccip = { x: hit.x, y: hit.y, z: hit.z, t: hit.t, sx: _hS[0], sy: _hS[1] };
   } else if (w.k === 'aim9') {
     // the seeker circle: on the target when it has it, else looking straight ahead
@@ -293,6 +310,19 @@ function hudWeaponSymbols(p, A, fpm) {
     if (L) { const ty = rng(L.d); ctx.beginPath(); ctx.moveTo(x + 2, ty); ctx.lineTo(x + 12, ty - 6); ctx.lineTo(x + 12, ty + 6); ctx.closePath(); ctx.stroke(); ctx.font = hudFontM(700, 18); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(fmtNm(L.d), x + 16, ty); }
     hudScreenTx(); ctx.lineWidth = 2;
   }
+}
+// the ring on the ground round the nuke's predicted impact where everything will be wiped out (NUKE.R_KILL)
+const _hNR = [0, 0];
+function hudNukeRing(hit) {
+  ctx.save(); ctx.setLineDash([10, 8]); ctx.beginPath();
+  let pen = false;
+  for (let k = 0; k <= 48; k++) {
+    const a = k / 48 * TAU, x = hit.x + Math.cos(a) * NUKE.R_KILL, y = hit.y + Math.sin(a) * NUKE.R_KILL;
+    if (!hudPt(x, y, groundAt(x, y, hit.z + 40), _hNR)) { pen = false; continue; }
+    if (pen) ctx.lineTo(_hNR[0], _hNR[1]); else ctx.moveTo(_hNR[0], _hNR[1]);
+    pen = true;
+  }
+  ctx.stroke(); ctx.restore();
 }
 // the target box on whatever is locked (K and L pick it), with its range under it; when it is off the glass, a
 // line from the middle points the way to it
@@ -340,7 +370,19 @@ function drawFighterCards(L) {
   const x = L.weapon.x, y = L.weapon.y, w = CARD_W, h = CARD_H;
   uiPanel(x, y, w, h);
   ctx.textBaseline = 'alphabetic';
-  FJ_W.forEach((W, i) => {
+  // (the secret nuke, once picked with 5, takes the whole card: its count, or how long until it comes back)
+  if (FJ_W[p.sel].secret) {
+    const W = FJ_W[p.sel], n = fjAmmo(p, W.k);
+    ctx.fillStyle = 'rgba(255,90,78,0.2)'; rrect(ctx, x + 8, y + 8, w - 16, h - 16, 9); ctx.fill();
+    ctx.font = hudFont(800, 11); ctx.textAlign = 'left'; ctx.fillStyle = UI.accent; ctx.fillText(String(p.sel + 1), x + 18, y + 33);
+    ctx.font = hudFont(900, 20); ctx.fillStyle = '#ffffff'; ctx.fillText(W.hud, x + 34, y + 36);
+    ctx.font = hudFont(700, 12); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(W.name, x + 34, y + 60);
+    ctx.textAlign = 'right'; ctx.font = hudFont(900, 20); ctx.fillStyle = n > 0 ? UI.bad : 'rgba(255,255,255,0.45)';
+    ctx.fillText(n > 0 ? String(n) : 'RLD ' + fjRlLeft(p, p.sel), x + w - 20, y + 36);
+    ctx.font = hudFont(800, 11); ctx.fillStyle = p.air ? UI.bad : 'rgba(255,255,255,0.55)'; ctx.fillText(p.air ? 'ARMED' : 'SAFE', x + w - 20, y + 60);
+  }
+  else FJ_W.forEach((W, i) => {
+    if (W.secret) return;
     const cx = x + 16 + (i % 2) * (w / 2 - 6), cy = y + 32 + Math.floor(i / 2) * 32, on = i === p.sel, n = p.am[W.k];
     if (on) { ctx.fillStyle = 'rgba(255,179,71,0.22)'; rrect(ctx, cx - 8, cy - 21, w / 2 - 14, 28, 7); ctx.fill(); }
     ctx.font = hudFont(800, 11); ctx.textAlign = 'left'; ctx.fillStyle = on ? UI.accent : 'rgba(255,255,255,0.55)'; ctx.fillText(String(i + 1), cx, cy - 3);
@@ -366,7 +408,8 @@ function drawFighterCards(L) {
 function drawFighterStores(L) {
   const p = player.plane;
   if (!p || p.type !== 'fighter') return;
-  const w = 236, h = 168, x = L.W - 14 - w, y = L.H - 14 - h, mono = s => '700 ' + s + 'px "Consolas", "Courier New", monospace';
+  // (the secret nuke gets a line of its own at the bottom only while it is the weapon picked)
+  const nk = !!FJ_W[p.sel].secret, w = 236, h = 168 + (nk ? 18 : 0), x = L.W - 14 - w, y = L.H - 14 - h, mono = s => '700 ' + s + 'px "Consolas", "Courier New", monospace';
   ctx.fillStyle = 'rgba(4,10,6,0.82)'; rrect(ctx, x, y, w, h, 10); ctx.fill();
   ctx.strokeStyle = 'rgba(120,255,150,0.35)'; ctx.lineWidth = 1.5; rrect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 10); ctx.stroke();
   ctx.fillStyle = HG.col; ctx.strokeStyle = HG.col; ctx.textBaseline = 'alphabetic';
@@ -383,16 +426,19 @@ function drawFighterStores(L) {
     ctx.font = mono(10); ctx.textAlign = 'center';
     if (s.n > 0) { ctx.fillRect(sx - 3, sy - 3, 6, 6); } else ctx.strokeRect(sx - 3, sy - 3, 6, 6);
     if (on) ctx.strokeRect(sx - 6, sy - 6, 12, 12);
-    // (labels: missiles and pods on the first row, bombs on the second, so they never run into each other)
+    // (labels: missiles and pods on the first row, bombs on the second, so they never run into each other; the
+    // centreline store is only named while it is picked)
+    if (s.type === 'nuke') { if (on) ctx.fillText('B61', sx, sy + 41); continue; }
     ctx.fillText(s.type === 'pod' ? String(s.n) : s.type === 'aim9' ? '9X' : '84', sx, sy + (s.type === 'bomb' ? 29 : 17));
   }
   // the weapons, the chosen one boxed, with what is left and any reload countdown
   ctx.font = mono(12); ctx.textAlign = 'left';
   FJ_W.forEach((W, i) => {
-    const tx = x + 12 + (i % 2) * (w / 2 - 4), ty = y + 128 + Math.floor(i / 2) * 18, n = p.am[W.k];
-    const t = (i + 1) + ' ' + W.hud + ' ' + (n > 0 ? n : 'RLD ' + Math.max(0, Math.ceil(W.reload - p.rl[W.k])));
-    ctx.fillStyle = n > 0 ? HG.col : HG.dim; ctx.fillText(t, tx, ty);
-    if (i === p.sel) { ctx.strokeStyle = HG.col; ctx.strokeRect(tx - 4, ty - 12, ctx.measureText(t).width + 8, 16); }
+    if (W.secret && !nk) return;
+    const tx = x + 12 + (i % 2) * (w / 2 - 4), ty = y + 128 + Math.floor(i / 2) * 18, n = fjAmmo(p, W.k);
+    const t = (i + 1) + ' ' + W.hud + ' ' + (n > 0 ? n : 'RLD ' + fjRlLeft(p, i));
+    ctx.fillStyle = n > 0 ? (W.secret ? HG.warn : HG.col) : HG.dim; ctx.fillText(t, tx, ty);
+    if (i === p.sel) { ctx.strokeStyle = W.secret ? HG.warn : HG.col; ctx.strokeRect(tx - 4, ty - 12, ctx.measureText(t).width + 8, 16); }
   });
   const hp = clamp(p.hp / p.T.hp, 0, 1);
   ctx.fillStyle = hp > 0.5 ? HG.col : HG.warn; ctx.textAlign = 'right'; ctx.font = mono(11); ctx.fillText('AIRFRAME ' + Math.round(hp * 100) + '%', x + w - 12, y + 36);

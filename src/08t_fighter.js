@@ -11,14 +11,14 @@
 //                           light), in the plane's own coordinates: each starts just inside its nozzle and runs back
 //                           4.6 m along -x, so scaling x about FIGHTER_NOZZLES[0][0] makes them longer or shorter.
 //   FIGHTER_NOZZLES         [[x, y, z], [x, y, z]]: the middle of each nozzle's exit (left, right).
-//   buildFighterStores()    { bomb, pod, rocket, aim9 }: each store as its own mesh, uploaded. A store's origin is
+//   buildFighterStores()    { bomb, pod, rocket, aim9, nuke }: each store as its own mesh, uploaded. A store's origin is
 //                           where it hangs from its pylon (the top of its body, at its lugs) and it hangs down -y,
 //                           nose along +x; draw it at a FIGHTER_STATIONS point with the plane's matrix. The rocket
 //                           is one 2.75 inch rocket with a lit motor at its back (origin at its middle).
-//   FIGHTER_STATIONS        [{ type: 'bomb' | 'pod' | 'aim9', x, y, z }]: where the stores hang, in the plane's own
-//                           coordinates, matching the pylons and wingtip rails modelled on it: the two wingtip
-//                           Sidewinders, rocket pods on the outer wing pylons, bombs on the inner ones and on the
-//                           centreline.
+//   FIGHTER_STATIONS        [{ type: 'bomb' | 'pod' | 'aim9' | 'nuke', x, y, z }]: where the stores hang, in the plane's
+//                           own coordinates, matching the pylons and wingtip rails modelled on it: the two wingtip
+//                           Sidewinders, rocket pods on the outer wing pylons, bombs on the inner ones and the secret
+//                           B61 (the nuke) on the centreline.
 //   buildCockpitMesh()      the cockpit as the pilot sees it from the seat, in the plane's own coordinates: canopy
 //                           frame and bow, glare shield, the HUD and its glass, the instrument panel (two DDIs, the
 //                           colour map display in the middle and the up-front control panel), side consoles,
@@ -857,7 +857,8 @@ const STL_F18 = (() => {
     for (const p of pylonDefs()) { const s = (p.s0 + p.s1) / 2 - 0.1; out.push([p.type, s, p.top(s) - p.d, p.z]); }
     return out;
   };
-  const clStation = () => { const s = (CL.s0 + CL.s1) / 2 - 0.05; return ['bomb', s, lowY(s, 0) - 0.26, 0]; };
+  // (the centreline station carries the secret B61, FJ_W's fifth weapon)
+  const clStation = () => { const s = (CL.s0 + CL.s1) / 2 - 0.05; return ['nuke', s, lowY(s, 0) - 0.26, 0]; };
 
   // ---------- the stores ----------
   // Each is built round its own origin o (in metres, model axes): the top of the body where it hangs from the
@@ -939,7 +940,34 @@ const STL_F18 = (() => {
     }
     mb.box(...add(c, [-1.9, R - 0.004, -0.018]), ...add(c, [-0.5, R + 0.012, 0.018]), [150, 152, 154], 0);
   };
-  const STORE = { bomb, pod, rocket, aim9 };
+  const nuke = (mb, o) => {
+    // a B61 nuclear bomb: 3.58 m long and 34 cm across, slimmer and longer than the Mk 84, in bare light grey
+    // metal with a dark nose cap, a long ogive nose, a straight body, a tail cone and four small swept fins
+    // braced by a ring, two lugs on top and the black and yellow stencilled bands of a special weapon
+    const R = 0.169, c = add(o, [1.75, -R - 0.012, 0]);
+    const G = [178, 182, 184], NC = [58, 60, 64], TK = [120, 124, 128];
+    const prof = [[0, 0.02], [0.04, 0.05], [0.12, 0.085], [0.26, 0.118], [0.45, 0.145], [0.7, 0.162], [0.95, R], [2.55, R], [2.85, 0.158], [3.15, 0.128], [3.42, 0.1], [3.58, 0.088]];
+    const rings = lathe(mb, c, [-1, 0, 0], [0, 1, 0], prof, 18, G, 0, j => (j <= 3 ? NC : j >= 8 ? TK : G));
+    cap(mb, rings[0], [1, 0, 0], NC, 0);
+    cap(mb, rings[rings.length - 1], [-1, 0, 0], [70, 72, 74], 0);
+    // the bands: a thin black one and a yellow one round the body, a dark one where the tail kit starts
+    for (const [x0, x1, col] of [[1.18, 1.22, [30, 30, 32]], [1.26, 1.32, [214, 176, 40]], [2.53, 2.57, [56, 58, 60]]]) {
+      const r = R + 0.002, a = [], b = [];
+      for (let k = 0; k < 18; k++) { const t = k / 18 * TAU; a.push(add(c, [-x0, Math.sin(t) * r, Math.cos(t) * r])); b.push(add(c, [-x1, Math.sin(t) * r, Math.cos(t) * r])); }
+      tube(mb, [a, b], col, 0);
+    }
+    // the fins (an X seen from behind, clear of the ground under the jet), swept back, and their bracing ring
+    const ft = add(c, [-3.56, 0, 0]);
+    for (let k = 0; k < 4; k++) {
+      const a = Math.PI / 4 + k * Math.PI / 2, d = [0, Math.sin(a), Math.cos(a)];
+      plate(mb, [[0, 0.085], [0.66, 0.13], [0.38, 0.34], [0.08, 0.35]], ft, [1, 0, 0], d, 0.012, TK, 0);
+    }
+    const ring = [], ring2 = [];
+    for (let k = 0; k < 20; k++) { const t = k / 20 * TAU; ring.push(add(ft, [0.06, Math.sin(t) * 0.345, Math.cos(t) * 0.345])); ring2.push(add(ft, [0.2, Math.sin(t) * 0.345, Math.cos(t) * 0.345])); }
+    tube(mb, [ring, ring2], TK, 0); tube(mb, [ring2, ring], TK, 0, true); // (its outside, and its inside)
+    for (const x of [1.25, 2.25]) mb.box(...add(c, [-x - 0.04, R - 0.005, -0.02]), ...add(c, [-x + 0.04, R + 0.014, 0.02]), [60, 62, 64], 0);
+  };
+  const STORE = { bomb, pod, rocket, aim9, nuke };
 
   // ---------- the afterburner flame ----------
   // Two plumes (they are drawn adding light, so black adds nothing): an outer orange envelope fading out over
@@ -1401,7 +1429,7 @@ const STL_F18 = (() => {
     else if (o.stores === 'alone') {
       // (the four stores on their own, side by side in front of where the jet stands)
       let z = -3;
-      for (const t of ['bomb', 'pod', 'rocket', 'aim9']) { STORE[t](mb, P(7.5, t === 'rocket' ? 1.0 : 1.6, z)); z += 2; }
+      for (const t of ['bomb', 'pod', 'rocket', 'aim9', 'nuke']) { STORE[t](mb, P(7.5, t === 'rocket' ? 1.0 : 1.6, z)); z += 2; }
     } else {
       airframe(mb, o.gear !== false);
       if (o.flame) flame(mb);
@@ -1441,7 +1469,7 @@ function buildFighterFlame() {
 // the stores, each its own mesh round the point it hangs from
 function buildFighterStores() {
   const out = {};
-  for (const t of ['bomb', 'pod', 'rocket', 'aim9']) { const mb = new MeshB(3000); STL_F18.STORE[t](mb, [0, 0, 0]); out[t] = STL_F18.finish(mb); }
+  for (const t of ['bomb', 'pod', 'rocket', 'aim9', 'nuke']) { const mb = new MeshB(3000); STL_F18.STORE[t](mb, [0, 0, 0]); out[t] = STL_F18.finish(mb); }
   return out;
 }
 function buildCockpitMesh() {
@@ -1449,7 +1477,7 @@ function buildCockpitMesh() {
   STL_F18.cockpit(mb);
   return STL_F18.finish(mb);
 }
-// the stores' stations: Sidewinders on the wingtip rails, rocket pods outboard, bombs inboard and on the centreline
+// the stores' stations: Sidewinders on the wingtip rails, rocket pods outboard, bombs inboard, the B61 on the centreline
 const FIGHTER_STATIONS = STL_F18.stations();
 const FIGHTER_EYE = STL_F18.toUnits(STL_F18.P(5.15, 3.08, 0));
 // (the muzzle: the front of the gun port on top of the nose)
