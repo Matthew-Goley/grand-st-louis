@@ -1672,6 +1672,7 @@ function addLandmark(mb, b) {
   return top;
 }
 function addBuilding(mb, b) {
+  if (b.own) return b.H; // (drawn by its own code, with its rooms: OWN in 08dc_own.js)
   if (b.proto) return b.H * 1.4; // (the city's designed buildings are drawn as copies: 08k_bld_kit.js)
   if (b.lm) return addLandmark(mb, b);
   if (b.kind === 'leg') return 0;

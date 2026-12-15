@@ -92,7 +92,7 @@ function applySave(d) {
   save.cash = Math.max(0, Math.round(save.cash));
   // the garage: only cars of known models with a proper paint colour (checked against CAR_TYPES later, at load)
   if (Array.isArray(d.garage)) {
-    const g = d.garage.filter(r => r && typeof r.t === 'string' && /^[a-z]+$/.test(r.t) && typeof r.c === 'string' && /^#[0-9a-fA-F]{6}$/.test(r.c)).slice(0, 12)
+    const g = d.garage.filter(r => r && typeof r.t === 'string' && /^[a-z][a-z0-9]*$/.test(r.t) && typeof r.c === 'string' && /^#[0-9a-fA-F]{6}$/.test(r.c)).slice(0, GARAGE_MAX)
       .map(r => ({ t: r.t, c: r.c, h: clamp(typeof r.h === 'number' && isFinite(r.h) ? r.h : 1, 0.05, 1) }));
     save.garage = g.length ? g : GARAGE_START();
   }

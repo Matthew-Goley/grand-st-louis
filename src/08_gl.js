@@ -231,6 +231,9 @@ uniform float uOccT;
 uniform float uBrake, uSiren, uDmg, uWreck, uGlow;
 uniform vec4 uTrk;
 uniform float uMatte; // (the tank's flat CARC paint: takes the shine off the paint, material 4)
+// a room's own light (the car stores and the apartment, 08dc_own.js): a soft fill from its ceiling lights, colour and
+// strength; strongest on what faces up, weakest on the ceiling
+uniform vec4 uRoom;
 uniform sampler2D uTex;
 uniform vec4 uUVR;
 out vec4 o;
@@ -421,12 +424,27 @@ void main() {
   }
   // the Gateway Arch's steel at night, lit silver from the floodlights in the ground at its feet: brightest low down
   else if (m == 17.0) { em = vec3(0.74, 0.77, 0.84) * uNight * (0.1 + 0.26 * exp(-vWP.y / 320.0)); spec = 0.9; }
+  // a neon tube (NEON in 08dc_own.js): its colour glowing by day, blazing at night
+  else if (m == 21.0) { alb = vCol * 0.45; em = vCol * (1.05 + uNight * 1.9); }
+  // see-through glass (material 20, drawn last with blending): tinted, with the sky and the sun mirrored in it,
+  // more of a mirror at a glancing angle
+  else if (m == 20.0) { spec = 2.2; }
   if (dead > 0.5 && m != 3.0) alb = mix(alb, vec3(0.16, 0.15, 0.14), 0.8);
   float sh = shadowAt(vWP, n);
+  if (uRoom.w > 0.0) sh *= 0.3; // (indoors the sun comes in only through the windows: most of it is shut out)
   if (bk > 0.0) n = gHOn > 0.5 && wmask < 0.01 && bh < 1.2 ? surfTilt(n, tu, tv, bk) : surfBump(n, vWP, bh * (1.0 - wmask), bk);
   vec3 c = m == 10.0 ? alb : lit(alb, n, vWP, spec, sh);
+  c += alb * uRoom.rgb * uRoom.w * (0.72 + 0.28 * n.y);
   c += em + alb * uGlow;
-  o = vec4(fogged(c, vWP), 1.0);
+  float oa = 1.0;
+  if (m == 20.0) {
+    vec3 v = normalize(uEye - vWP), r = reflect(-v, n);
+    float fr = pow(1.0 - abs(dot(n, v)), 3.0);
+    vec3 sky = mix(uAmbGnd * 1.3, mix(uFogCol, uFogSun, 0.35) * 1.05, clamp(r.y * 2.0 + 0.6, 0.0, 1.0));
+    c = mix(c * 0.5, sky, 0.25 + 0.6 * fr) + uSunCol * pow(max(dot(r, uSunDir), 0.0), 120.0) * 1.5 * sh;
+    oa = clamp(0.14 + 0.72 * fr, 0.1, 0.86);
+  }
+  o = vec4(fogged(c, vWP), oa);
 }`;
 // depth only, for the sun's shadow map
 const VS_DEPTH = `#version 300 es

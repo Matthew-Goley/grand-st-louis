@@ -138,9 +138,9 @@ function glSetup() {
   applyQuality();
   // start-up timings in milliseconds, for checking load time (window.__ph.GQ.boot)
   const tm = GQ.boot = {}, t0 = performance.now(), mark = k => { tm[k] = Math.round(performance.now() - t0); };
-  for (const t of Object.keys(CAR_TYPES)) MESH.cars[t] = t === 'tank' ? buildTankMesh() : buildCarMesh(t);
+  for (const t of Object.keys(CAR_TYPES)) MESH.cars[t] = t === 'tank' ? buildTankMesh() : EXO[t] ? buildBlockyCar(t) : buildCarMesh(t);
   MESH.heli = buildHeliMesh(); MESH.cessna = buildCessnaMesh(); MESH.jet = buildJetMesh(true); MESH.jetUp = buildJetMesh(false); fjMeshes(); MESH.ring = buildRingMesh(); buildMiscMeshes(); mark('models');
-  buildCity(); buildProps(); buildBldMeshes(); buildFloods(); buildFarLights(); mark('city'); buildTerrain(); mark('terrain'); groundSetup(); mark('ground');
+  buildCity(); OWN.build(); buildProps(); buildBldMeshes(); buildFloods(); buildFarLights(); mark('city'); buildTerrain(); mark('terrain'); groundSetup(); mark('ground');
   R3.ready = true;
   return true;
 }
@@ -266,6 +266,8 @@ function updateCam3(dt) {
     if ((c ? c.z : player.z) < -20 && !title && (hwRoofAt(px, py) || hwRoofAt(ex, ez))) ey = Math.min(ey, HW_RT - 7); // in a highway tunnel
     // under another deck (the lower deck of a double-deck): the camera stays below its underside
     if (!title && !player.plane) { const bz = c ? c.z : player.z, ceil = Math.min(ceilingAt(px, py, bz), ceilingAt(ex, ez, bz)); if (ceil < 1e8) ey = Math.min(ey, ceil - 9); }
+    // inside a car store (its service bay): under its ceiling (08dd_dealers.js)
+    if (!title && !player.plane) { const ic = Math.min(DEALER.ceil(px, py), DEALER.ceil(ex, ez)); if (ic < 1e8) ey = Math.min(ey, ic - 4); }
     tx = px + fx * look; ty = ph + 3; tz = py + fy * look;
     C.fogS = 520; C.fogE = GQ.soft ? 1150 : GQ.level >= 2 ? 2000 : 1550;
     // up in the plane you can see further
@@ -517,6 +519,7 @@ function setCommon(P, vp) {
   if (u.uSpin) gl.uniform1f(u.uSpin, 0);
   if (u.uRotor) gl.uniform1f(u.uRotor, 0);
   if (u.uSurf) gl.uniform1f(u.uSurf, 0);
+  if (u.uRoom) gl.uniform4f(u.uRoom, 0, 0, 0, 0);
   if (u.uTexQ) gl.uniform1f(u.uTexQ, texLevel());
 }
 // the Building textures level (08a_surf.js): the setting, or on Auto by the graphics level (off without a graphics card)
@@ -655,6 +658,7 @@ function renderShadows() {
     if (c.type === 'tank') tankUniforms(P.u, null);
   }
   FILL.drawTrains(P.u, true); // (the trains, 08z_fill.js)
+  OWN.shadow(P); // (the car stores and the apartment tower)
   if (heli.on) { heliMatrix(); gl.uniformMatrix4fv(P.u.uModel, false, R3.m); gl.bindVertexArray(MESH.heli.vao); gl.drawElements(gl.TRIANGLES, MESH.heli.count, gl.UNSIGNED_INT, 0); }
   const PI = R3.prog.depthI; gl.useProgram(PI.p); gl.uniformMatrix4fv(PI.u.uVP, false, R3.shVP);
   drawProps(SFR, cx, cz, S * 1.45);
@@ -722,6 +726,13 @@ function floodsFrame() {
     _PD[o] = 0; _PD[o + 1] = 1; _PD[o + 2] = 0; _PD[o + 3] = 1;
     _PN++;
   }
+  // the rooms' own lights near the camera (the car stores, the apartment), day and night
+  OWN.lightsFrame((L, kk) => {
+    if (_PN >= 12) return;
+    const o = _PN * 4; _PL[o] = L.x; _PL[o + 1] = L.y; _PL[o + 2] = L.z; _PL[o + 3] = L.r;
+    _PC[o] = L.c[0] * kk; _PC[o + 1] = L.c[1] * kk; _PC[o + 2] = L.c[2] * kk; _PC[o + 3] = 0;
+    _PD[o] = 0; _PD[o + 1] = 1; _PD[o + 2] = 0; _PD[o + 3] = 1; _PN++;
+  }, 8);
   if (k < 0.05 || !FLOODS.length) return;
   const E = cam3.eye, near = FLOODS.map(f => [Math.hypot(f.x - E[0], f.z - E[2]) - f.r * 0.5, f]).filter(a => a[0] < 4200).sort((a, b) => a[0] - b[0]).slice(0, 16 - _PN);
   for (const [dd, f] of near) {
@@ -866,6 +877,7 @@ function renderMain() {
     gl.bindVertexArray(ch.mesh.vao); gl.drawElements(gl.TRIANGLES, ch.mesh.count, gl.UNSIGNED_INT, 0);
   }
   gl.uniform1f(M.u.uSurf, 0);
+  OWN.draw(M); // (the car stores and the apartment tower, inside and out: 08dc_own.js)
   drawCars(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawChute(M); drawRings(M); drawCrates(M); drawHeli(M);
   // (trees and lamps stop at 4500 when the fighter's view reaches much further: there would be far too many)
   setCommon(R3.prog.meshI); drawProps(FR, C.eye[0], C.eye[2], fjIn() ? Math.min(C.fogE, 4500) : C.fogE, C.mode !== 'top' && game.state !== 'title' ? 26 : 0);
@@ -879,6 +891,7 @@ function renderMain() {
   drawFarLights();
   drawAfterburners(); // (08u_fighter_render.js)
   gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.enable(gl.BLEND);
+  OWN.drawGlass(); // (see-through glass, 08dc_own.js)
   drawFx();
   const P = R3.prog.spr; gl.useProgram(P.p);
   gl.uniformMatrix4fv(P.u.uVP, false, C.vp); gl.uniform3fv(P.u.uRight, C.right); gl.uniform3fv(P.u.uUp, C.up);
@@ -1009,7 +1022,7 @@ function carMatrix(c) {
   } else { pitch = c._pp || 0; roll = (c._pr || 0) + 0.04; }
   // the wheels' roll: the distance driven over their radius, capped at a turn rate the eye can still follow
   // (past it, spokes would strobe backwards)
-  if (!c.dead && dt > 0) { const wr = (CAR_DEF[c.type] && CAR_DEF[c.type].wr) || 3; c._spin = ((c._spin || 0) - clamp(c.u / wr, -34, 34) * dt) % TAU; }
+  if (!c.dead && dt > 0) { const wr = ((CAR_DEF[c.type] || EXO[c.type]) && (CAR_DEF[c.type] || EXO[c.type]).wr) || 3; c._spin = ((c._spin || 0) - clamp(c.u / wr, -34, 34) * dt) % TAU; }
   if (c.type === 'tank') c._tk = STL_M1.anim(c, dt, pitch);
   M4.model(R3.m, c.x, c.z + lift, c.y, c.a, pitch, roll);
   // a wreck the tank has driven over is squashed flat (crush 0 to 1)
@@ -1256,7 +1269,10 @@ function drawWorldOverlay() {
     ctx.fillStyle = '#1a1a1a'; ctx.fillText(p.sayText, x, y + 0.5);
   }
   if (!player.car && !player.plane && !game.fade) {
-    const c = nearestEnterable();
+    // a door you can use (a car store, the apartment tower): its words over it
+    const dn = DOORS.near();
+    if (dn) { const q = w2s(dn.x, (dn.z || 0) + 28, dn.y); if (q[2] > 0) drawKeyPrompt(q[0], q[1], 'E', dn.label); }
+    const c = dn ? null : nearestEnterable();
     if (c) {
       const q = w2s(c.x, C3[c.type][1] + 14, c.y);
       if (q[2] > 0) {

@@ -31,6 +31,7 @@ ORDER = [
     '08a_surf.js',    # building materials painted by the shader (GLSL_SURF): brick, stone, concrete, roofs, weathering
     '08_gl.js',       # 3D engine core: WebGL context, matrices, shaders, mesh building
     '08b_models.js',  # 3D models: cars, people, helicopter, and the static city in chunks
+    '08bx_exotics.js',     # the exotic cars sold at the car stores: real stats, prices (CAR_SHOP), blocky models
     '08e_stl_kit.js',      # the kit the real St. Louis buildings are modelled with (STL, FACADE, stlKit)
     '08f_stl_towers.js',   # downtown's tallest towers
     '08g_stl_towers2.js',  # more downtown and Central West End towers
@@ -40,6 +41,11 @@ ORDER = [
     '08w_civic.js',        # hospitals, schools and police stations (CIVIC), and the signs they carry
     '08x_gas.js',          # gas stations, every one its own design (parody brands)
     '08y_transit.js',      # buses and bus stops, the police stations at work, and where all of these are placed
+    '08dc_own.js',         # buildings with insides drawn by their own code (OWN), neon lettering (NEON), doors (DOORS)
+    '08dd_dealers.js',     # the car stores: placing them, driving in, the Buy and Modify menu (DEALER)
+    '08de_dealer_midtown.js',    # car store: Automotive Row Motorcars, Midtown
+    '08de_dealer_westco.js',     # car store: Manchester Auto Gallery, West County
+    '08de_dealer_stcharles.js',  # car store: River City Speed, St. Charles
     '08k_bld_kit.js',      # the city's ordinary buildings: designs, areas and lot rules, drawn as copies (BLD, BLD_AREA)
     '08t_fighter.js',      # the F/A-18C Hornet fighter: airframe, stores, afterburner flame and cockpit
     '08l_bld_core.js',     # downtown and the Clayton business district

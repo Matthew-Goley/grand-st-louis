@@ -132,7 +132,7 @@ function fitText(s, w) {
 }
 const fmtTime = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 function drawHUD() {
-  if (game.state === 'title') return;
+  if (game.state === 'title' || game.state === 'dealer' || game.state === 'pc') return; // (a car store's menu, the apartment's computer: the picture is theirs)
   const L = hudLayout(), d = view.dpr;
   ctx.setTransform(d * L.hs, 0, 0, d * L.hs, 0, 0);
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';

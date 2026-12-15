@@ -1725,6 +1725,10 @@ async function genWorld(seed) {
     // lot facing a street near where it really stands; the hospitals and stations join the lists above, so you
     // wake up at a real hospital's door and are released at a real station
     CIVIC.place(W, { canPlace, addB, placeAt, claim, obbFill, mark, tiles, hosp, pol, R });
+    // the car stores (08dd_dealers.js), each on its own lot facing a street, and the apartment tower you live in
+    // at Ballpark Village (08df_apartment.js)
+    DEALER.place(W, { canPlace, addB, placeAt, claim, obbFill, mark, tiles, R });
+    if (typeof APT !== 'undefined') APT.place(W, { canPlace, addB, placeAt, claim, obbFill, mark, tiles, R });
     // Forest Park's museums, theatre, pavilions, rink, zoo buildings and clubhouse, each in its own spot (08zp_forest.js)
     FP.place(W, { addB, mark });
     // Lambert: its terminals, concourses, tower, cargo buildings, hangars and the Boeing plant, the airliners at
@@ -2506,6 +2510,8 @@ async function genWorld(seed) {
   // fences and walls, the channel's sunken floor and its buildings, and finds the level crossings
   FILL.after(W, tiles);
   FP.after(W, tiles); // (Forest Park's woods, groves, benches, lamps, fences and car parks, 08zp_forest.js)
+  DEALER.after(W, tiles, obbFill); // (the car stores: their bays, walls, doors and cars on show)
+  if (typeof APT !== 'undefined') APT.after(W, tiles, obbFill); // (the apartment tower's doors and parking)
 
   // ----- lookup grids -----
   const GC = W.GC, GN = W.GN = Math.ceil(WORLD / GC);
@@ -2519,7 +2525,7 @@ async function genWorld(seed) {
   B.forEach((b, i) => {
     const r = Math.hypot(b.hw, b.hd);
     add(W.bGrid, GN, GC, b.x - r, b.y - r, b.x + r, b.y + r, b);
-    if (b.kind !== 'fountain' || true) add(W.cB, CGN, CG, b.x - r, b.y - r, b.x + r, b.y + r, i);
+    if (!b.hollow) add(W.cB, CGN, CG, b.x - r, b.y - r, b.x + r, b.y + r, i); // (a car store is solid only where its walls are, W.walls)
   });
   W.walls.forEach((w, i) => add(W.cW, CGN, CG, Math.min(w[0], w[2]) - 8, Math.min(w[1], w[3]) - 8, Math.max(w[0], w[2]) + 8, Math.max(w[1], w[3]) + 8, i));
   const DG = W.DG, DGN = W.DGN = Math.ceil(WORLD / DG);

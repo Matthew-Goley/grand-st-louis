@@ -107,6 +107,37 @@ kbd{display:inline-block;min-width:30px;padding:3px 7px 1px;border-radius:6px;ba
 .opt{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;padding:6px 6px 6px 14px;border-radius:10px;background:rgba(14,10,26,.35);font-weight:800}
 .btn.sm{min-height:40px;min-width:120px;padding:9px 14px 7px;font-size:17px}
 input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;cursor:pointer}
+/* the car store (08dd_dealers.js): the menu down the left, the store's own showroom in the middle */
+#dealer{padding:0;background:linear-gradient(90deg,rgba(12,8,24,.5),rgba(12,8,24,.12) 40%,rgba(12,8,24,0) 62%);align-items:stretch;justify-content:flex-start;overflow:hidden;cursor:grab}
+#dealer .dpanel{display:flex;flex-direction:column;width:min(440px,46vw);max-width:none;min-width:300px;margin:0;height:100%;border-radius:0 16px 16px 0;border-left:0;border-top:0;border-bottom:0;padding:22px 22px 12px;cursor:default}
+#dealer .tab{top:12px;right:22px}
+#dealer h2{font-size:clamp(22px,2.3vw,30px);margin-top:16px;padding-right:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dealer .dpanel>.row{margin-top:10px}
+#dealer .dpanel>.row .btn{min-height:40px;font-size:17px;padding:10px 18px 8px}
+#dealer .note{margin-top:8px}
+.dtabs{display:flex;gap:8px;margin:12px 0 2px}
+.dtabs .dt{flex:1;appearance:none;border:0;border-radius:10px;min-height:40px;font:900 16px/1 Overpass,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;color:var(--white);background:rgba(14,10,26,.5);box-shadow:inset 0 0 0 1.5px rgba(255,179,71,.4)}
+.dtabs .dt.on{background:var(--yellow);color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.dlist{flex:1;min-height:110px;overflow-y:auto;margin-top:8px;padding-right:4px;gap:6px;align-content:start}
+.dgroup{margin:6px 2px 0;font-size:12px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:var(--yellow)}
+.drow{appearance:none;width:100%;text-align:left;color:var(--white);font:inherit;cursor:pointer;padding:7px 12px}
+.drow b{font-size:16px}
+.item.sel{border-color:var(--yellow);background:rgba(255,179,71,.16);box-shadow:inset 3px 0 0 var(--yellow)}
+.dprice{font-weight:900;font-size:16px;white-space:nowrap}
+.dprice.no{color:var(--dim);opacity:.7}
+.ddetail{padding:10px 2px 0;border-top:1px solid rgba(255,179,71,.3);margin-top:8px}
+.dmake{font-size:12px;font-weight:900;letter-spacing:.16em;color:var(--yellow)}
+.ddetail h3{margin:2px 0 8px;font-size:22px;font-weight:900;line-height:1.1}
+.dspec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px;margin-bottom:10px}
+.dspec span{display:block;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.dspec b{display:block;font-size:16px;font-weight:900;white-space:nowrap}
+.swatches{display:flex;flex-wrap:wrap;gap:6px}
+.swatches button{appearance:none;width:26px;height:26px;padding:0;border-radius:7px;border:2px solid rgba(255,244,230,.55);cursor:pointer}
+.swatches button.on{border-color:#fff;box-shadow:0 0 0 2px var(--yellow)}
+#ddetail .row{margin-top:12px}
+#ddetail .btn{flex:1}
+.dhint{position:absolute;right:28px;bottom:24px;padding:8px 14px 6px;border-radius:10px;background:rgba(14,10,26,.55);font-weight:800;font-size:14px;color:var(--dim);pointer-events:none}
+@media (max-height:720px){#dealer .note{display:none}.ddetail h3{font-size:19px;margin-bottom:4px}.dspec{gap:2px 10px;margin-bottom:6px}.dspec b{font-size:15px}#dealer .cashline{font-size:15px;margin-top:4px}.dtabs{margin-top:8px}.dtabs .dt{min-height:34px}#ddetail .row{margin-top:8px}#ddetail .btn{min-height:40px;font-size:17px;padding:10px 14px 8px}}
 @media (max-width:600px){.sign{padding:24px 18px 18px}.keys{grid-template-columns:minmax(0,1fr)}.lede{font-size:16px}}
 </style>
 <style>
@@ -303,6 +334,19 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
     <p class="note">Number keys buy, B or Esc leaves. A new gun comes loaded and goes straight into your hand.</p>
   </div>
 </div>
+<div id="dealer" class="ov" role="dialog" aria-label="Car store">
+  <div class="sign dpanel">
+    <div class="tab" id="dtag">MOTORS</div>
+    <h2 id="dname">Car store</h2>
+    <div class="cashline"><span id="dsub"></span><span id="dcash"></span></div>
+    <div class="dtabs"><button class="dt on" id="dbuyb" type="button">Buy</button><button class="dt" id="dmodb" type="button">Modify</button></div>
+    <div class="items dlist" id="dlist"></div>
+    <div class="ddetail" id="ddetail"></div>
+    <div class="row"><button class="btn alt" id="dleave" type="button">Back to the street</button></div>
+    <p class="note">Up and down choose, Enter buys, Tab swaps Buy and Modify, Esc leaves. A car you buy goes into your garage.</p>
+  </div>
+  <div class="dhint" aria-hidden="true">Drag to turn the car</div>
+</div>
 <button id="gunbtn" class="hudbtn" type="button" tabindex="-1" aria-label="Open the gun store"><kbd>B</kbd>Gun store</button>
 <button id="garbtn" class="hudbtn" type="button" tabindex="-1" aria-label="Open your garage"><kbd>I</kbd>Garage</button>
 <button id="navbtn" class="hudbtn" type="button" tabindex="-1" aria-label="End the route"><kbd>N</kbd>End route</button>
@@ -314,6 +358,10 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
     <input id="dbgclock" type="range" min="0" max="24" step="0.05" value="17.4" aria-label="Time of day">
     <div class="btns"><button id="dbgrun" type="button" class="on">Cycle on</button><button id="dbgspd" type="button">Speed 1x</button></div>
     <div class="btns"><button data-h="6.1" type="button">Dawn</button><button data-h="12.5" type="button">Noon</button><button data-h="17.95" type="button">Sunset</button><button data-h="23.5" type="button">Night</button></div>
+  </section>
+  <section>
+    <div class="row"><span>Cash</span></div>
+    <div class="btns"><button id="dbgcash" type="button">Add $1,000,000</button></div>
   </section>
   <section>
     <div class="row"><span>Teleport</span></div>
