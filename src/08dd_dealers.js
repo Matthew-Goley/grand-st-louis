@@ -24,7 +24,9 @@
 //   feature: the car on the turntable while nobody is shopping
 //   room [r, g, b, k]: the inside's fill light; lights [[x, y, z, reach, [r, g, b]], ...]: its lamps
 //   shell(K), inside(K): the models (the landmark kit); material 20 is see-through glass, 21 neon
-const DEALER = { DEF: {}, stores: [], cur: null, how: '', tab: 'buy', sel: 0, msel: 0, paint: SHOP_PAINTS[0], rot: 0, spinT: 0, armT: 0, bayT: 0, bought: -1, saved: null };
+// (the part of the region each store is in, for the apartment computer's car finder)
+const DEALER_AREA = { midtown: 'Midtown', westco: 'West County', stcharles: 'St. Charles' };
+const DEALER = { AREA: DEALER_AREA, DEF: {}, stores: [], cur: null, how: '', tab: 'buy', sel: 0, msel: 0, paint: SHOP_PAINTS[0], rot: 0, spinT: 0, armT: 0, bayT: 0, bought: -1, saved: null };
 
 // ---- placing them (genWorld's landmarks stage, after the civic buildings) ----
 DEALER.place = (W, H) => {

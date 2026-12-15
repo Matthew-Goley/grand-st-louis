@@ -169,8 +169,11 @@ function updateCam3(dt) {
   const C = cam3, c = player.car, title = game.state === 'title';
   // the fighter jet has its own chase and cockpit cameras (06d_fighter.js); upv is the camera's up, which only
   // they tilt (every other camera keeps the horizon level)
-  C.upv = null;
+  C.upv = null; C.near = 3;
   if (!title && fjIn() && !C.fixed) { fjCamera(C, dt); return; }
+  // indoors (your apartment, its lobby): close behind your shoulder (08df_apartment.js)
+  if (!title && INT.on && (player.car || player.plane)) INT.leave();
+  if (!title && INT.on && !C.fixed) { INT.camera(C, dt); return; }
   let px, py, ph = 12;
   if (title) {
     const a = game.attract.car;
@@ -1125,7 +1128,7 @@ function collectSprites() {
   }
   for (const p of game.peds) if (near(p.x, p.y, 700) && onScreen(p.x, p.y, 10)) G.add(1, p.x, 0.3, p.y, 0, 0, 0, 0, 7, 7, 0, 0, 0, 0.4, UV.blob);
   for (const p of game.planes || []) if (!p.dead && onScreen(p.x, p.y, 80)) G.add(1, p.x, 0.3 + groundAt(p.x, p.y, p.z + 5), p.y, 0, 0, 0, 0, p.T.shadow, p.T.shadow, 0, 0, 0, clamp(0.45 - (p.z - groundAt(p.x, p.y, p.z + 5)) / 900, 0.08, 0.45), UV.blob);
-  if (!player.car && !player.plane && game.state !== 'title') G.add(1, player.x, 0.3 + groundAt(player.x, player.y, player.z + 2), player.y, 0, 0, 0, 0, 8, 8, 0, 0, 0, 0.45, UV.blob);
+  if (!player.car && !player.plane && game.state !== 'title') G.add(1, player.x, 0.3 + (INT.on ? INT.floor : groundAt(player.x, player.y, player.z + 2)), player.y, 0, 0, 0, 0, 8, 8, 0, 0, 0, 0.45, UV.blob);
   // skid marks and scorch marks
   const sx0 = VB.x0 - 10, sx1 = VB.x1 + 10, sy0 = VB.y0 - 10, sy1 = VB.y1 + 10;
   for (let n = 0; n < skidN; n++) {
@@ -1272,7 +1275,10 @@ function drawWorldOverlay() {
     // a door you can use (a car store, the apartment tower): its words over it
     const dn = DOORS.near();
     if (dn) { const q = w2s(dn.x, (dn.z || 0) + 28, dn.y); if (q[2] > 0) drawKeyPrompt(q[0], q[1], 'E', dn.label); }
-    const c = dn ? null : nearestEnterable();
+    const c = dn || INT.on ? null : nearestEnterable();
+    // indoors: what E or a punch would do to the thing in front of you
+    const ih = !dn && INT.on ? INT.hint() : null;
+    if (ih) { const q = w2s(ih.o.x, ih.o.z + 5, ih.o.y); if (q[2] > 0) drawKeyPrompt(q[0], q[1], 'E', ih.label); }
     if (c) {
       const q = w2s(c.x, C3[c.type][1] + 14, c.y);
       if (q[2] > 0) {
@@ -1282,8 +1288,8 @@ function drawWorldOverlay() {
         ctx.fillStyle = '#101612'; ctx.font = '900 ' + Math.round(13 * s) + 'px Overpass, system-ui, sans-serif'; ctx.fillText('E', x, y + 1);
       }
     }
-    const q = w2s(player.x, 23 + Math.sin(game.time * 5) * 1.5, player.y);
-    if (q[2] > 0) {
+    const q = w2s(player.x, player.z + 23 + Math.sin(game.time * 5) * 1.5, player.y);
+    if (q[2] > 0 && !INT.on) {
       const x = q[0], by = q[1];
       ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#101612'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(x - 6 * s, by - 7 * s); ctx.lineTo(x + 6 * s, by - 7 * s); ctx.lineTo(x, by); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -1315,7 +1321,7 @@ function drawWorldOverlay() {
   }
 }
 // the lock-on marker: a red dot on whatever the gun is pointed at
-function lockHeight(o) { return o === heli ? (heli.alt || 300) : o instanceof Plane ? o.z + 16 : o instanceof Car ? o.z + C3[o.type][0] + 2 : (o.state === 'down' ? 4 : 12); }
+function lockHeight(o) { return o.iobj ? o.z : o === heli ? (heli.alt || 300) : o instanceof Plane ? o.z + 16 : o instanceof Car ? o.z + C3[o.type][0] + 2 : (o.state === 'down' ? 4 : 12); }
 function drawLockDot() {
   if (fjIn()) return; // (the fighter's HUD boxes its target instead)
   const o = lock.t;

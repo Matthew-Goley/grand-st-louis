@@ -1728,7 +1728,7 @@ async function genWorld(seed) {
     // the car stores (08dd_dealers.js), each on its own lot facing a street, and the apartment tower you live in
     // at Ballpark Village (08df_apartment.js)
     DEALER.place(W, { canPlace, addB, placeAt, claim, obbFill, mark, tiles, R });
-    if (typeof APT !== 'undefined') APT.place(W, { canPlace, addB, placeAt, claim, obbFill, mark, tiles, R });
+    APT.place(W, { canPlace, addB, placeAt, claim, obbFill, mark, tiles, R });
     // Forest Park's museums, theatre, pavilions, rink, zoo buildings and clubhouse, each in its own spot (08zp_forest.js)
     FP.place(W, { addB, mark });
     // Lambert: its terminals, concourses, tower, cargo buildings, hangars and the Boeing plant, the airliners at
@@ -2511,7 +2511,7 @@ async function genWorld(seed) {
   FILL.after(W, tiles);
   FP.after(W, tiles); // (Forest Park's woods, groves, benches, lamps, fences and car parks, 08zp_forest.js)
   DEALER.after(W, tiles, obbFill); // (the car stores: their bays, walls, doors and cars on show)
-  if (typeof APT !== 'undefined') APT.after(W, tiles, obbFill); // (the apartment tower's doors and parking)
+  APT.after(W, tiles, obbFill); // (the apartment tower's doors and parking)
 
   // ----- lookup grids -----
   const GC = W.GC, GN = W.GN = Math.ceil(WORLD / GC);

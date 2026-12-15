@@ -250,6 +250,7 @@ function drawRadar(cx, cy, R) {
   for (const p of game.pickups) if (p.t <= 0) blip(p.x, p.y, PICKUPS[p.type].col, 2.8, false);
   for (const m of game.markers) blip(m.x, m.y, JOBS[m.type].col, 5, true);
   blip(world.places.shop.x, world.places.shop.y, '#ff7a1f', 4.5, false);
+  for (const d of world.dealers || []) blip(d.x, d.y, '#ff4fa3', 4.5, false);
   const fl = Math.floor(game.time * 6) % 2;
   for (const c of game.cars) if (c.ai instanceof PoliceAI && !c.dead && !c.ai.leave) blip(c.x, c.y, fl ? '#ff4a3d' : '#3d7bff', 4, false);
   if (heli.on) blip(heli.x, heli.y, '#ffffff', 4, false);
@@ -715,8 +716,10 @@ function drawBigMap(W, H) {
     for (const h of pl.hospitals || [pl.hospital]) icon(h.x, h.y, '#3d8f6a', 'H', 8);
     for (const h of pl.polices || [pl.police]) icon(h.x, h.y, '#5b7bd5', 'P', 8);
     for (const g of world.gasStations || []) icon(g.x, g.y, '#e0952a', 'G', 7); // (the gas stations, 08x_gas.js)
+    for (const d of world.dealers || []) icon(d.x, d.y, '#ff4fa3', '$', 8); // (the car stores, 08dd_dealers.js)
   }
   icon(pl.spawn.x, pl.spawn.y, '#f6f6f0', '\u2302', 8);
+  if (pl.houseSpawn) icon(pl.houseSpawn.x, pl.houseSpawn.y, '#cbbfe2', '\u2302', 7); // (your house in St. Charles)
   if (SH.crates) for (const p of game.pickups) { const [qx, qy] = P(p.x, p.y); ctx.fillStyle = p.t > 0 ? 'rgba(246,246,240,0.25)' : PICKUPS[p.type].col; ctx.fillRect(qx - 3, qy - 3, 6, 6); ctx.strokeStyle = '#101612'; ctx.lineWidth = 1; ctx.strokeRect(qx - 3, qy - 3, 6, 6); }
   if (SH.jobs) for (const m of game.markers) icon(m.x, m.y, JOBS[m.type].col, JOBS[m.type].letter, 8);
   if (game.job) { const [px, py] = P(game.job.tx, game.job.ty); ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, py, 10 + Math.sin(game.time * 6) * 2, 0, TAU); ctx.stroke(); }

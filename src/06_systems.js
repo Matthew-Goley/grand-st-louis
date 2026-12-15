@@ -3,11 +3,13 @@ const parts = [];
 // Particles move on the map like everything else, plus a height z for the 3D view: smoke and fire rise,
 // sparks and debris fly up and fall back. PZ, when set, is the height new particles start at.
 let PZ = null;
+// PZF, when set, is the floor new particles land on (indoors, high up in the apartment tower), else the ground
+let PZF = null;
 const PART_Z = { smoke: 5, fire: 9, flash: 11, spark: 8, debris: 7, ring: 1 };
 function addPart(type, x, y, vx, vy, life, size, c, add, grow, drag) {
   if (parts.length >= 900) return null;
   const vz = type === 'smoke' ? rr(10, 22) : type === 'fire' ? rr(18, 40) : type === 'spark' ? rr(30, 120) : type === 'debris' ? rr(70, 190) : 0;
-  const p = { type, x, y, z: PZ !== null ? PZ : PART_Z[type] || 2, vz, vx, vy, life, max: life, size, c, add: !!add, grow: grow || 0, drag: drag === undefined ? 2 : drag, rot: rr(0, TAU), vr: 0 };
+  const p = { type, x, y, z: PZ !== null ? PZ : PART_Z[type] || 2, floor: PZF !== null ? PZF : 0.6, vz, vx, vy, life, max: life, size, c, add: !!add, grow: grow || 0, drag: drag === undefined ? 2 : drag, rot: rr(0, TAU), vr: 0 };
   parts.push(p);
   return p;
 }
@@ -20,7 +22,7 @@ function updateParts(dt) {
     const k = Math.max(0, 1 - p.drag * dt); p.vx *= k; p.vy *= k;
     p.size = Math.max(0.5, p.size + p.grow * dt); p.rot += p.vr * dt;
     p.z += p.vz * dt;
-    if (p.type === 'spark' || p.type === 'debris') { p.vz -= 420 * dt; if (p.z < 0.6) { p.z = 0.6; p.vz = -p.vz * 0.35; } }
+    if (p.type === 'spark' || p.type === 'debris') { p.vz -= 420 * dt; if (p.z < p.floor) { p.z = p.floor; p.vz = -p.vz * 0.35; } }
     else p.vz *= Math.max(0, 1 - dt * 0.8);
   }
 }
@@ -517,7 +519,8 @@ function computeSky(h) {
 // The moment is timed in real seconds (f.we, added up from each frame's own length by wastedTick in runFrame), as
 // the game's clock is running slow.
 const WASTED_T = 2, WASTED_SLOW = 0.3;
-function startFade(title, sub, mid, wasted) { game.fade = { t: 0, title, sub, mid, done: false, w: wasted ? WASTED_T : 0, we: 0 }; }
+// (quick: how many times faster than usual it runs, for a short one like an elevator ride)
+function startFade(title, sub, mid, wasted, quick) { game.fade = { t: 0, title, sub, mid, done: false, w: wasted ? WASTED_T : 0, we: 0, q: quick || 1 }; }
 function wastedTick(raw) { const f = game.fade; if (f && f.w > 0) f.we += Math.min(Math.max(raw, 0), 0.1); }
 // how far through the wasted moment we are, 0 to 1, or -1 when there is none
 function wastedK() { const f = game.fade; return f && f.w > 0 ? clamp(f.we / f.w, 0, 1) : -1; }
@@ -525,7 +528,7 @@ function updateFade(dt) {
   const f = game.fade;
   if (!f) return;
   if (f.w > 0) { if (f.we < f.w) return; f.w = 0; }
-  f.t += dt;
+  f.t += dt * (f.q || 1);
   if (!f.done && f.t >= 0.6) { f.done = true; f.mid(); }
   if (f.t > 2.8) game.fade = null;
 }
@@ -537,6 +540,7 @@ function clearPolice() {
 }
 const nearestPlace = list => { let best = list[0], bd = 1e18; for (const p of list) { const d = Math.hypot(p.x - PP.x, p.y - PP.y); if (d < bd) { bd = d; best = p; } } return best; };
 function respawnAt(p) {
+  INT.leave(); // (out of the apartment or its lobby, if you were in them)
   if (player.car) { player.car.player = false; player.car.inThr = 0; player.car.inBrake = 1; player.car = null; }
   if (player.plane) { player.plane.pilot = false; player.plane = null; }
   player.x = p.x; player.y = p.y; player.vx = player.vy = 0; player.z = 0; player.vz = 0; player.down = 0; player.chute = 0; game.jump = null; player.hp = 100; player.hurtT = 0;
@@ -561,14 +565,15 @@ function knockOut(crash) {
   startFade('Knocked out', 'Hospital bill ' + money(fee) + '.', () => { save.cash = Math.max(0, save.cash - fee); clearPolice(); respawnAt(at); }, true);
   if (crash && game.fade) game.fade.crash = crash;
 }
-// back home to St. Charles at no cost (for when you are stuck, or just want to go home)
+// back home to your apartment at no cost (for when you are stuck, or just want to go home): up in your living room,
+// your car in its bay beside the building
 function goHome() {
   if (game.fade) return;
   failJob('You went home');
-  startFade('Home', 'Back at your place in St. Charles.', () => {
+  startFade('Home', 'Back at your apartment at Ballpark Village.', () => {
     clearPolice(); respawnAt(world.places.spawn);
-    // your home car is waiting on the driveway
     const s = world.places.startCar, c = game.startCar;
     if (!c || c.dead || !game.cars.includes(c) || Math.hypot(c.x - s.x, c.y - s.y) > 60) parkHomeCar();
+    INT.enter('apt', INT.ROOMS.apt.start, true);
   });
 }

@@ -134,6 +134,7 @@ const lockRange = () => fjIn() ? FJ_SPEC.lockR : inTank() ? 1000 : WEAPONS[playe
 // where a target is on the map; the helicopter is up in the air right above this point
 function lockPos(o) { return [o.x, o.y]; }
 function lockScore(o, ox, oy) {
+  if (o.iobj) return INT.score(o, ox, oy); // (a thing in the apartment, 08df_apartment.js)
   if (fjIn()) return fjLockScore(o);
   const [x, y] = lockPos(o);
   return Math.hypot(x - ox, y - oy) + (o instanceof Car && !o.ai && !o.siren ? 260 : 0);
@@ -141,12 +142,14 @@ function lockScore(o, ox, oy) {
 // a plane flying high enough that shots at it go up over the streets, like shots at the helicopter
 const planeUp = o => o instanceof Plane && o.z > 30;
 function lockAlive(o) {
+  if (o.iobj) return INT.on && o.room === INT.room && !o.broken;
   if (o === heli) return heli.on;
   if (o instanceof Plane) return !o.dead && o !== player.plane && (game.planes || []).includes(o);
   if (o instanceof Ped) return o.state !== 'down' && game.peds.includes(o);
   return !o.dead && o !== player.car && o.z < 60 && game.cars.includes(o);
 }
 function lockReach(o, ox, oy, range) {
+  if (o.iobj) return INT.reach(o, ox, oy, Math.max(range, 60));
   if (fjIn()) return fjLockReach(o, range);
   const [x, y] = lockPos(o), d = Math.hypot(x - ox, y - oy);
   if (d < 8 || d > range) return false;
@@ -155,6 +158,7 @@ function lockReach(o, ox, oy, range) {
   return lineOfSight(ox, oy, x, y, false);
 }
 function lockCandidates(ox, oy, range) {
+  if (INT.on) return INT.lockCandidates(ox, oy, range); // (indoors: only the rooms' things)
   const out = [];
   for (const p of game.peds) if (p.state !== 'down' && lockReach(p, ox, oy, range)) out.push(p);
   for (const c of game.cars) if (!c.dead && c !== player.car && c.z < 60 && lockReach(c, ox, oy, range)) out.push(c);
@@ -446,6 +450,7 @@ function fireOnce(w, i) {
   if (!w.free && !w.endless) save.ammo[i]--;
   lock.lookT = 0; // (the camera stops turning to the target picked with K or L once you shoot)
   if (w.melee) { punch(w); return; }
+  if (INT.on) { INT.fire(w); player.aimT = 0.8; return; } // (indoors: at the rooms' things, 08df_apartment.js)
   if (w === TANK_GUN) { if (game.time - shotCrimeT > 1.5) { shotCrimeT = game.time; crime('shots'); } tankFire(player.car); return; }
   // from a car, on foot, or from the plane's nose (up in the air the shots pass over the buildings below)
   const c = player.car, pl = player.plane, ox = pl ? pl.x : c ? c.x : player.x, oy = pl ? pl.y : c ? c.y : player.y, face = pl ? pl.a : c ? (w === TANK_GUN ? c.turret : c.a) : player.dir;
@@ -473,6 +478,7 @@ const PED_HP = 12;
 function punch(w) {
   player.punchT = 0.22;
   if (player.car || player.plane) return;
+  if (INT.on) { INT.punch(); return; } // (indoors a punch uses what is in front of you)
   const ox = player.x, oy = player.y;
   let ang = player.dir;
   if (lock.t && !(lock.t === heli)) { const [tx, ty] = lockPos(lock.t); if (Math.hypot(tx - ox, ty - oy) < w.range + 16) ang = Math.atan2(ty - oy, tx - ox); }

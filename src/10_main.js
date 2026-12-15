@@ -49,7 +49,7 @@ async function boot(data) {
   player.x = sp.x; player.y = sp.y; player.dir = sp.dir !== undefined ? sp.dir : -Math.PI / 2;
   if (typeof data.px === 'number' && typeof data.py === 'number' && isFinite(data.px) && isFinite(data.py)) {
     const t = tileAt(data.px, data.py);
-    if (t !== SOLID && t !== WATER && !circleVsTiles(data.px, data.py, 6, true, _o)) { player.x = data.px; player.y = data.py; }
+    if (t !== SOLID && t !== WATER && !circleVsTiles(data.px, data.py, 6, true, _o)) { player.x = data.px; player.y = data.py; game.outside = true; }
   }
   updatePP();
   const pz = world.places.plaza || { x: WORLD / 2, y: WORLD / 2 };
@@ -110,6 +110,8 @@ function startGame() {
   const T = $('title'); T.classList.add('out');
   setTimeout(() => T.classList.remove('on', 'out'), 500);
   game.state = 'play'; game.clock = START_HOUR;
+  // you begin at home, in your apartment high over Ballpark Village (08df_apartment.js)
+  if (!game.outside) INT.enter('apt', INT.ROOMS.apt.start, true);
   updatePP();
   game.fx = PP.x; game.fy = PP.y;
   cam3.yaw = player.dir; cam3.orbit = 0; cam3.trans = 1.4;
@@ -246,6 +248,10 @@ function buyItem(k) {
 // brought to the nearest street. Each garage car exists once, so taking it out again moves it to you.
 // Tune shop upgrades apply to whichever car you drive; each car keeps its own damage.
 const GARAGE_MAX = 40, GARAGE_NO = { police: 1, riot: 1, tank: 1 };
+// where cars go into your garage and come out of it: your apartment's parking bay (world.places.startCar, where the
+// home car waits) and your house's driveway in St. Charles (world.places.houseCar); the nearest of them to x, y
+const garageSpots = () => [world.places.startCar, world.places.houseCar].filter(Boolean);
+const nearSpot = (x, y) => { let best = garageSpots()[0], bd = 1e18; for (const s of garageSpots()) { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; best = s; } } return [best, bd]; };
 const garageOut = i => game.cars.find(c => c.garage === i && !c.dead);
 function makeGarageCar(i, s) {
   const r = save.garage[i], c = new Car(CAR_TYPES[r.t] ? r.t : 'sedan', s.x, s.y, s.a, r.c);
@@ -264,19 +270,19 @@ function parkHomeCar() {
   return game.startCar;
 }
 function updateGarage(dt) {
-  const s = world.places.startCar, c = player.car;
+  const c = player.car;
   // a garage car that is wrecked goes back to the garage, badly damaged
   for (const o of game.cars) if (o.garage !== undefined && o.dead && !o.garageLost) {
     o.garageLost = true; save.garage[o.garage].h = 0.25; persist();
     toast('Your ' + o.spec.name + ' was towed home. It needs repairs', 4);
   }
   if (!c || c.dead) { game.garT = 0; return; }
-  const d = Math.hypot(c.x - s.x, c.y - s.y);
+  const d = nearSpot(c.x, c.y)[1];
   if (d > 160) c.awayHome = true;
   if (d > 70 || !c.awayHome) { game.garT = 0; return; }
   if (GARAGE_NO[c.type]) { toastOnce(c.type === 'tank' ? 'A tank will not fit in your garage' : 'Your garage will not take a police car', 4); return; }
   if (c.garage === undefined && save.garage.length >= GARAGE_MAX) { toastOnce('Your garage is full (' + GARAGE_MAX + ' cars)', 4); return; }
-  if (c.speed > 45) { toastOnce('Stop on the driveway to put this car in your garage', 4); game.garT = 0; return; }
+  if (c.speed > 45) { toastOnce('Stop here to put this car in your garage', 4); game.garT = 0; return; }
   game.garT = (game.garT || 0) + dt;
   if (game.garT > 1) { game.garT = 0; storeCar(c); }
 }
@@ -300,14 +306,15 @@ function takeOut(i) {
   const old = garageOut(i);
   if (old && old === player.car) { toast('You are already driving it', 2.5); return; }
   if (old) game.cars.splice(game.cars.indexOf(old), 1);
-  const home = world.places.startCar;
+  const [home, hd] = nearSpot(PP.x, PP.y);
   let at = null;
-  if (Math.hypot(PP.x - home.x, PP.y - home.y) > 700) {
+  if (hd > 700) {
     const ne = nearestEdge(PP.x, PP.y, 700, e => !e.z && !e.oneway);
     if (ne) { const o = lanePoint(ne.e, true, 0, clamp(ne.s, 20, ne.e.len - 20), [0, 0, 0, 0, 0]); at = { x: o[0], y: o[1], a: Math.atan2(o[3], o[2]) }; }
   }
   closeGarage();
-  if (!at) { save.homeCar = i; persist(); parkHomeCar(); toast(CAR_TYPES[r.t].name + ' is on your driveway', 3); return; }
+  if (!at && home === world.places.startCar) { save.homeCar = i; persist(); parkHomeCar(); toast(CAR_TYPES[r.t].name + ' is in your parking bay', 3); return; }
+  if (!at) { for (let k = game.cars.length - 1; k >= 0; k--) { const o = game.cars[k]; if (o !== player.car && Math.hypot(o.x - home.x, o.y - home.y) < 50) game.cars.splice(k, 1); } makeGarageCar(i, home); toast(CAR_TYPES[r.t].name + ' is on your driveway', 3); return; }
   makeGarageCar(i, at);
   toast(CAR_TYPES[r.t].name + ' is waiting on the street nearby', 3);
 }
@@ -317,13 +324,13 @@ function renderGarage() {
   const box = $('gaitems');
   box.textContent = '';
   save.garage.forEach((r, k) => {
-    const s = CAR_TYPES[r.t] || CAR_TYPES.sedan, out = garageOut(k), mine = out && out === player.car, hm = world.places.startCar;
+    const s = CAR_TYPES[r.t] || CAR_TYPES.sedan, out = garageOut(k), mine = out && out === player.car, hm = nearSpot(PP.x, PP.y)[0];
     const onDrive = out && !mine && Math.hypot(out.x - hm.x, out.y - hm.y) < 60, atHome = Math.hypot(PP.x - hm.x, PP.y - hm.y) < 700;
     const row = document.createElement('div'); row.className = 'item';
     const left = document.createElement('div'), b = document.createElement('b'), sw = document.createElement('i'), sp = document.createElement('span');
     sw.className = 'swatch'; sw.style.background = r.c;
     b.append(sw, document.createTextNode((k + 1) + '. ' + s.name));
-    if (out) { const tag = document.createElement('i'); tag.className = 'tag own'; tag.textContent = mine ? 'DRIVING' : onDrive ? 'ON THE DRIVEWAY' : 'OUT'; b.append(tag); }
+    if (out) { const tag = document.createElement('i'); tag.className = 'tag own'; tag.textContent = mine ? 'DRIVING' : onDrive ? 'AT HOME' : 'OUT'; b.append(tag); }
     sp.textContent = 'Condition ' + Math.round(r.h * 100) + '%' + (r.h < 0.6 ? ', see the tune shop for repairs' : '') + '. ' + (s.drive || '').toUpperCase() + (s.offroad ? ', good off road' : '') + '.';
     const stats = document.createElement('div'); stats.className = 'stats';
     [['Speed', pips(s.vmax, 365, 585)], ['Pick-up', pips(s.accel, 58, 118)], ['Grip', pips(s.grip, 0.88, 1.12)], ['Toughness', pips(s.hp, 90, 170)]].forEach(([label, n]) => {
@@ -426,6 +433,7 @@ function handleEdges() {
   if (menuOpen) { if (has('Escape') || has('Backspace')) closeMenu(); return; }
   if (game.state === 'title') return; // the title menu has its own keys (startTitle)
   if (game.state === 'dealer') { DEALER.keys(has); return; } // (the car store's menu, 08dd_dealers.js)
+  if (game.state === 'pc') { if (has('Escape') || has('Backspace') || has('KeyP')) INT.closePC(); return; } // (the apartment's computer)
   if (game.state === 'shop') {
     if (has('Escape') || has('KeyP') || has('Backspace')) closeShop();
     for (let k = 1; k <= 5; k++) if (has('Digit' + k) || has('Numpad' + k)) buyItem(k - 1);
@@ -447,13 +455,14 @@ function handleEdges() {
   if (has('KeyV') && (game.state === 'play' || game.state === 'paused')) { if (fjIn()) fjToggleView(); else { setCamMode(); syncCamButton(); } }
   if (game.state !== 'play' || game.fade) return;
   // E uses a door you stand at (a car store, the apartment tower's lobby: DOORS in 08dc_own.js), else gets in or out
-  if (has('KeyE') || has('KeyF') || has('Enter')) { const d = DOORS.near(); if (d) d.act(); else toggleVehicle(); }
+  // (indoors, E uses the thing in front of you)
+  if (has('KeyE') || has('KeyF') || has('Enter')) { const d = DOORS.near(); if (d) d.act(); else if (INT.on) INT.use(); else toggleVehicle(); }
   if (has('KeyR')) { if (player.car) radioNext(); else toastOnce('Get in a car to use the radio', 3); }
   if (has('KeyX') && game.job) failJob('Job abandoned');
   if (has('KeyN') && NAV.on) NAV.end(); // (end the route)
   if (has('KeyG')) {
     // G twice goes home to St. Charles
-    if (performance.now() - homeArmed < 3000) { homeArmed = 0; goHome(); } else { homeArmed = performance.now(); toast('Press G again to go home to St. Charles', 3); }
+    if (performance.now() - homeArmed < 3000) { homeArmed = 0; goHome(); } else { homeArmed = performance.now(); toast('Press G again to go home', 3); }
   }
   if (has('KeyQ')) { if (fjIn()) fjNext(1); else cycleWeapon(1); }
   if (has('KeyB')) { openGuns(); return; }
@@ -478,7 +487,8 @@ function update(dt) {
       else game.boost = Math.min(1, game.boost + dt * (0.045 + (c.z <= 0 && c.speed > 120 ? c.slip * 0.22 : 0)));
       checkRamps(c);
       if (game.jump && c.z > 0) game.jump.t += dt;
-    } else if (!player.plane) updatePlayerFoot(dt);
+    } else if (INT.on) INT.update(dt); // (in your apartment or its lobby, 08df_apartment.js)
+    else if (!player.plane) updatePlayerFoot(dt);
     updatePlanes(dt);
     updateGarage(dt);
   }
@@ -568,7 +578,7 @@ function crashCam() {
   C.upv = null; C.fov = lerp(C.fov, 55 * Math.PI / 180, e);
 }
 const TIPS = [
-  'Walk to the orange car and press E',
+  'Walk to your front door and press E to ride down to the lobby. Your car is parked beside the building',
   'W and S drive, A and D steer, Space slides the back out',
   'Shift boosts. Drifting refills the blue bar',
   'Drive into a lettered marker to take a job. M opens the map',
@@ -576,6 +586,7 @@ const TIPS = [
   'Colored crates hold guns, ammo and health. They show on the radar',
   'Highways are yellow on the map. Traffic there moves fast',
   'B opens the gun store. Keys 1 to 9 pick a gun',
+  'Car stores ($ on the map) sell every car. Drive into the open bay and stop, or press E at the door',
 ];
 function updateTips(dt) {
   if (save.tips >= TIPS.length || game.fade) return;
@@ -651,7 +662,7 @@ canvas.addEventListener('pointermove', e => {
     const dx = (e.clientX - D.x) * 0.006, dy = (e.clientY - D.y) * 0.006; D.x = e.clientX; D.y = e.clientY;
     // in the fighter: look round the cockpit (a little), or swing the chase camera round the jet
     if (fjIn()) { if (FJ.view === 'cockpit') { FJ.ckYaw = clamp(FJ.ckYaw + dx, -1.9, 1.9); FJ.ckPitch = clamp(FJ.ckPitch - dy, -0.6, 0.9); } else cam3.orbit = angNorm(cam3.orbit + dx); }
-    else if (player.car) cam3.orbit = angNorm(cam3.orbit + dx); else cam3.yaw = angNorm(cam3.yaw + dx);
+    else if (player.car) cam3.orbit = angNorm(cam3.orbit + dx); else { cam3.yaw = angNorm(cam3.yaw + dx); if (INT.on) INT.pitch = clamp(INT.pitch - dy, -1.0, 0.75); } // (indoors the mouse also looks up and down)
   }
 });
 const endPointer = e => {
@@ -776,6 +787,8 @@ for (const b of document.querySelectorAll('#dbg [data-h]')) b.addEventListener('
 // on the nearest street to it (never a highway), in the car you are driving if you are in one
 const TELEPORTS = [
   ['Home', () => world.places.spawn],
+  ['Your house', () => world.places.houseSpawn || world.places.spawn],
+  ['Car store, Midtown', () => { const s = DEALER.stores.find(q => q.id === 'midtown'); return s && s.door; }],
   ['Lambert terminal', () => { const j = world.places.jets; return j && j.length ? j[0] : { x: 0.52 * WORLD, y: 0.286 * WORLD }; }, true],
   ['Lambert fighter', () => world.places.fighter || null, true],
   // (on runway 12R's west end, lined up for take-off: LAM in 08s_lambert.js)
@@ -795,6 +808,7 @@ const TELEPORTS = [
   ['Creve Coeur Airport', () => { const p = world.places.planes; return p && p.length ? p[0] : null; }, true],
 ];
 function teleport(i) {
+  INT.leave(); // (out of the apartment first)
   const [name, where, exact] = TELEPORTS[i], P = where();
   if (!P) { toast(name + ' is not on the map yet'); return; }
   let x = P.x, y = P.y, a = P.a || 0, z = P.z || 0;
@@ -849,6 +863,10 @@ $('dmodb').addEventListener('click', () => DEALER.setTab('mod'));
 $('dleave').addEventListener('click', () => DEALER.close());
 $('dealer').addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('button')) e.preventDefault(); });
 addEventListener('keydown', e => { if (game.state === 'dealer' && (e.code === 'Tab' || e.code.startsWith('Arrow'))) e.preventDefault(); });
+// the apartment's computer: its pages and Log off
+for (const b of document.querySelectorAll('#pc .dt')) b.addEventListener('click', () => { INT.page = b.dataset.pg; INT.renderPC(); });
+$('pcoff').addEventListener('click', () => INT.closePC());
+$('pc').addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('button')) e.preventDefault(); });
 $('dbgcash').addEventListener('click', e => { save.cash += 1e6; persist(); e.target.blur(); toast('Debug: plus ' + money(1e6)); });
 gunBtn.addEventListener('mousedown', e => e.preventDefault()); // keep the keyboard on the game
 gunBtn.addEventListener('click', openGuns);
@@ -856,7 +874,7 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

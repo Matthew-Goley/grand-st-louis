@@ -107,6 +107,12 @@ kbd{display:inline-block;min-width:30px;padding:3px 7px 1px;border-radius:6px;ba
 .opt{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;padding:6px 6px 6px 14px;border-radius:10px;background:rgba(14,10,26,.35);font-weight:800}
 .btn.sm{min-height:40px;min-width:120px;padding:9px 14px 7px;font-size:17px}
 input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;cursor:pointer}
+/* the apartment's computer (08df_apartment.js): a window of pages */
+.pcwin{max-width:640px}
+.pcpage{min-height:250px;margin-top:12px;padding:14px 16px;border-radius:10px;background:rgba(14,10,26,.45)}
+.pcpage h3{margin:0;font-size:22px;font-weight:900}
+.pcsub{margin:2px 0 10px;font-size:14px;color:var(--dim)}
+.pclist{margin:0;padding-left:20px;line-height:1.7;font-weight:600}
 /* the car store (08dd_dealers.js): the menu down the left, the store's own showroom in the middle */
 #dealer{padding:0;background:linear-gradient(90deg,rgba(12,8,24,.5),rgba(12,8,24,.12) 40%,rgba(12,8,24,0) 62%);align-items:stretch;justify-content:flex-start;overflow:hidden;cursor:grab}
 #dealer .dpanel{display:flex;flex-direction:column;width:min(440px,46vw);max-width:none;min-width:300px;margin:0;height:100%;border-radius:0 16px 16px 0;border-left:0;border-top:0;border-bottom:0;padding:22px 22px 12px;cursor:default}
@@ -258,7 +264,7 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
       <div class="k"><kbd>Space</kbd> Handbrake, or jump (falling: open your parachute)</div>
       <div class="k"><kbd>↑</kbd> <kbd>↓</kbd> Climb and dive (plane)</div>
       <div class="k"><kbd>Shift</kbd> Boost or sprint</div>
-      <div class="k"><kbd>E</kbd> Get in or out</div>
+      <div class="k"><kbd>E</kbd> Get in or out, use a door, or use what is in front of you indoors</div>
       <div class="k"><kbd>J</kbd> Shoot the red dot</div>
       <div class="k"><kbd>K</kbd> <kbd>L</kbd> Switch target</div>
       <div class="k"><kbd>Q</kbd> Switch weapon</div>
@@ -318,10 +324,10 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
   <div class="sign">
     <div class="tab">HOME</div>
     <h2>Your garage</h2>
-    <div class="cashline"><span>Drive a car onto your driveway and stop to keep it.</span><span id="gacount"></span></div>
+    <div class="cashline"><span>Stop a car in your apartment's parking bay, or on your house's driveway, to keep it.</span><span id="gacount"></span></div>
     <div class="items" id="gaitems"></div>
     <div class="row"><button class="btn alt" id="galeave" type="button">Close</button></div>
-    <p class="note">Number keys take a car out, I or Esc closes. At home it rolls onto the driveway; anywhere else it is brought to the nearest street.</p>
+    <p class="note">Number keys take a car out, I or Esc closes. At home it waits in its bay (or on the driveway); anywhere else it is brought to the nearest street. Cars bought at a car store arrive here.</p>
   </div>
 </div>
 <div id="guns" class="ov" role="dialog" aria-label="Gun store">
@@ -346,6 +352,15 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
     <p class="note">Up and down choose, Enter buys, Tab swaps Buy and Modify, Esc leaves. A car you buy goes into your garage.</p>
   </div>
   <div class="dhint" aria-hidden="true">Drag to turn the car</div>
+</div>
+<div id="pc" class="ov" role="dialog" aria-label="Your computer">
+  <div class="sign pcwin">
+    <div class="tab">HOME PC</div>
+    <h2>Your computer</h2>
+    <div class="dtabs"><button class="dt on" data-pg="news" type="button">News</button><button class="dt" data-pg="bank" type="button">Bank</button><button class="dt" data-pg="cars" type="button">Car finder</button><button class="dt" data-pg="garage" type="button">Garage</button></div>
+    <div class="pcpage" id="pcpage"></div>
+    <div class="row"><button class="btn alt" id="pcoff" type="button">Log off</button></div>
+  </div>
 </div>
 <button id="gunbtn" class="hudbtn" type="button" tabindex="-1" aria-label="Open the gun store"><kbd>B</kbd>Gun store</button>
 <button id="garbtn" class="hudbtn" type="button" tabindex="-1" aria-label="Open your garage"><kbd>I</kbd>Garage</button>

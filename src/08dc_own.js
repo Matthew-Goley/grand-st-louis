@@ -94,7 +94,7 @@ OWN.lightsFrame = (add, max) => {
     if (!e.lights3 || !e.lights3.length) continue;
     const b = e.b; if (Math.hypot(b.x - E[0], b.y - E[2]) > 900 + Math.max(b.hw, b.hd)) continue;
     const k = e.roomK ? e.roomK() : 1;
-    for (const L of e.lights3) { const d = Math.hypot(L.x - E[0], L.y - E[1], L.z - E[2]); if (d < 700) near.push([d, L, k]); }
+    for (const L of e.lights3) { if (L.on && !L.on()) continue; const d = Math.hypot(L.x - E[0], L.y - E[1], L.z - E[2]); if (d < 700) near.push([d, L, k]); }
   }
   near.sort((p, q) => p[0] - q[0]);
   for (let i = 0; i < near.length && i < max; i++) add(near[i][1], near[i][2]);

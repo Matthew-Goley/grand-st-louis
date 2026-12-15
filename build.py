@@ -46,6 +46,7 @@ ORDER = [
     '08de_dealer_midtown.js',    # car store: Automotive Row Motorcars, Midtown
     '08de_dealer_westco.js',     # car store: Manchester Auto Gallery, West County
     '08de_dealer_stcharles.js',  # car store: River City Speed, St. Charles
+    '08df_apartment.js',   # your apartment at One Cardinal Way: the tower, its rooms and things, interior view (APT, INT)
     '08k_bld_kit.js',      # the city's ordinary buildings: designs, areas and lot rules, drawn as copies (BLD, BLD_AREA)
     '08t_fighter.js',      # the F/A-18C Hornet fighter: airframe, stores, afterburner flame and cockpit
     '08l_bld_core.js',     # downtown and the Clayton business district

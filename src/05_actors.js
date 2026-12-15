@@ -303,6 +303,7 @@ function nearestEnterable() {
   return best;
 }
 function enterCar(c) {
+  INT.leave(); // (never indoors at the wheel)
   if (c.ai) {
     const ped = new Ped(clamp(Math.floor(c.x / T), 0, MAP - 1), clamp(Math.floor(c.y / T), 0, MAP - 1));
     const ca = Math.cos(c.a), sa = Math.sin(c.a);
@@ -381,6 +382,7 @@ function nearestPlane() {
   return best;
 }
 function enterPlane(p) {
+  INT.leave();
   player.plane = p; p.pilot = true; player.vx = player.vy = 0; player.aimT = 0;
   sfxDoor();
   if (p.type === 'fighter') { toastOnce('W and S throttle, Shift afterburner, A and D roll, the arrows pitch. Space guns, J fires, Q weapons, V cockpit', 7); return; }

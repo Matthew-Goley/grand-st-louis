@@ -221,5 +221,5 @@ function updateAudio(dt) {
   audio.hornG.gain.setTargetAtTime(hornOn ? 0.08 : 0, t, 0.02);
   if (hornOn && !audio.hornWas) for (const p of game.peds) if (Math.abs(p.x - c.x) < 170 && Math.abs(p.y - c.y) < 170 && Math.random() < 0.6) p.scare(c.x, c.y, rr(1, 2));
   audio.hornWas = hornOn;
-  updateRadio(playing && !!c);
+  updateRadio(playing && (!!c || INT.music)); // (in the car, or the apartment's stereo)
 }

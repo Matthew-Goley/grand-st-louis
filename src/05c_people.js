@@ -408,7 +408,7 @@ function animChoose(o, a, v, dt) {
   }
 }
 function animPlayer(a, v, dt) {
-  const P = player, W = WEAPONS[P.weapon], gz = groundAt(P.x, P.y, P.z + 2), spd = Math.hypot(P.vx, P.vy);
+  const P = player, W = WEAPONS[P.weapon], gz = INT.on ? INT.floor : groundAt(P.x, P.y, P.z + 2), spd = Math.hypot(P.vx, P.vy);
   a.spd = spd; a.wantProp = W.melee ? 0 : 1;
   if (P.down > 0) { a.want = 'down'; a.k = 0; a.up = P.down < 0.6 ? 1 - P.down / 0.6 : 0; a.air = 0; return; }
   const inAir = P.z - gz > 1.2;
