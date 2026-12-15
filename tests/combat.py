@@ -519,13 +519,15 @@ with sync_playwright() as p:
     n0 = ev("() => __ph.game.cars.filter(c => c.type === 'tank').length")
     for k in 'tank': page.keyboard.press(k)
     page.wait_for_timeout(200)
-    r = ev("() => { const t = __ph.game.cars.find(c => c.type === 'tank'), P = __ph.player; return t ? { d: Math.round(Math.hypot(t.x - P.x, t.y - P.y)) } : null; }")
+    r = ev("() => { const t = __ph.game.cars.find(c => c.type === 'tank'), P = __ph.player; return t ? { d: Math.round(Math.hypot(t.x - P.x, t.y - P.y)), tanks: __ph.game.cars.filter(c => c.type === 'tank').length, inside: __ph.INT.on, state: __ph.game.state, fade: !!__ph.game.fade, down: P.down } : null; }")
     check(r and r['d'] < 120 and ev("() => __ph.game.cars.filter(c => c.type === 'tank').length") == n0 + 1, 'typing t a n k puts a tank right beside you (%s)' % r)
     r = ev("""() => { const P = __ph.player, t = __ph.game.cars.find(c => c.type === 'tank'); P.x = t.x - Math.sin(t.a) * (t.wid / 2 + 8); P.y = t.y + Math.cos(t.a) * (t.wid / 2 + 8); __ph.toggleVehicle();
       // count every shell fired, even one that bursts on a wall at once (the tank may face a house)
       const inTank = P.car === t; __ph.lock.t = null; P.fireT = 0; const G = __ph.grenades, push0 = G.push; let fired = 0;
       G.push = function (...a) { fired += a.length; return push0.apply(this, a); };
-      __ph.keys.KeyJ = true; __ph.tick(2); __ph.keys.KeyJ = false; G.push = push0; return { inTank, shells: fired, ammo: __ph.save.ammo.slice() }; }""")
+      const why = { state: __ph.game.state, fade: !!__ph.game.fade, down: P.down, inside: __ph.INT.on };
+      __ph.keys.KeyJ = true; __ph.tick(2); why.fire = __ph.ctl.fire; why.fireT = P.fireT; why.after = __ph.game.state; why.err = window.__phErr ? String(window.__phErr) : null;
+      __ph.keys.KeyJ = false; G.push = push0; return { inTank, shells: fired, ammo: __ph.save.ammo.slice(), why }; }""")
     check(r['inTank'] and r['shells'] >= 1, 'the tank fires a cannon shell (%s)' % r)
 
     # ---- rings in the sky: flying through one pays and counts it ----
