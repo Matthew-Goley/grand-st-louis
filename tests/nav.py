@@ -36,7 +36,8 @@ with sync_playwright() as p:
                 break
 
     # in the start car, at home in St. Charles; a destination about 3000 away along the roads
-    ev("() => { const P = __ph.player; __ph.clearPolice(); __ph.game.heat = 0; if (!P.car) { const c = __ph.game.cars.find(c => c.color === '#ff6a1f'); if (c) { P.x = c.x; P.y = c.y; __ph.toggleVehicle(); } } }")
+    # (the game begins in your apartment downtown: the start car is taken to your house's driveway in St. Charles)
+    ev("() => { const P = __ph.player, s = __ph.world.places.houseCar; __ph.clearPolice(); __ph.game.heat = 0; __ph.INT.leave(); if (!P.car) { const c = __ph.game.cars.find(c => c.color === '#ff6a1f'); if (c) { c.x = s.x; c.y = s.y; c.a = s.a; c.vx = c.vy = 0; P.x = c.x; P.y = c.y; P.z = 0; __ph.toggleVehicle(); } } }")
     check(ev("() => !!__ph.player.car"), 'starts in a car')
     tgt = ev("""() => { const W = __ph.world, P = __ph.PP; let best = null;
       for (const e of W.edges) { if (e.kind !== 'avenue' && e.kind !== 'street') continue; const q = e.pts[Math.floor(e.pts.length / 2)], d = Math.hypot(q[0] - P.x, q[1] - P.y);

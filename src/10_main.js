@@ -513,6 +513,7 @@ function frameLogic(dt) {
   const fxDt = dt * (wastedK() >= 0 ? WASTED_SLOW : 1);
   for (const c of game.cars) carEffects(c, fxDt);
   updateParts(fxDt); updateFx(fxDt);
+  NUKE.update(fxDt); // (a nuke going off, 08zn_nuke.js)
   updateMessages(dt);
   if (game.state !== 'play') return;
   pedDanger();

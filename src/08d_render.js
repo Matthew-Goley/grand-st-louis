@@ -623,6 +623,7 @@ function render() {
     if (POST.on) postProcess();
   } else { ctx.fillStyle = '#17465f'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   drawWorldOverlay(); drawLockDot();
+  NUKE.overlay(); // (a nuke's flash over the whole picture)
   drawHUD();
 }
 // the sun's shadow map, covering the ground around and ahead of the camera
@@ -895,6 +896,7 @@ function renderMain() {
   drawAfterburners(); // (08u_fighter_render.js)
   gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.enable(gl.BLEND);
   OWN.drawGlass(); // (see-through glass, 08dc_own.js)
+  NUKE.draw(); // (the nuke's fireball, mushroom cloud and shockwave, 08zn_nuke.js)
   drawFx();
   const P = R3.prog.spr; gl.useProgram(P.p);
   gl.uniformMatrix4fv(P.u.uVP, false, C.vp); gl.uniform3fv(P.u.uRight, C.right); gl.uniform3fv(P.u.uUp, C.up);

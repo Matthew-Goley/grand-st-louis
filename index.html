@@ -34816,6 +34816,13 @@ function drawChute(M) {
   gl.bindVertexArray(MESH.chute.vao); gl.drawElements(gl.TRIANGLES, MESH.chute.count, gl.UNSIGNED_INT, 0);
   if (cull) gl.enable(gl.CULL_FACE);
 }
+// ---------- the F/A-18's secret fifth weapon: the nuke (NUKE) ----------
+// (being built: NUKE.update runs every frame from frameLogic, NUKE.draw in the main pass's see-through part after the
+// glass, NUKE.overlay over the finished picture before the HUD)
+const NUKE = { list: [] };
+NUKE.update = dt => {};
+NUKE.draw = () => {};
+NUKE.overlay = () => {};
 // ---------- filling the open grass: woods, groves, brush, rocks ----------
 // After everything else is placed (genWorld's tree stage calls fillGrass), the land still holds big flat lawns
 // nobody would leave like that: leftovers between roads and ramps, the corners of big junctions, odd blocks with no
@@ -36043,6 +36050,7 @@ function render() {
     if (POST.on) postProcess();
   } else { ctx.fillStyle = '#17465f'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   drawWorldOverlay(); drawLockDot();
+  NUKE.overlay(); // (a nuke's flash over the whole picture)
   drawHUD();
 }
 // the sun's shadow map, covering the ground around and ahead of the camera
@@ -36315,6 +36323,7 @@ function renderMain() {
   drawAfterburners(); // (08u_fighter_render.js)
   gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.enable(gl.BLEND);
   OWN.drawGlass(); // (see-through glass, 08dc_own.js)
+  NUKE.draw(); // (the nuke's fireball, mushroom cloud and shockwave, 08zn_nuke.js)
   drawFx();
   const P = R3.prog.spr; gl.useProgram(P.p);
   gl.uniformMatrix4fv(P.u.uVP, false, C.vp); gl.uniform3fv(P.u.uRight, C.right); gl.uniform3fv(P.u.uUp, C.up);
@@ -39994,6 +40003,7 @@ function frameLogic(dt) {
   const fxDt = dt * (wastedK() >= 0 ? WASTED_SLOW : 1);
   for (const c of game.cars) carEffects(c, fxDt);
   updateParts(fxDt); updateFx(fxDt);
+  NUKE.update(fxDt); // (a nuke going off, 08zn_nuke.js)
   updateMessages(dt);
   if (game.state !== 'play') return;
   pedDanger();
