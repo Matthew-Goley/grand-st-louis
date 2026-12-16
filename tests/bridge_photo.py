@@ -1,0 +1,77 @@
+"""Photographs each river bridge (world.arches, BRIDGE in 08b_models.js and the 08bz_br_*.js files) into contact
+sheets in tests/out/bridges/<id>.png: from the water upstream and downstream, from the air, from far across the
+river, driving over it, under it by a pier, and at dusk and at night.
+
+    python tests/bridge_photo.py [id ...]     (blanchette, musial, chainrocks, boone, poplar; all by default)
+
+The game only moves when the script steps it, so every shot is at a fixed moment.
+"""
+import os
+import sys
+
+from PIL import Image, ImageDraw
+from playwright.sync_api import sync_playwright
+
+from common import OUT, launch, goto
+
+D = OUT + 'bridges' + os.sep
+os.makedirs(D, exist_ok=True)
+VW, VH = 960, 600
+TMP = D + '_shot%d.png' % os.getpid()
+WANT = sys.argv[1:]
+
+with sync_playwright() as p:
+    b = launch(p, ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'])
+    page = b.new_page(viewport={'width': VW, 'height': VH})
+    errs = []
+    page.on('pageerror', lambda e: errs.append(str(e)))
+    goto(page)
+    page.click('#play')
+    page.wait_for_timeout(800)
+    ev = page.evaluate
+    ev("() => { window.requestAnimationFrame = () => 0; __ph.CYCLE.run = false; __ph.INT.exitToStreet(); __ph.SETTINGS.gfx = 3; __ph.applySettings(); }")
+    page.add_style_tag(content='#game, .hudbtn, #dbgtab, #navbtn { visibility: hidden !important; }')
+    bridges = ev("""() => __ph.world.arches.map((A, i) => { const P = A.pts, n = P.length, m = P[n >> 1], a = P[0], z = P[n - 1];
+      let L = 0; for (let k = 1; k < n; k++) L += Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]);
+      const tx = (z[0] - a[0]) / L, ty = (z[1] - a[1]) / L;
+      return { i, id: A.id || ('bridge' + i), x: m[0], y: m[1], tx, ty, L, zd: Math.max(...A.z), half: A.half, narrow: !!A.narrow, wl: __ph.RIVER.WL }; })""")
+    for B in bridges:
+        if WANT and B['id'] not in WANT:
+            continue
+        x, y, tx, ty, L, zd = B['x'], B['y'], B['tx'], B['ty'], B['L'], B['zd']
+        nx, ny = -ty, tx  # (to the right of the way it runs)
+        wl = B['wl']
+        # the player nearby, so the world round it is live
+        ev("([x, y]) => { const P = __ph.player; if (P.car) __ph.toggleVehicle(); P.x = x + 900; P.y = y + 900; P.z = 0; __ph.clearPolice(); __ph.game.heat = 0; }", [x - (-ty) * 1600, y - tx * 1600])
+        shots = []
+
+        def shot(label, e, t, fov=58, hour=14, fog=12000):
+            ev("([e, t, f, h, g]) => { __ph.game.clock = h; __ph.cam3.fixed = { eye: e, tgt: t, fov: f, fog: g }; __ph.tick(4, 16); }", [e, t, fov, hour, fog])
+            page.screenshot(path=TMP)
+            im = Image.open(TMP).convert('RGB').resize((VW // 2, VH // 2))
+            ImageDraw.Draw(im).text((8, 6), '%s: %s' % (B['id'], label), fill=(255, 255, 255))
+            shots.append(im)
+
+        d1 = L * 0.75 + 300
+        shot('from the water, upstream side', [x + nx * d1, wl + 18, y + ny * d1], [x, zd * 0.7, y], 62)
+        shot('from the water, downstream side', [x - nx * d1, wl + 18, y - ny * d1], [x, zd * 0.7, y], 62)
+        shot('from the air', [x + nx * L * 0.7 - tx * L * 0.5, L * 0.45 + 200, y + ny * L * 0.7 - ty * L * 0.5], [x, zd, y], 55)
+        shot('far across the river', [x + nx * L * 1.9 + tx * L * 0.6, 60, y + ny * L * 1.9 + ty * L * 0.6], [x, zd + 80, y], 45)
+        # driving over it: in the right-hand carriageway's middle, eye a little over a car's roof
+        off = 63 if B['narrow'] else 82
+        e0 = [x - tx * L * 0.42 + nx * off, zd + 22, y - ty * L * 0.42 + ny * off]
+        shot('driving over it', e0, [x + tx * 300 + nx * off, zd + 30, y + ty * 300 + ny * off], 70)
+        shot('on the deck, looking up', [x - tx * 120 + nx * 20, zd + 10, y - ty * 120 + ny * 20], [x + tx * 60, zd + 220, y + ty * 60], 75)
+        shot('under it, by the water', [x + nx * 260 - tx * L * 0.2, wl + 6, y + ny * 260 - ty * L * 0.2], [x - tx * L * 0.05, zd - 10, y - ty * L * 0.05], 72)
+        shot('close up, the structure', [x + nx * (B['half'] + 140) + tx * 120, zd + 60, y + ny * (B['half'] + 140) + ty * 120], [x, zd + 40, y], 60)
+        shot('at dusk', [x + nx * d1, wl + 18, y + ny * d1], [x, zd * 0.7, y], 62, 18.6)
+        shot('at night', [x + nx * d1, wl + 18, y + ny * d1], [x, zd * 0.7, y], 62, 22.5)
+        cols = 2
+        sh = Image.new('RGB', (VW // 2 * cols, VH // 2 * ((len(shots) + 1) // cols)), (14, 14, 18))
+        for i, im in enumerate(shots):
+            sh.paste(im, ((i % cols) * VW // 2, (i // cols) * VH // 2))
+        sh.save(D + B['id'] + '.png')
+        print('saved', D + B['id'] + '.png')
+        ev("() => { __ph.cam3.fixed = null; }")
+    print('JS errors', errs[:5], ev("() => window.__phErr && String(window.__phErr)"))
+    b.close()

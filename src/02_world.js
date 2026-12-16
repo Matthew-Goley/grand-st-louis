@@ -752,9 +752,20 @@ const laneOffset = (e, lane) => e.oneway ? (lane - (e.lanes - 1) / 2) * e.laneW 
 function lanePoint(e, fwd, lane, s, out) {
   edgeSample(e, fwd ? s : e.len - s, out);
   if (!fwd) { out[2] = -out[2]; out[3] = -out[3]; }
-  const o = laneOffset(e, lane);
+  let o = laneOffset(e, lane);
+  // (where a carriageway narrows to two lanes over a river bridge, its lanes stay where they were as its line moves in:
+  // e.fl the flare left at this point, e.tpS which side is its outer one, 02b_city.js)
+  if (e.tpS) o -= e.tpS * edgeFl(e, fwd ? s : e.len - s);
   out[0] += -out[3] * o; out[1] += out[2] * o;
   return out;
+}
+// an edge's flare (e.fl, per point) at distance s along it
+function edgeFl(e, s) {
+  if (!e.fl) return 0;
+  const c = e.cum; let lo = 0, hi = c.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m; }
+  const t = c[hi] > c[lo] ? clamp((s - c[lo]) / (c[hi] - c[lo]), 0, 1) : 0;
+  return e.fl[lo] + (e.fl[hi] - e.fl[lo]) * t;
 }
 // the far node of an edge seen from node n, and whether travelling it from n is forward
 const edgeFrom = (e, n) => e.a === n ? [e.b, true] : [e.a, false];
@@ -849,8 +860,9 @@ function groundAt(x, y, z) {
   _gaHole = false;
   const W = world, gx = Math.floor(x / W.DG), gy = Math.floor(y / W.DG);
   if (gx < 0 || gy < 0 || gx >= W.DGN || gy >= W.DGN) return 0;
-  // (the ground itself is at 0, except down in a nuke's crater: ruinGround, 08zo_ruin.js)
-  const g0 = RUIN.n ? ruinGround(x, y) : 0;
+  // (the ground itself is at 0, except down a river's bank and on its bed (bedAt, 02c_river.js) and down in a nuke's
+  // crater (ruinGround, 08zo_ruin.js))
+  let g0 = bedAt(x, y); if (RUIN.n) g0 = Math.min(g0, ruinGround(x, y));
   const L = W.dGrid[gy * W.DGN + gx];
   if (!L) return z + 14 >= g0 ? Math.max(g0, roofAt(x, y, z)) : g0; // (no road surface here: the ground, or a roof)
   let n = 0;

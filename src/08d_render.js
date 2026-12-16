@@ -114,7 +114,7 @@ function glSetup() {
   if (GQ.aniso) GQ.maxAniso = gl.getParameter(GQ.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1;
   if (!R3.ready) GQ.level = GQ.soft ? 0 : 3;
   const P = R3.prog;
-  P.mesh = glProgram(VS_MESH, FS_MESH); P.depth = glProgram(VS_DEPTH, FS_DEPTH); P.ground = glProgram(VS_GROUND, FS_GROUND);
+  P.mesh = glProgram(VS_MESH, FS_MESH); P.depth = glProgram(VS_DEPTH, FS_DEPTH); P.ground = glProgram(VS_GROUND, FS_GROUND); P.water = glProgram(VS_WATER, FS_WATER);
   P.sky = glProgram(VS_SKY, FS_SKY); P.spr = glProgram(VS_SPR, FS_SPR); P.fx = glProgram(VS_FX, FS_FX); P.farl = glProgram(VS_FARL, FS_FARL); P.ab = glProgram(VS_AB, FS_AB); P.ped = glProgram(VS_PED, FS_PED); P.beam = glProgram(VS_BEAM, FS_BEAM);
   P.meshI = glProgram(withInst(VS_MESH), FS_MESH); P.depthI = glProgram(withInst(VS_DEPTH), FS_DEPTH);
   P.bright = glProgram(VS_POST, FS_BRIGHT); P.blur = glProgram(VS_POST, FS_BLUR); P.final = glProgram(VS_POST, FS_FINAL);
@@ -944,6 +944,7 @@ function renderMain() {
   collectSprites();
   drawFarLights();
   drawAfterburners(); // (08u_fighter_render.js)
+  drawWater(); // (the rivers' surface over their beds, 02c_river.js)
   gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.enable(gl.BLEND);
   OWN.drawGlass(); // (see-through glass, 08dc_own.js)
   NUKE.draw(); // (the nuke's fireball, mushroom cloud and shockwave, 08zn_nuke.js)
@@ -963,16 +964,19 @@ function renderMain() {
   drawCockpit(); // (in the fighter's cockpit view: the cockpit, drawn over everything else, 08u_fighter_render.js)
   gl.bindVertexArray(null);
 }
-// ground and rooftops, choosing the sharpest texture that is ready for each patch; draw=false only asks for tiles
-function groundVisit(draw) {
-  GT.stamp++;
-  const C = cam3, fogE = C.fogE, near = GT.near, P = R3.prog.ground;
+// ground and rooftops, choosing the sharpest texture that is ready for each patch; draw=false only asks for tiles.
+// water: the second pass, the rivers' and lakes' surface at RIVER.WL over their banks and beds (02c_river.js): only
+// the patches that hold water, with the water shader, see-through where it is shallow (drawn after everything solid)
+function groundVisit(draw, water) {
+  if (!water) GT.stamp++;
+  const C = cam3, fogE = C.fogE, near = GT.near, P = water ? R3.prog.water : R3.prog.ground;
   let curTex = null, curRect = null;
   if (draw) {
     setCommon(P); gl.disable(gl.CULL_FACE);
+    if (water) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(true); gl.uniform1f(P.u.uWL, RIVER.WL); }
     // the ground goes a hair back in depth, so a road surface in 3D just above it (the foot of a ramp, the median
     // floor at the edge of a cut) always wins instead of flickering against the road painted on the ground
-    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 8);
+    else { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 8); }
     gl.uniform3f(P.u.uSeaCol, 0.09, 0.275, 0.373); gl.uniform3fv(P.u.uSkyRefl, LT.refl); gl.uniform1f(P.u.uSea, 0);
     gl.bindVertexArray(W3.terr.vao); gl.activeTexture(gl.TEXTURE0);
   }
@@ -984,29 +988,33 @@ function groundVisit(draw) {
     gl.drawElements(gl.TRIANGLES, r[k * 2 + 1], gl.UNSIGNED_INT, r[k * 2] * 4);
   };
   for (let cj = 0; cj < NCH; cj++) for (let ci = 0; ci < NCH; ci++) {
-    const k1 = cj * NCH + ci, x0 = ci * CH, z0 = cj * CH, x1 = x0 + CH, z1 = z0 + CH, yt = W3.y1[k1] + 2;
-    const d1 = boxDist(x0, 0, z0, x1, yt, z1);
+    const k1 = cj * NCH + ci, x0 = ci * CH, z0 = cj * CH, x1 = x0 + CH, z1 = z0 + CH, yt = W3.y1[k1] + 2, yb = W3.lo1 ? W3.lo1[k1] : 0;
+    if (water && !W3.wet1[k1]) continue;
+    const d1 = boxDist(x0, yb, z0, x1, yt, z1);
     if (d1 > fogE + 400) continue;
-    const vis = boxIn(FR, x0, 0, z0, x1, yt, z1) && d1 <= fogE;
-    if (!vis) { wantTile(1, ci, cj, d1 + 3000, true); continue; }
+    const vis = boxIn(FR, x0, yb, z0, x1, yt, z1) && d1 <= fogE;
+    if (!vis) { if (!water) wantTile(1, ci, cj, d1 + 3000, true); continue; }
     if (d1 < near) {
       const t1 = wantTile(1, ci, cj, d1 + 900);
       for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
-        const gx = ci * 4 + c, gy = cj * 4 + r, k0 = gy * N0 + gx, X0 = gx * C0, Z0 = gy * C0, Y = W3.y0[k0] + 2;
-        const d0 = boxDist(X0, 0, Z0, X0 + C0, Y, Z0 + C0);
-        const in0 = boxIn(FR, X0, 0, Z0, X0 + C0, Y, Z0 + C0);
+        const gx = ci * 4 + c, gy = cj * 4 + r, k0 = gy * N0 + gx, X0 = gx * C0, Z0 = gy * C0, Y = W3.y0[k0] + 2, Yb = W3.lo0 ? W3.lo0[k0] : 0;
+        if (water && !W3.wet0[k0]) continue;
+        const d0 = boxDist(X0, Yb, Z0, X0 + C0, Y, Z0 + C0);
+        const in0 = boxIn(FR, X0, Yb, Z0, X0 + C0, Y, Z0 + C0);
         if (d0 < near) { const t0 = wantTile(0, gx, gy, in0 ? d0 : d0 + 500, !in0); if (in0) drawR(W3.r0, k0, t0 || t1); }
         else if (in0) drawR(W3.r0, k0, t1);
       }
     } else drawR(W3.r1, k1, wantTile(1, ci, cj, d1 + 400));
   }
   if (draw) {
-    gl.uniform1f(P.u.uSea, 1); gl.bindTexture(gl.TEXTURE_2D, GT.L2);
-    gl.bindVertexArray(W3.sea.vao); gl.drawElements(gl.TRIANGLES, W3.sea.count, gl.UNSIGNED_INT, 0);
+    // (the sea round the map: water only, deep)
+    if (water) { gl.uniform1f(P.u.uSea, 1); gl.bindTexture(gl.TEXTURE_2D, GT.L2); gl.bindVertexArray(W3.sea.vao); gl.drawElements(gl.TRIANGLES, W3.sea.count, gl.UNSIGNED_INT, 0); gl.disable(gl.BLEND); return; }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     pumpBakes(game.state === 'play' ? GT.budget : GT.budget * 1.6);
   }
 }
+// the water's surface over the rivers, lakes and the sea (after everything solid, so what is under it shows through)
+function drawWater() { if (W3.wet1) groundVisit(true, true); }
 function renderGroundRequests() { computeView(); groundVisit(false); }
 
 // trees and lamps: picks the ones inside a view (planes F, within maxD of cx, cz), then draws each kind at once.

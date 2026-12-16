@@ -1298,9 +1298,20 @@ const laneOffset = (e, lane) => e.oneway ? (lane - (e.lanes - 1) / 2) * e.laneW 
 function lanePoint(e, fwd, lane, s, out) {
   edgeSample(e, fwd ? s : e.len - s, out);
   if (!fwd) { out[2] = -out[2]; out[3] = -out[3]; }
-  const o = laneOffset(e, lane);
+  let o = laneOffset(e, lane);
+  // (where a carriageway narrows to two lanes over a river bridge, its lanes stay where they were as its line moves in:
+  // e.fl the flare left at this point, e.tpS which side is its outer one, 02b_city.js)
+  if (e.tpS) o -= e.tpS * edgeFl(e, fwd ? s : e.len - s);
   out[0] += -out[3] * o; out[1] += out[2] * o;
   return out;
+}
+// an edge's flare (e.fl, per point) at distance s along it
+function edgeFl(e, s) {
+  if (!e.fl) return 0;
+  const c = e.cum; let lo = 0, hi = c.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m; }
+  const t = c[hi] > c[lo] ? clamp((s - c[lo]) / (c[hi] - c[lo]), 0, 1) : 0;
+  return e.fl[lo] + (e.fl[hi] - e.fl[lo]) * t;
 }
 // the far node of an edge seen from node n, and whether travelling it from n is forward
 const edgeFrom = (e, n) => e.a === n ? [e.b, true] : [e.a, false];
@@ -1395,8 +1406,9 @@ function groundAt(x, y, z) {
   _gaHole = false;
   const W = world, gx = Math.floor(x / W.DG), gy = Math.floor(y / W.DG);
   if (gx < 0 || gy < 0 || gx >= W.DGN || gy >= W.DGN) return 0;
-  // (the ground itself is at 0, except down in a nuke's crater: ruinGround, 08zo_ruin.js)
-  const g0 = RUIN.n ? ruinGround(x, y) : 0;
+  // (the ground itself is at 0, except down a river's bank and on its bed (bedAt, 02c_river.js) and down in a nuke's
+  // crater (ruinGround, 08zo_ruin.js))
+  let g0 = bedAt(x, y); if (RUIN.n) g0 = Math.min(g0, ruinGround(x, y));
   const L = W.dGrid[gy * W.DGN + gx];
   if (!L) return z + 14 >= g0 ? Math.max(g0, roofAt(x, y, z)) : g0; // (no road surface here: the ground, or a roof)
   let n = 0;
@@ -1439,6 +1451,7 @@ const PLAN_IX_GAP = 7000;
 const TUNNEL_D = 44; // how far below the ground a road dips to pass under a highway in a tunnel
 const ELEV_H = 40; // height of a raised highway (viaduct), the same as its bridge deck
 const CARR_HALF = RK.carriage.lanes * RK.carriage.laneW / 2 + RK.carriage.shoulder; // half a carriageway's width
+const NAR_SHIFT = RK.carriage.laneW / 2; // (how far a carriageway's line moves in where it narrows to two lanes over a river bridge)
 // where a main road crosses a highway on the ground, the highway dips HW_DIP into a shallow cutting under it
 // (its slopes DIP_SLOPE long) and the road climbs only DIP_OVER - HW_DIP over the ground
 const HW_DIP = 12, DIP_OVER = 34, DIP_SLOPE = 340;
@@ -1899,7 +1912,13 @@ async function genWorld(seed) {
       // a landmark bridge in the plan (other than I-64's double-deck, whose arch is its landmark) is cable-stayed:
       // I-70's with two H-shaped towers, any other with one mast down the median
       const mid = (a + b) >> 1, style = H.land && H.land[mid] && H.name !== 'I-64' ? (H.name === 'I-70' ? 'cable2' : 'cable1') : 'arch';
-      W.arches.push({ pts: P.slice(a, b + 1).map(p => p.slice()), z: H.z.slice(a, b + 1), half: HW_OFF + RK.carriage.lanes * RK.carriage.laneW / 2 + RK.carriage.shoulder + 14, style });
+      // (which real bridge it is: id, the key of its model in BRIDGE, 08b_models.js and the 08bz_br_*.js files)
+      const pm = P[mid], river = W.rivers.reduce((b, r) => { const d = Math.min(...r.mid.map(q => Math.hypot(q[0] - pm[0], q[1] - pm[1]))); return d < b[1] ? [r.name, d] : b; }, ['', 1e18])[0];
+      const id = { 'I-70 Missouri': 'blanchette', 'I-70 Mississippi': 'musial', 'I-270 Mississippi': 'chainrocks', 'I-64 Missouri': 'boone', 'I-64 Mississippi': 'poplar' }[H.name + ' ' + river] || null;
+      const A = { pts: P.slice(a, b + 1).map(p => p.slice()), z: H.z.slice(a, b + 1), half: HW_OFF + RK.carriage.lanes * RK.carriage.laneW / 2 + RK.carriage.shoulder + 14, style, id, hw: H.name, river };
+      // (on the double-deck: each deck's offset from the middle line, right of the way the highway runs, and its height)
+      if (H.deckP) A.dd = { dE: H.deckP.dE.slice(a, b + 1), dW: H.deckP.dW.slice(a, b + 1), zE: H.deckP.zE.slice(a, b + 1), zW: H.deckP.zW.slice(a, b + 1) };
+      W.arches.push(A);
       i = k;
     }
   }
@@ -2625,6 +2644,85 @@ async function genWorld(seed) {
   // Forest Park's own drives (Government, Fine Arts and Wells Dr), joined to the roads round and through it (08zp_forest.js)
   FP.layout(W, polys);
 
+  // ----- the river bridges narrow to two lanes each way -----
+  // At this scale three lanes and their shoulders make a bridge as wide as a city block, so every carriageway drops
+  // its outer lane (the one away from the highway's middle) on the raised approach to a river bridge and takes it
+  // back on the far side: NAR_TAPER units of taper at each end, all of it up on the raised road, and never where a
+  // ramp runs alongside (the ramps were laid out against the full width). The carriageway's line moves in by half a
+  // lane (NAR_SHIFT) while a flare the same size shrinks to nothing (e.fl, which the deck, its walls and the
+  // surfaces already follow), so its edge on the middle's side stays straight and its lanes keep their places
+  // (lanePoint); only the outer lane ends. cp.nar lists the stretches (s from, s to, the tapers, which way the
+  // outer side is: tpS 1 the right of the way it runs, -1 the left, as on the double-deck's lower deck), cp.nb how
+  // far narrowed each point is; the edges made from them get two lanes below. world.narrow keeps them for the tests.
+  W.narrow = [];
+  {
+    const NAR_TAPER = 420, RG = 400, rGrid = new Map();
+    for (const q of polys) if (q.kind === 'ramp') q.pts.forEach((p, i) => { const k = Math.floor(p[1] / RG) * 100000 + Math.floor(p[0] / RG); let L = rGrid.get(k); if (!L) rGrid.set(k, L = []); L.push(p[0], p[1], q.z ? q.z[i] : 0); });
+    const rampNear = (x, y, z, r) => {
+      const gx = Math.floor(x / RG), gy = Math.floor(y / RG);
+      for (let yy = gy - 1; yy <= gy + 1; yy++) for (let xx = gx - 1; xx <= gx + 1; xx++) {
+        const L = rGrid.get(yy * 100000 + xx); if (!L) continue;
+        for (let j = 0; j < L.length; j += 3) if (Math.abs(L[j + 2] - z) < 30 && Math.hypot(L[j] - x, L[j + 1] - y) < r) return true;
+      }
+      return false;
+    };
+    // (how far a point is from a highway's middle line)
+    const midD = (H, x, y) => { let best = 1e9; const P = H.pts; for (let i = 0; i + 1 < P.length; i++) { if (Math.abs(P[i][0] - x) > 900 && Math.abs(P[i + 1][0] - x) > 900) continue; best = Math.min(best, segDist(x, y, P[i][0], P[i][1], P[i + 1][0], P[i + 1][1])[0]); } return best; };
+    for (const cp of carr) {
+      let P = cp.pts, Z = cp.z, n = P.length, c = cumLen(P);
+      const wet = P.map(p => isWater(p[0], p[1])), busyS = [];
+      P.forEach((p, i) => { if (rampNear(p[0], p[1], Z[i], CARR_HALF + 90)) busyS.push(c[i]); });
+      const nearBusy = s => busyS.some(b => Math.abs(b - s) < 150);
+      const st = [];
+      for (let i = 0; i < n; i++) {
+        if (!wet[i] || (i > 0 && wet[i - 1])) continue;
+        let k = i; while (k + 1 < n && (wet[k + 1] || (k + 3 < n && wet[k + 3]))) k++;
+        let a = i, b = k;
+        while (a > 0 && Z[a - 1] > 2 && !nearBusy(c[a - 1]) && c[i] - c[a - 1] < 2400) a--;
+        while (b < n - 1 && Z[b + 1] > 2 && !nearBusy(c[b + 1]) && c[b + 1] - c[k] < 2400) b++;
+        // (the taper needs room before the water; an end of the carriageway itself needs none)
+        const tA = a === 0 ? 0 : Math.min(NAR_TAPER, c[i] - 120 - c[a]), tB = b === n - 1 ? 0 : Math.min(NAR_TAPER, c[b] - c[k] - 120);
+        if ((a > 0 && tA < 200) || (b < n - 1 && tB < 200)) { W.narrow.push({ name: cp.name, skip: true, at: P[i].slice(), roomA: c[i] - c[a], roomB: c[b] - c[k], za: Z[Math.max(0, a - 1)], zb: Z[Math.min(n - 1, b + 1)], busyA: a > 0 && nearBusy(c[a - 1]), busyB: b < n - 1 && nearBusy(c[b + 1]) }); i = k; continue; }
+        // which side of the way it runs is the highway's middle (normally its left)
+        const m = Math.floor((i + k) / 2), q0 = P[m], q1 = P[Math.min(n - 1, m + 1)], q2 = P[Math.max(0, m - 1)], tx = q1[0] - q2[0], ty = q1[1] - q2[1], tl = Math.hypot(tx, ty) || 1;
+        const lx = ty / tl, ly = -tx / tl; // (its left, on the map)
+        const tpS = midD(cp.H, q0[0] + lx * 10, q0[1] + ly * 10) < midD(cp.H, q0[0] - lx * 10, q0[1] - ly * 10) ? 1 : -1;
+        st.push({ s0: c[a], s1: c[b], tA, tB, tpS });
+        i = k;
+      }
+      if (!st.length) continue;
+      // more points along the tapers, so they bend smoothly
+      const want = new Set();
+      for (const r of st) for (const [x0, x1] of [[r.s0, r.s0 + r.tA], [r.s1 - r.tB, r.s1]]) for (let s = x0; s <= x1 + 0.1; s += 35) want.add(Math.round(Math.min(s, x1) * 10) / 10);
+      const np = [], nz = [];
+      for (let i = 0; i < n; i++) {
+        np.push(P[i]); nz.push(Z[i]);
+        if (i + 1 < n) for (const s of [...want].filter(s => s > c[i] + 2 && s < c[i + 1] - 2).sort((x, y) => x - y)) {
+          const t = (s - c[i]) / (c[i + 1] - c[i]); np.push([lerp(P[i][0], P[i + 1][0], t), lerp(P[i][1], P[i + 1][1], t)]); nz.push(lerp(Z[i], Z[i + 1], t));
+        }
+      }
+      P = np; Z = nz; n = P.length; c = cumLen(P);
+      const nbAt = s => { let v = 0; for (const r of st) if (s >= r.s0 - 0.5 && s <= r.s1 + 0.5) v = Math.min(r.tA ? ease(clamp((s - r.s0) / r.tA, 0, 1)) : 1, r.tB ? ease(clamp((r.s1 - s) / r.tB, 0, 1)) : 1); return v; };
+      const nb = c.map(nbAt);
+      // the line moves in toward the middle (normals from the line as it was)
+      const moved = P.map((p, i) => {
+        if (!nb[i]) return p;
+        const r = st.find(r => c[i] >= r.s0 - 0.5 && c[i] <= r.s1 + 0.5), a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const lx = (b[1] - a[1]) / l, ly = -(b[0] - a[0]) / l, k = NAR_SHIFT * nb[i] * r.tpS;
+        return [p[0] + lx * k, p[1] + ly * k];
+      });
+      cp.pts = moved; cp.z = Z; cp.nb = nb; cp.nar = st;
+      for (const r of st) { cp.cuts.push(r.s0, r.s1); W.narrow.push({ name: cp.name, s0: r.s0, s1: r.s1, tA: r.tA, tB: r.tB, tpS: r.tpS, a: moved[c.findIndex(s => s >= r.s0)].slice(), b: moved[c.findIndex(s => s >= r.s1 - 0.5)].slice() }); }
+    }
+    // a bridge's steel (world.arches) stands round the two-lane width where its highway narrows over it
+    for (const A of W.arches) {
+      const m = A.pts[A.pts.length >> 1];
+      A.narrow = carr.some(cp => cp.nar && cp.nar.some(r => { const cc = cumLen(cp.pts); return cp.pts.some((p, i) => cc[i] > r.s0 + r.tA && cc[i] < r.s1 - r.tB && Math.hypot(p[0] - m[0], p[1] - m[1]) < HW_OFF + 200); }));
+      A.off = HW_OFF - (A.narrow ? NAR_SHIFT : 0); A.cHalf = (A.narrow ? 2 : RK.carriage.lanes) * RK.carriage.laneW / 2 + RK.carriage.shoulder;
+      A.half = A.off + A.cHalf + 14;
+    }
+  }
+
   // ----- the road graph: split every road where it meets another, join the pieces at nodes -----
   for (const p of polys) { p.cum = cumLen(p.pts); p.L = p.cum[p.cum.length - 1]; p.hits = []; }
   const SG = 256, SGN = Math.ceil(WORLD / SG), sGrid = new Map();
@@ -2675,13 +2773,13 @@ async function genWorld(seed) {
     for (let k = 0; k + 1 < cuts.length; k++) {
       const s0 = cuts[k], s1 = cuts[k + 1];
       if (s1 - s0 < 8 || ns[k] === ns[k + 1]) continue;
-      const pts = [], zs = [];
-      const push = (s) => { const q = sampleP(p.pts, p.cum, s); pts.push([q[0], q[1]]); let i = 0; while (i < p.cum.length - 2 && p.cum[i + 1] < s) i++; const t = p.cum[i + 1] > p.cum[i] ? (s - p.cum[i]) / (p.cum[i + 1] - p.cum[i]) : 0; zs.push(zAt(p, i, t)); };
+      const pts = [], zs = [], ss = []; // (ss: where along the road line each point is)
+      const push = (s) => { const q = sampleP(p.pts, p.cum, s); pts.push([q[0], q[1]]); ss.push(s); let i = 0; while (i < p.cum.length - 2 && p.cum[i + 1] < s) i++; const t = p.cum[i + 1] > p.cum[i] ? (s - p.cum[i]) / (p.cum[i + 1] - p.cum[i]) : 0; zs.push(zAt(p, i, t)); };
       push(s0);
-      for (let i = 0; i < p.pts.length; i++) if (p.cum[i] > s0 + 2 && p.cum[i] < s1 - 2) { pts.push(p.pts[i].slice()); zs.push(p.z ? p.z[i] : 0); }
+      for (let i = 0; i < p.pts.length; i++) if (p.cum[i] > s0 + 2 && p.cum[i] < s1 - 2) { pts.push(p.pts[i].slice()); zs.push(p.z ? p.z[i] : 0); ss.push(p.cum[i]); }
       push(s1);
       pts[0] = [nodes[ns[k]].x, nodes[ns[k]].y]; pts[pts.length - 1] = [nodes[ns[k + 1]].x, nodes[ns[k + 1]].y];
-      rawEdges.push({ a: ns[k], b: ns[k + 1], pts, z: zs.some(v => Math.abs(v) > 0.5) ? zs : null, kind: p.kind, name: p.name, cul: ((k === 0 && p.cul0 ? 'a' : '') + (k === cuts.length - 2 && p.cul1 ? 'b' : '')) || null, poly: p });
+      rawEdges.push({ a: ns[k], b: ns[k + 1], pts, ss, z: zs.some(v => Math.abs(v) > 0.5) ? zs : null, kind: p.kind, name: p.name, cul: ((k === 0 && p.cul0 ? 'a' : '') + (k === cuts.length - 2 && p.cul1 ? 'b' : '')) || null, poly: p });
     }
   }
   // junctions only a few steps apart become one, so crossings do not pile up into tangles of lights
@@ -2796,6 +2894,13 @@ async function genWorld(seed) {
     const K = RK[e.kind];
     if (!e.poly.road) e.poly.road = ++roadNo;
     const E = { id: W.edges.length, road: e.poly.road, a: remap[e.a], b: remap[e.b], pts: e.pts, z: e.z, kind: e.kind, name: e.name, lanes: e.poly.lanes || K.lanes, laneW: K.laneW, walk: K.walk, median: K.median, oneway: K.oneway, speed: K.speed, hwy: e.kind === 'carriage' };
+    // (a carriageway's stretch over a river bridge has two lanes, its tapers a flare: see the narrowing above)
+    const nr = e.poly.nar && e.ss ? e.poly.nar.find(r => { const sm = (e.ss[0] + e.ss[e.ss.length - 1]) / 2; return sm > r.s0 && sm < r.s1; }) : null;
+    if (nr) {
+      const pc = e.poly.cum, nbA = e.poly.nb, nbAt = s => { let i = 0; while (i < pc.length - 2 && pc[i + 1] < s) i++; const t = pc[i + 1] > pc[i] ? clamp((s - pc[i]) / (pc[i + 1] - pc[i]), 0, 1) : 0; return lerp(nbA[i], nbA[i + 1], t); };
+      E.lanes = 2; E.tpS = nr.tpS; E.fl = e.ss.map(s => NAR_SHIFT * (1 - nbAt(s)));
+      if (E.fl.every(f => f < 0.05)) delete E.fl;
+    }
     E.cum = cumLen(E.pts); E.len = E.cum[E.cum.length - 1]; E.w = roadW(E);
     if (e.cul) { if (e.cul.includes('a')) W.nodes[E.a].cul = true; if (e.cul.includes('b')) W.nodes[E.b].cul = true; }
     W.edges.push(E);
@@ -3946,6 +4051,10 @@ async function genWorld(seed) {
   DEALER.after(W, tiles, obbFill); // (the car stores: their bays, walls, doors and cars on show)
   APT.after(W, tiles, obbFill); // (the apartment tower's doors and parking)
 
+  // ----- the rivers' beds: every lake, pond and river lies below the land (02c_river.js) -----
+  RIVER.build(tiles, FP.overWater);
+  // the river bridges' solid parts: towers, piers, portals (BRIDGE in 08b_models.js, each bridge's own file)
+  for (const A of W.arches) { const B = A.id && BRIDGE[A.id]; if (B && B.solids) { try { B.solids(W, A); } catch (err) { console.error('bridge solids failed:', A.id, err); } } }
   // ----- lookup grids -----
   const GC = W.GC, GN = W.GN = Math.ceil(WORLD / GC);
   const mk = n => Array.from({ length: n * n }, () => []);
@@ -4389,6 +4498,75 @@ async function genWorld(seed) {
     } };
   }
 }
+// ---------- the rivers' water and beds (RIVER) ----------
+// The Mississippi, the Missouri, the water past the coast and every lake and pond lie below the land, as real ones
+// do: the water's surface is RIVER.WL under the ground, and under it the bed. Worked out once from the tile grid at
+// the end of genWorld (RIVER.build): how far each water tile is from the shore (a distance transform), turned into a
+// height by the bank's profile (RIVER.depthAt: down a bank BANKW wide to BANK, then gently deeper to BED), and
+// stored at every tile corner (RIVER.hc). The ground's mesh is cut finer wherever there is water and its corners
+// take those heights (buildTerrain, 08b_models.js), so the banks and the bed are real ground; bedAt gives the same
+// height to the game (groundAt uses it: you, cars and the camera go down the bank into the water). The water itself
+// is drawn over it at WL (drawWater, 08d_render.js), clear where it is shallow. What happens in it (wading,
+// swimming, a car drowning) is RIVER.foot and RIVER.car.
+const RIVER = {
+  WL: -12,      // the water's surface, below the ground
+  BANK: -20,    // how far down the bank goes before the bed levels off
+  BANKW: 24,    // how wide the bank is, from the shore to BANK
+  SLOPE: 0.32,  // how fast the bed deepens past the bank
+  BED: -90,     // the deepest it gets (the channels)
+  hc: null,     // height at each tile corner ((MAP + 1) squared), built by RIVER.build
+  near: null,   // 1 for a tile with any corner below the ground (so bedAt skips the rest at once)
+  built: false,
+};
+// the bed's height at distance d (units) inside the water from its shore
+RIVER.depthAt = d => d <= 0 ? 0 : d < RIVER.BANKW ? RIVER.BANK * d / RIVER.BANKW : Math.max(RIVER.BED, RIVER.BANK - (d - RIVER.BANKW) * RIVER.SLOPE);
+// works the beds out from the tile grid (the end of genWorld, once every lake, pond and river is in it); dry: a set
+// of tile numbers that are not water but have water under them (a footbridge's path over a lake)
+RIVER.build = (tiles, dry) => {
+  const N = MAP, wet = new Uint8Array(N * N);
+  for (let k = 0; k < N * N; k++) wet[k] = tiles[k] === WATER || (dry && dry.has(k)) ? 1 : 0;
+  // distance from each water tile to the nearest land tile, in tiles (a two-pass chamfer, 1 and 1.41)
+  const INF = 1e4, d = new Float32Array(N * N);
+  for (let k = 0; k < N * N; k++) d[k] = wet[k] ? INF : 0;
+  const S2 = Math.SQRT2;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const k = y * N + x; if (!wet[k]) continue;
+    let v = d[k];
+    // (beyond the map's edge is the sea)
+    if (x > 0) v = Math.min(v, d[k - 1] + 1); if (y > 0) v = Math.min(v, d[k - N] + 1);
+    if (x > 0 && y > 0) v = Math.min(v, d[k - N - 1] + S2); if (x < N - 1 && y > 0) v = Math.min(v, d[k - N + 1] + S2);
+    d[k] = v;
+  }
+  for (let y = N - 1; y >= 0; y--) for (let x = N - 1; x >= 0; x--) {
+    const k = y * N + x; if (!wet[k]) continue;
+    let v = d[k];
+    if (x < N - 1) v = Math.min(v, d[k + 1] + 1); if (y < N - 1) v = Math.min(v, d[k + N] + 1);
+    if (x < N - 1 && y < N - 1) v = Math.min(v, d[k + N + 1] + S2); if (x > 0 && y < N - 1) v = Math.min(v, d[k + N - 1] + S2);
+    d[k] = v;
+  }
+  // each tile's height (from its middle's distance to the shore, half a tile less than from tile to tile), then each
+  // corner's as the four tiles round it (beyond the map's edge: as the nearest tile inside)
+  const ht = new Float32Array(N * N);
+  for (let k = 0; k < N * N; k++) ht[k] = wet[k] ? RIVER.depthAt(Math.min(d[k], 60) * T - T / 2) : 0;
+  const M = N + 1, hc = new Float32Array(M * M), at = (x, y) => ht[clamp(y, 0, N - 1) * N + clamp(x, 0, N - 1)];
+  for (let y = 0; y <= N; y++) for (let x = 0; x <= N; x++) hc[y * M + x] = (at(x - 1, y - 1) + at(x, y - 1) + at(x - 1, y) + at(x, y)) / 4;
+  const near = new Uint8Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (hc[y * M + x] < -0.01 || hc[y * M + x + 1] < -0.01 || hc[(y + 1) * M + x] < -0.01 || hc[(y + 1) * M + x + 1] < -0.01) near[y * N + x] = 1;
+  RIVER.hc = hc; RIVER.near = near; RIVER.wet = wet; RIVER.built = true;
+};
+// the ground's own height at x, y: 0 on land, down the bank and on the bed under water. Each tile is two triangles
+// split from its top-left to its bottom-right corner, exactly as the ground's mesh is (buildTerrain)
+function bedAt(x, y) {
+  if (!RIVER.built) return 0;
+  const tx = Math.floor(x / T), ty = Math.floor(y / T);
+  if (tx < 0 || ty < 0 || tx >= MAP || ty >= MAP) return RIVER.BED;
+  if (!RIVER.near[ty * MAP + tx]) return 0;
+  const M = MAP + 1, H = RIVER.hc, u = x / T - tx, v = y / T - ty, k = ty * M + tx;
+  const h00 = H[k], h10 = H[k + 1], h01 = H[k + M], h11 = H[k + M + 1];
+  return u >= v ? h00 + (h10 - h00) * u + (h11 - h10) * v : h00 + (h11 - h01) * u + (h01 - h00) * v;
+}
+// how deep the water is at x, y for something at height z (0 when it is not in the water)
+const waterDepth = (x, y, z) => { if (!RIVER.built || z >= RIVER.WL) return 0; const b = bedAt(x, y); return b < RIVER.WL - 0.2 ? RIVER.WL - Math.max(z, b) : 0; };
 // ---------- ground patterns ----------
 // The patterns are the textures of the 2D ground art,
 // which 08c_ground.js bakes into the 3D ground.
@@ -4652,11 +4830,8 @@ function rectPen(px, py, r, x0, y0, x1, y1) {
 let wallStamp = 0;
 function circleVsTiles(px, py, r, waterSolid, out, z) {
   _cb = 0; _cnx = 0; _cny = 0; z = z || 0;
-  if (waterSolid && z < 4) {
-    const x0 = Math.floor((px - r) / T), x1 = Math.floor((px + r) / T), y0 = Math.floor((py - r) / T), y1 = Math.floor((py + r) / T);
-    // (a nuke's crater is dry ground, even where it cut into the river: ruinGround, 08zo_ruin.js)
-    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (tile(tx, ty) === WATER && !(RUIN.n && ruinGround((tx + 0.5) * T, (ty + 0.5) * T) < -1)) rectPen(px, py, r, tx * T, ty * T, tx * T + T, ty * T + T);
-  }
+  // (the water is no wall: you walk, swim and drive into it, down its bank onto its bed, 02c_river.js)
+  void waterSolid;
   const W = world, CG = W.CG, n = W.CGN, gx0 = Math.floor((px - r) / CG), gx1 = Math.floor((px + r) / CG), gy0 = Math.floor((py - r) / CG), gy1 = Math.floor((py + r) / CG);
   wallStamp++;
   for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
@@ -5543,6 +5718,12 @@ class TrafficAI {
     const e2 = o.e2, f2 = o.f2, turn = o.turn;
     let lane2;
     if (e2.oneway) lane2 = e.kind === 'ramp' && e2.kind === 'carriage' ? e2.lanes - 1 : e2.kind === 'ramp' ? 0 : clamp(this.lane, 0, e2.lanes - 1);
+    // (onto or off a river bridge's two lanes where the lane that ends is the left one, the double-deck's lower deck:
+    // the lanes that carry on are one along, 02b_city.js)
+    if (e2.oneway && e.kind === 'carriage' && e2.kind === 'carriage') {
+      if (e2.tpS === -1 && e2.lanes < e.lanes) lane2 = clamp(this.lane - 1, 0, e2.lanes - 1);
+      else if (e.tpS === -1 && e.lanes < e2.lanes) lane2 = clamp(this.lane + 1, 0, e2.lanes - 1);
+    }
     else lane2 = turn > 0.5 ? e2.lanes - 1 : turn < -0.5 ? 0 : Math.min(this.lane, e2.lanes - 1);
     const k0 = N.ends.indexOf(e.id);
     const major = N.minor && (e.kind === 'street' || e.kind === 'avenue');
@@ -10359,23 +10540,72 @@ void main() {
     alb = mix(alb, a2, k);
   }
   float d = distance(vWP, uEye);
+  // a river's bank and bed (02c_river.js): the ground here goes down under the water, which is drawn over it on its
+  // own (FS_WATER). The bank above the water is sand and mud with stones in it, darker and wetter toward the water;
+  // under it, silt, darker the deeper; where the map's own paint says water but the ground is still up (the lip of
+  // the bank), sand
+  float dep = -vWP.y;
+  if (water > 0.3 || dep > 0.5) {
+    float nz = vnoise(vWP.xz * 0.11), nz2 = vnoise(vWP.xz * 0.6), wl = ${(-RIVER.WL).toFixed(1)};
+    vec3 sand = mix(vec3(0.62, 0.55, 0.42), vec3(0.5, 0.44, 0.34), nz), mud = mix(vec3(0.36, 0.31, 0.24), vec3(0.28, 0.25, 0.2), nz2);
+    vec3 bank = mix(sand, mud, smoothstep(2.0, wl, dep));
+    bank = mix(bank, vec3(0.42, 0.41, 0.39) * (0.8 + 0.4 * nz2), smoothstep(0.72, 0.8, vnoise(vWP.xz * 0.22)) * (1.0 - smoothstep(wl, wl + 6.0, dep))); // (stones)
+    vec3 silt = mix(vec3(0.24, 0.22, 0.17), vec3(0.12, 0.12, 0.1), smoothstep(wl, 70.0, dep)) * (0.85 + 0.3 * nz);
+    alb = mix(bank, silt, smoothstep(wl - 1.0, wl + 4.0, dep));
+    if (dep <= 0.5 && water <= 0.3) alb = mix(t.rgb, bank, smoothstep(0.5, 3.0, dep)); // (the land's own paint fades into the bank)
+    water = 0.0;
+  }
   if (water < 0.98) { float dn = 1.0 - smoothstep(110.0, 420.0, d); alb *= 1.0 + (vnoise(vWP.xz * 0.42) - 0.5) * 0.15 * dn * (1.0 - water); }
   float sh = shadowAt(vWP, n);
   vec3 c = lit(alb, n, vWP, 0.0, sh);
-  if (water > 0.01) {
-    vec2 q = vWP.xz; float tm = uTime;
-    vec2 g = vec2(0.031, 0.017) * cos(q.x * 0.031 + q.y * 0.017 + tm * 0.9) + vec2(-0.012, 0.041) * cos(-q.x * 0.012 + q.y * 0.041 + tm * 1.25)
-      + vec2(0.07, -0.05) * cos(q.x * 0.07 - q.y * 0.05 + tm * 2.1) * 0.45 + vec2(0.11, 0.09) * cos(q.x * 0.11 + q.y * 0.09 - tm * 2.9) * 0.2;
-    vec3 wn = normalize(vec3(-g.x * 5.0, 1.0, -g.y * 5.0));
-    vec3 v = normalize(uEye - vWP);
-    float fr = 0.03 + 0.97 * pow(1.0 - max(dot(wn, v), 0.0), 5.0);
-    vec3 w = mix(c, uSkyRefl, clamp(fr * 0.75, 0.0, 0.85));
-    vec3 h = normalize(v + uSunDir);
-    w += uSunCol * pow(max(dot(wn, h), 0.0), 140.0) * 2.2 * sh;
-    w += lmAt(vWP) * 0.25 * alb;
-    c = mix(c, w, water);
-  }
   o = vec4(fogged(c, vWP), 1.0);
+}`;
+// the rivers' and lakes' surface (02c_river.js, drawWater in 08d_render.js): the ground's own patches drawn again
+// flat at the water's level, uWL, over the banks and the bed (aPos.y is the bed's height there). It takes the map's
+// own water colour, moves with waves, mirrors the sky by Fresnel and glints in the sun; it is clear where it is
+// shallow (the bed and anything in the water show through) and opaque further out, with a pale line where it laps
+// the bank. The sea round the map (uSea) is deep.
+const VS_WATER = `#version 300 es
+layout(location=0) in vec3 aPos;
+uniform mat4 uVP;
+uniform vec4 uRect;
+uniform float uWL, uSea;
+out vec3 vWP; out vec2 vUV; out float vBed;
+void main() { vBed = uSea > 0.5 ? -300.0 : aPos.y; vWP = vec3(aPos.x, uWL, aPos.z); vUV = (aPos.xz - uRect.xy) / uRect.zw; gl_Position = uVP * vec4(vWP, 1.0); }`;
+const FS_WATER = `#version 300 es
+precision highp float;
+${GLSL_LIGHT}
+${GLSL_NK}
+in vec3 vWP; in vec2 vUV; in float vBed;
+uniform sampler2D uTex;
+uniform float uSea, uWL;
+uniform vec3 uSeaCol, uSkyRefl;
+out vec4 o;
+void main() {
+  vec4 t = uSea > 0.5 ? vec4(uSeaCol, 0.5) : texture(uTex, vUV);
+  float depth = uWL - vBed;
+  // (a hole in the ground, a sunken road's cut, has no water in it; nor has land, unless it is well under: the path
+  // of a footbridge over a lake; nor a nuke's crater)
+  if (t.a < 0.2 || depth <= 0.0 || (t.a > 0.75 && depth < 2.0)) discard;
+  for (int i = 0; i < 4; i++) if (uNk[i].w >= 0.0 && distance(vWP.xz, uNk[i].xy) < NK_RR) discard;
+  vec3 alb = t.a > 0.75 ? uSeaCol : t.rgb;
+  vec2 q = vWP.xz; float tm = uTime;
+  vec2 g = vec2(0.031, 0.017) * cos(q.x * 0.031 + q.y * 0.017 + tm * 0.9) + vec2(-0.012, 0.041) * cos(-q.x * 0.012 + q.y * 0.041 + tm * 1.25)
+    + vec2(0.07, -0.05) * cos(q.x * 0.07 - q.y * 0.05 + tm * 2.1) * 0.45 + vec2(0.11, 0.09) * cos(q.x * 0.11 + q.y * 0.09 - tm * 2.9) * 0.2;
+  vec3 wn = normalize(vec3(-g.x * 5.0, 1.0, -g.y * 5.0)), n = vec3(0.0, 1.0, 0.0);
+  float sh = shadowAt(vWP, n);
+  vec3 c = lit(alb, n, vWP, 0.0, sh);
+  vec3 v = normalize(uEye - vWP);
+  float fr = 0.03 + 0.97 * pow(1.0 - max(dot(wn, v), 0.0), 5.0);
+  vec3 w = mix(c, uSkyRefl, clamp(fr * 0.75, 0.0, 0.85));
+  vec3 h = normalize(v + uSunDir);
+  w += uSunCol * pow(max(dot(wn, h), 0.0), 140.0) * 2.2 * sh;
+  w += lmAt(vWP) * 0.25 * alb;
+  // (a pale line of foam where it laps the bank, moving with the waves)
+  float foam = (1.0 - smoothstep(0.0, 1.6, depth)) * (0.55 + 0.45 * sin(tm * 2.0 + q.x * 0.08 + q.y * 0.05));
+  w = mix(w, vec3(0.82, 0.8, 0.74) * (0.5 + 0.5 * sh), foam * 0.5);
+  float a = mix(0.32, 0.95, smoothstep(0.0, 22.0, depth)) + fr * 0.25;
+  o = vec4(fogged(w, vWP), clamp(a + foam * 0.3, 0.0, 1.0));
 }`;
 // sky dome drawn as one triangle over the whole screen
 const VS_SKY = `#version 300 es
@@ -12651,6 +12881,25 @@ function addArch(mb, A) {
 }
 // a steel through-arch bridge: two arched ribs either side of the highway, rising from the deck at each
 // end to a high crown, cables hanging from them to the deck edge, cross bracing up top and piers at the ends
+// ---------- the river bridges, each modelled after the real one ----------
+// world.arches lists every interstate's river crossing (genWorld): pts the highway's middle line from just before one
+// bank to just past the other, z its deck height there, half how far out the structure stands (the deck's outer
+// edge plus a margin: 125 where the carriageways narrow to two lanes, A.narrow, 163 at three), off and cHalf each
+// carriageway's offset from the middle line and its half width, dd the double-deck's per-point offsets and heights
+// (Poplar Street), id which real bridge it is. BRIDGE[id] is that bridge's own model, in its own file (08bz_br_*.js):
+//   build(mbs, cid, top, A)  draws it into the city's chunks (mbs[cid(x, y)] is the chunk at x, y; top[k] how high
+//                            a chunk reaches, for culling: raise it for towers)
+//   solids(W, A)             its solid parts, once the rivers' beds are known (bedAt): world.walls entries
+//                            [ax, ay, bx, by, z0, h, r, 'pier'] for towers, piers and portals, and world.hgt raised over
+//                            anything tall, so a plane flying into it crashes
+// brAt(A) gives a sampler along the bridge: at(s) = [x, y, nx, ny, z, tx, ty] (a point on the middle line s along
+// it, the normal to its right, the deck's height there, the way along), and L its length.
+const BRIDGE = {};
+function brAt(A) {
+  const P = A.pts, c = cumLen(P), L = c[c.length - 1];
+  const at = s => { let i = 0; while (i < c.length - 2 && c[i + 1] < s) i++; const t = clamp((s - c[i]) / ((c[i + 1] - c[i]) || 1), 0, 1), dx = P[i + 1][0] - P[i][0], dy = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dy) || 1; return [P[i][0] + dx * t, P[i][1] + dy * t, -dy / l, dx / l, A.z[i] + (A.z[i + 1] - A.z[i]) * t, dx / l, dy / l]; };
+  return { L, at, c };
+}
 function addArchBridge(mbs, cid, top, A) {
   const P = A.pts, c = cumLen(P), L = c[c.length - 1], rise = Math.min(240, L * 0.2), steel = [232, 234, 236], cable = [200, 204, 210];
   const N = Math.max(16, Math.round(L / 40)), at = s => { let i = 0; while (i < c.length - 2 && c[i + 1] < s) i++; const t = (s - c[i]) / ((c[i + 1] - c[i]) || 1), dx = P[i + 1][0] - P[i][0], dy = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dy) || 1; return [P[i][0] + dx * t, P[i][1] + dy * t, -dy / l, dx / l, A.z[i] + (A.z[i + 1] - A.z[i]) * t]; };
@@ -12751,7 +13000,13 @@ function addTrench(mbAt, e) {
 // from the middle, colour, width, dashes [on, off] if dashed, and for a ramp the bare stretch at each end
 function roadMarks(e) {
   const W = [236, 236, 228], Y = [226, 181, 58], out = [];
-  if (e.kind === 'carriage' || e.kind === 'ramp') {
+  if (e.kind === 'carriage' && e.tpS && e.fl) {
+    // narrowing to two lanes over a river bridge (02b_city.js): the edge line on the middle's side runs straight on,
+    // the lane lines too, and the outer edge line slides in over the lane that ends (offs: per point)
+    const half = e.lanes * e.laneW / 2, S = e.tpS, F = e.fl;
+    out.push({ offs: F.map(f => -(half + f)), c: Y, w: 2.5 }, { offs: F.map(f => half + f), c: W, w: 2.5 });
+    for (let k = 1; k <= e.lanes; k++) out.push({ offs: F.map(f => -S * (half + f) + S * k * e.laneW), c: W, w: 2.5, dash: [24, 30], when: k === e.lanes ? i => F[i] > 0.5 || F[i + 1] > 0.5 : null });
+  } else if (e.kind === 'carriage' || e.kind === 'ramp') {
     const half = e.lanes * e.laneW / 2, trim = e.kind === 'ramp' ? [220, 120] : null;
     out.push({ off: -half, c: Y, w: 2.5, trim }, { off: half, c: W, w: 2.5, trim });
     for (let k = 1; k < e.lanes; k++) out.push({ off: -half + k * e.laneW, c: W, w: 2.5, dash: [24, 30], trim });
@@ -12771,9 +13026,9 @@ function addRoadMarks(mbAt, e, want) {
   for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
   const L = cum[n - 1];
   for (const m of roadMarks(e)) {
-    const O = offsetPoly(P, m.off), a0 = m.trim ? m.trim[0] : 0, a1 = m.trim ? L - m.trim[1] : L;
+    const O = m.offs ? offsetPolyV(P, m.offs) : offsetPoly(P, m.off), a0 = m.trim ? m.trim[0] : 0, a1 = m.trim ? L - m.trim[1] : L;
     for (let i = 0; i + 1 < n; i++) {
-      if (!want(i)) continue;
+      if (!want(i) || (m.when && !m.when(i))) continue;
       const s0 = Math.max(cum[i], a0), s1 = Math.min(cum[i + 1], a1);
       if (s1 <= s0) continue;
       const seg = (cum[i + 1] - cum[i]) || 1, dx = O[i + 1][0] - O[i][0], dy = O[i + 1][1] - O[i][1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * m.w / 2, ny = dx / l * m.w / 2;
@@ -13051,7 +13306,8 @@ function buildCity() {
       quadFacing(mb, V(L, i, 0), V(Rr, i, 0), V(Rr, i, 1), V(L, i, 1), [dx, 0, dz], sideC, 0);
     }
   }
-  for (const A of Wd.arches || []) (A.style && A.style !== 'arch' ? addCableBridge : addArchBridge)(mbs, cid, top, A);
+  // (a bridge with its own model draws itself, BRIDGE; the rest are the plain arch or cable-stayed ones)
+  for (const A of Wd.arches || []) { const B = A.id && BRIDGE[A.id]; if (B && B.build) { try { B.build(mbs, cid, top, A); } catch (err) { console.error('bridge model failed:', A.id, err); addArchBridge(mbs, cid, top, A); } } else (A.style && A.style !== 'arch' ? addCableBridge : addArchBridge)(mbs, cid, top, A); }
   // each piece of a deck or a sunken road goes in the chunk it is in, so long ones are not culled with a far chunk
   const mbAt = (x, y) => { const k = cid(x, y); top[k] = Math.max(top[k], 60); return mbs[k]; };
   for (const e of Wd.edges) if (e.z) { addDeck(mbAt, e); if (e.z.some(v => v < -0.5)) addTrench(mbAt, e); }
@@ -13121,20 +13377,54 @@ function buildCity() {
 }
 // the ground: one flat patch per 256 x 256 cell, grouped so the 16 cells of each 1024 chunk are side by side
 function buildTerrain() {
-  const nv = N0 * N0 * 4, buf = new ArrayBuffer(nv * 16), f = new Float32Array(buf), bb = new Int8Array(buf), idx = new Uint32Array(N0 * N0 * 6);
+  // A patch with water in it (or beside it) is cut into its tiles, each corner at the height of the bank or the
+  // bed under the water (RIVER.hc, 02c_river.js), each tile two triangles from its top-left to its bottom-right
+  // corner as bedAt reckons; every other patch is one flat square. W3.lo0 and lo1 are how low each patch and each
+  // chunk reaches, W3.wet0 and wet1 whether it holds water (drawWater only visits those).
+  const TP = C0 / T, M = MAP + 1, HC = RIVER.hc;
+  const cut = new Uint8Array(N0 * N0);
+  let nCut = 0;
+  if (HC) for (let gy = 0; gy < N0; gy++) for (let gx = 0; gx < N0; gx++) {
+    let any = false;
+    for (let y = gy * TP; y < Math.min(MAP, (gy + 1) * TP) && !any; y++) for (let x = gx * TP; x < Math.min(MAP, (gx + 1) * TP); x++) if (RIVER.near[y * MAP + x]) { any = true; break; }
+    if (any) { cut[gy * N0 + gx] = 1; nCut++; }
+  }
+  const nv = (N0 * N0 - nCut) * 4 + nCut * (TP + 1) * (TP + 1), buf = new ArrayBuffer(nv * 16), f = new Float32Array(buf), bb = new Int8Array(buf);
+  const idx = new Uint32Array((N0 * N0 - nCut) * 6 + nCut * TP * TP * 6);
   const r0 = new Int32Array(N0 * N0 * 2), r1 = new Int32Array(NCH * NCH * 2);
+  const lo0 = new Float32Array(N0 * N0), lo1 = new Float32Array(NCH * NCH), wet0 = new Uint8Array(N0 * N0), wet1 = new Uint8Array(NCH * NCH);
+  const hAt = (x, y) => HC[clamp(y, 0, MAP) * M + clamp(x, 0, MAP)];
   let v = 0, ni = 0;
   for (let cj = 0; cj < NCH; cj++) for (let ci = 0; ci < NCH; ci++) {
-    const s1 = ni;
+    const s1 = ni, kc = cj * NCH + ci;
     for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
       const gx = ci * 4 + c, gy = cj * 4 + r;
       if (gx >= N0 || gy >= N0) continue;
       const k = gy * N0 + gx, X0 = gx * C0, Z0 = gy * C0, X1 = X0 + C0, Z1 = Z0 + C0, s0 = ni;
-      for (const [x, z] of [[X0, Z1], [X1, Z1], [X1, Z0], [X0, Z0]]) { const o = v * 4; f[o] = x; f[o + 1] = 0; f[o + 2] = z; bb[o * 4 + 13] = 127; v++; }
-      idx.set([v - 4, v - 3, v - 2, v - 4, v - 2, v - 1], ni); ni += 6;
+      if (!cut[k]) {
+        for (const [x, z] of [[X0, Z1], [X1, Z1], [X1, Z0], [X0, Z0]]) { const o = v * 4; f[o] = x; f[o + 1] = 0; f[o + 2] = z; bb[o * 4 + 13] = 127; v++; }
+        idx.set([v - 4, v - 3, v - 2, v - 4, v - 2, v - 1], ni); ni += 6;
+      } else {
+        const v0 = v, tx0 = gx * TP, ty0 = gy * TP;
+        let lo = 0;
+        for (let j = 0; j <= TP; j++) for (let i = 0; i <= TP; i++) {
+          const tx = tx0 + i, ty = ty0 + j, h = hAt(tx, ty), o = v * 4;
+          // (the slope from the corners round it)
+          const gxh = (hAt(tx + 1, ty) - hAt(tx - 1, ty)) / (2 * T), gyh = (hAt(tx, ty + 1) - hAt(tx, ty - 1)) / (2 * T), l = Math.hypot(gxh, 1, gyh);
+          f[o] = tx * T; f[o + 1] = h; f[o + 2] = ty * T;
+          bb[o * 4 + 12] = Math.round(-gxh / l * 127); bb[o * 4 + 13] = Math.round(127 / l); bb[o * 4 + 14] = Math.round(-gyh / l * 127);
+          lo = Math.min(lo, h); v++;
+        }
+        for (let j = 0; j < TP; j++) for (let i = 0; i < TP; i++) {
+          const a = v0 + j * (TP + 1) + i, b = a + 1, d = a + TP + 1, e = d + 1;
+          idx.set([a, b, e, a, e, d], ni); ni += 6;
+          if (RIVER.wet[(ty0 + j) * MAP + tx0 + i]) wet0[k] = 1;
+        }
+        lo0[k] = lo - 2; lo1[kc] = Math.min(lo1[kc], lo - 2); if (wet0[k]) wet1[kc] = 1;
+      }
       r0[k * 2] = s0; r0[k * 2 + 1] = ni - s0;
     }
-    r1[(cj * NCH + ci) * 2] = s1; r1[(cj * NCH + ci) * 2 + 1] = ni - s1;
+    r1[kc * 2] = s1; r1[kc * 2 + 1] = ni - s1;
   }
   const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer();
   gl.bindVertexArray(vao);
@@ -13144,6 +13434,7 @@ function buildTerrain() {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx.subarray(0, ni), gl.STATIC_DRAW);
   gl.bindVertexArray(null);
   W3.terr = { vao, vbo, ibo }; W3.r0 = r0; W3.r1 = r1; W3.y0 = new Float32Array(N0 * N0); W3.y1 = new Float32Array(NCH * NCH);
+  W3.lo0 = lo0; W3.lo1 = lo1; W3.wet0 = wet0; W3.wet1 = wet1;
   const E = 80000, Wm = WORLD, sea = [[-E, -E, Wm + E, 0], [-E, Wm, Wm + E, Wm + E], [-E, 0, 0, Wm], [Wm, 0, Wm + E, Wm]];
   const sb = new ArrayBuffer(16 * 16), sf = new Float32Array(sb), sbb = new Int8Array(sb), si = new Uint32Array(24);
   sea.forEach(([x0, z0, x1, z1], q) => { [[x0, z1], [x1, z1], [x1, z0], [x0, z0]].forEach(([x, z], k) => { const o = (q * 4 + k) * 4; sf[o] = x; sf[o + 2] = z; sbb[o * 4 + 13] = 127; }); si.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6); });
@@ -39226,7 +39517,9 @@ FP.tiles = function (tiles) {
   fpRaster(FP.island, k => { tiles[k] = GRASS; });
   for (const r of FP.LOTS) fpRaster(fpRect(...r), k => { if (tiles[k] === GRASS) tiles[k] = PAVE; });
   for (const p of FP.paths) fpThick(p.pts, Math.max(18, p.w / 2 + 4), k => { if (tiles[k] === GRASS || tiles[k] === PARK || tiles[k] === PAVE) tiles[k] = WALK; });
-  for (const b of FP.bridges) fpThick(b.pts, 18, k => { if (tiles[k] === WATER) tiles[k] = WALK; });
+  // (a footbridge's path is dry ground, but the water still runs under it: FP.overWater, for RIVER.build)
+  FP.overWater = new Set();
+  for (const b of FP.bridges) fpThick(b.pts, 18, k => { if (tiles[k] === WATER) { tiles[k] = WALK; FP.overWater.add(k); } });
 };
 // whether a point is open ground (lawn, water, plaza, fairway): the scattered park trees keep off it
 FP.openAt = function (x, y) {
@@ -41965,7 +42258,7 @@ function glSetup() {
   if (GQ.aniso) GQ.maxAniso = gl.getParameter(GQ.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1;
   if (!R3.ready) GQ.level = GQ.soft ? 0 : 3;
   const P = R3.prog;
-  P.mesh = glProgram(VS_MESH, FS_MESH); P.depth = glProgram(VS_DEPTH, FS_DEPTH); P.ground = glProgram(VS_GROUND, FS_GROUND);
+  P.mesh = glProgram(VS_MESH, FS_MESH); P.depth = glProgram(VS_DEPTH, FS_DEPTH); P.ground = glProgram(VS_GROUND, FS_GROUND); P.water = glProgram(VS_WATER, FS_WATER);
   P.sky = glProgram(VS_SKY, FS_SKY); P.spr = glProgram(VS_SPR, FS_SPR); P.fx = glProgram(VS_FX, FS_FX); P.farl = glProgram(VS_FARL, FS_FARL); P.ab = glProgram(VS_AB, FS_AB); P.ped = glProgram(VS_PED, FS_PED); P.beam = glProgram(VS_BEAM, FS_BEAM);
   P.meshI = glProgram(withInst(VS_MESH), FS_MESH); P.depthI = glProgram(withInst(VS_DEPTH), FS_DEPTH);
   P.bright = glProgram(VS_POST, FS_BRIGHT); P.blur = glProgram(VS_POST, FS_BLUR); P.final = glProgram(VS_POST, FS_FINAL);
@@ -42795,6 +43088,7 @@ function renderMain() {
   collectSprites();
   drawFarLights();
   drawAfterburners(); // (08u_fighter_render.js)
+  drawWater(); // (the rivers' surface over their beds, 02c_river.js)
   gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.enable(gl.BLEND);
   OWN.drawGlass(); // (see-through glass, 08dc_own.js)
   NUKE.draw(); // (the nuke's fireball, mushroom cloud and shockwave, 08zn_nuke.js)
@@ -42814,16 +43108,19 @@ function renderMain() {
   drawCockpit(); // (in the fighter's cockpit view: the cockpit, drawn over everything else, 08u_fighter_render.js)
   gl.bindVertexArray(null);
 }
-// ground and rooftops, choosing the sharpest texture that is ready for each patch; draw=false only asks for tiles
-function groundVisit(draw) {
-  GT.stamp++;
-  const C = cam3, fogE = C.fogE, near = GT.near, P = R3.prog.ground;
+// ground and rooftops, choosing the sharpest texture that is ready for each patch; draw=false only asks for tiles.
+// water: the second pass, the rivers' and lakes' surface at RIVER.WL over their banks and beds (02c_river.js): only
+// the patches that hold water, with the water shader, see-through where it is shallow (drawn after everything solid)
+function groundVisit(draw, water) {
+  if (!water) GT.stamp++;
+  const C = cam3, fogE = C.fogE, near = GT.near, P = water ? R3.prog.water : R3.prog.ground;
   let curTex = null, curRect = null;
   if (draw) {
     setCommon(P); gl.disable(gl.CULL_FACE);
+    if (water) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(true); gl.uniform1f(P.u.uWL, RIVER.WL); }
     // the ground goes a hair back in depth, so a road surface in 3D just above it (the foot of a ramp, the median
     // floor at the edge of a cut) always wins instead of flickering against the road painted on the ground
-    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 8);
+    else { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 8); }
     gl.uniform3f(P.u.uSeaCol, 0.09, 0.275, 0.373); gl.uniform3fv(P.u.uSkyRefl, LT.refl); gl.uniform1f(P.u.uSea, 0);
     gl.bindVertexArray(W3.terr.vao); gl.activeTexture(gl.TEXTURE0);
   }
@@ -42835,29 +43132,33 @@ function groundVisit(draw) {
     gl.drawElements(gl.TRIANGLES, r[k * 2 + 1], gl.UNSIGNED_INT, r[k * 2] * 4);
   };
   for (let cj = 0; cj < NCH; cj++) for (let ci = 0; ci < NCH; ci++) {
-    const k1 = cj * NCH + ci, x0 = ci * CH, z0 = cj * CH, x1 = x0 + CH, z1 = z0 + CH, yt = W3.y1[k1] + 2;
-    const d1 = boxDist(x0, 0, z0, x1, yt, z1);
+    const k1 = cj * NCH + ci, x0 = ci * CH, z0 = cj * CH, x1 = x0 + CH, z1 = z0 + CH, yt = W3.y1[k1] + 2, yb = W3.lo1 ? W3.lo1[k1] : 0;
+    if (water && !W3.wet1[k1]) continue;
+    const d1 = boxDist(x0, yb, z0, x1, yt, z1);
     if (d1 > fogE + 400) continue;
-    const vis = boxIn(FR, x0, 0, z0, x1, yt, z1) && d1 <= fogE;
-    if (!vis) { wantTile(1, ci, cj, d1 + 3000, true); continue; }
+    const vis = boxIn(FR, x0, yb, z0, x1, yt, z1) && d1 <= fogE;
+    if (!vis) { if (!water) wantTile(1, ci, cj, d1 + 3000, true); continue; }
     if (d1 < near) {
       const t1 = wantTile(1, ci, cj, d1 + 900);
       for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
-        const gx = ci * 4 + c, gy = cj * 4 + r, k0 = gy * N0 + gx, X0 = gx * C0, Z0 = gy * C0, Y = W3.y0[k0] + 2;
-        const d0 = boxDist(X0, 0, Z0, X0 + C0, Y, Z0 + C0);
-        const in0 = boxIn(FR, X0, 0, Z0, X0 + C0, Y, Z0 + C0);
+        const gx = ci * 4 + c, gy = cj * 4 + r, k0 = gy * N0 + gx, X0 = gx * C0, Z0 = gy * C0, Y = W3.y0[k0] + 2, Yb = W3.lo0 ? W3.lo0[k0] : 0;
+        if (water && !W3.wet0[k0]) continue;
+        const d0 = boxDist(X0, Yb, Z0, X0 + C0, Y, Z0 + C0);
+        const in0 = boxIn(FR, X0, Yb, Z0, X0 + C0, Y, Z0 + C0);
         if (d0 < near) { const t0 = wantTile(0, gx, gy, in0 ? d0 : d0 + 500, !in0); if (in0) drawR(W3.r0, k0, t0 || t1); }
         else if (in0) drawR(W3.r0, k0, t1);
       }
     } else drawR(W3.r1, k1, wantTile(1, ci, cj, d1 + 400));
   }
   if (draw) {
-    gl.uniform1f(P.u.uSea, 1); gl.bindTexture(gl.TEXTURE_2D, GT.L2);
-    gl.bindVertexArray(W3.sea.vao); gl.drawElements(gl.TRIANGLES, W3.sea.count, gl.UNSIGNED_INT, 0);
+    // (the sea round the map: water only, deep)
+    if (water) { gl.uniform1f(P.u.uSea, 1); gl.bindTexture(gl.TEXTURE_2D, GT.L2); gl.bindVertexArray(W3.sea.vao); gl.drawElements(gl.TRIANGLES, W3.sea.count, gl.UNSIGNED_INT, 0); gl.disable(gl.BLEND); return; }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     pumpBakes(game.state === 'play' ? GT.budget : GT.budget * 1.6);
   }
 }
+// the water's surface over the rivers, lakes and the sea (after everything solid, so what is under it shows through)
+function drawWater() { if (W3.wet1) groundVisit(true, true); }
 function renderGroundRequests() { computeView(); groundVisit(false); }
 
 // trees and lamps: picks the ones inside a view (planes F, within maxD of cx, cz), then draws each kind at once.
@@ -47123,7 +47424,7 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

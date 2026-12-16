@@ -10,7 +10,8 @@ JS = r"""() => {
   const W = __ph.world, E = W.edges, N = W.nodes, out = { kinks: [], tight: [], steep: [], bumps: [], joins: [], clips: [], zjump: [] };
   const isH = e => e.kind === 'carriage' || e.kind === 'ramp';
   const zA = (e, i) => e.z ? e.z[i] : 0;
-  const half = e => e.kind === 'carriage' ? 67 : e.kind === 'ramp' ? 30 : e.oneway ? e.lanes * e.laneW / 2 + 4 : e.lanes * e.laneW + (e.median || 0) / 2 + 4;
+  // (a carriageway over a river bridge has two lanes, and a flare on its tapers: e.fl at point i)
+  const half = (e, i) => e.kind === 'carriage' ? e.lanes * e.laneW / 2 + 10 + (e.fl && i !== undefined ? e.fl[i] : 0) : e.kind === 'ramp' ? 30 : e.oneway ? e.lanes * e.laneW / 2 + 4 : e.lanes * e.laneW + (e.median || 0) / 2 + 4;
   const ang = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]);
   const dA = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
   const R = v => Math.round(v);
@@ -75,7 +76,7 @@ JS = r"""() => {
       const l = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]), n = Math.max(1, Math.ceil(l / 25));
       for (let k = 0; k < n; k++) {
         const t = k / n, x = P[i][0] + (P[i + 1][0] - P[i][0]) * t, y = P[i][1] + (P[i + 1][1] - P[i][1]) * t, z = e.z ? e.z[i] + (e.z[i + 1] - e.z[i]) * t : 0;
-        const s = { e, x, y, z, h: half(e) }; const key = Math.floor(x / CS) + ',' + Math.floor(y / CS);
+        const s = { e, x, y, z, h: half(e, t < 0.5 ? i : i + 1) }; const key = Math.floor(x / CS) + ',' + Math.floor(y / CS);
         if (!G.has(key)) G.set(key, []); G.get(key).push(s); S.push(s);
       }
     }

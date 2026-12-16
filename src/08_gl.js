@@ -693,23 +693,72 @@ void main() {
     alb = mix(alb, a2, k);
   }
   float d = distance(vWP, uEye);
+  // a river's bank and bed (02c_river.js): the ground here goes down under the water, which is drawn over it on its
+  // own (FS_WATER). The bank above the water is sand and mud with stones in it, darker and wetter toward the water;
+  // under it, silt, darker the deeper; where the map's own paint says water but the ground is still up (the lip of
+  // the bank), sand
+  float dep = -vWP.y;
+  if (water > 0.3 || dep > 0.5) {
+    float nz = vnoise(vWP.xz * 0.11), nz2 = vnoise(vWP.xz * 0.6), wl = ${(-RIVER.WL).toFixed(1)};
+    vec3 sand = mix(vec3(0.62, 0.55, 0.42), vec3(0.5, 0.44, 0.34), nz), mud = mix(vec3(0.36, 0.31, 0.24), vec3(0.28, 0.25, 0.2), nz2);
+    vec3 bank = mix(sand, mud, smoothstep(2.0, wl, dep));
+    bank = mix(bank, vec3(0.42, 0.41, 0.39) * (0.8 + 0.4 * nz2), smoothstep(0.72, 0.8, vnoise(vWP.xz * 0.22)) * (1.0 - smoothstep(wl, wl + 6.0, dep))); // (stones)
+    vec3 silt = mix(vec3(0.24, 0.22, 0.17), vec3(0.12, 0.12, 0.1), smoothstep(wl, 70.0, dep)) * (0.85 + 0.3 * nz);
+    alb = mix(bank, silt, smoothstep(wl - 1.0, wl + 4.0, dep));
+    if (dep <= 0.5 && water <= 0.3) alb = mix(t.rgb, bank, smoothstep(0.5, 3.0, dep)); // (the land's own paint fades into the bank)
+    water = 0.0;
+  }
   if (water < 0.98) { float dn = 1.0 - smoothstep(110.0, 420.0, d); alb *= 1.0 + (vnoise(vWP.xz * 0.42) - 0.5) * 0.15 * dn * (1.0 - water); }
   float sh = shadowAt(vWP, n);
   vec3 c = lit(alb, n, vWP, 0.0, sh);
-  if (water > 0.01) {
-    vec2 q = vWP.xz; float tm = uTime;
-    vec2 g = vec2(0.031, 0.017) * cos(q.x * 0.031 + q.y * 0.017 + tm * 0.9) + vec2(-0.012, 0.041) * cos(-q.x * 0.012 + q.y * 0.041 + tm * 1.25)
-      + vec2(0.07, -0.05) * cos(q.x * 0.07 - q.y * 0.05 + tm * 2.1) * 0.45 + vec2(0.11, 0.09) * cos(q.x * 0.11 + q.y * 0.09 - tm * 2.9) * 0.2;
-    vec3 wn = normalize(vec3(-g.x * 5.0, 1.0, -g.y * 5.0));
-    vec3 v = normalize(uEye - vWP);
-    float fr = 0.03 + 0.97 * pow(1.0 - max(dot(wn, v), 0.0), 5.0);
-    vec3 w = mix(c, uSkyRefl, clamp(fr * 0.75, 0.0, 0.85));
-    vec3 h = normalize(v + uSunDir);
-    w += uSunCol * pow(max(dot(wn, h), 0.0), 140.0) * 2.2 * sh;
-    w += lmAt(vWP) * 0.25 * alb;
-    c = mix(c, w, water);
-  }
   o = vec4(fogged(c, vWP), 1.0);
+}`;
+// the rivers' and lakes' surface (02c_river.js, drawWater in 08d_render.js): the ground's own patches drawn again
+// flat at the water's level, uWL, over the banks and the bed (aPos.y is the bed's height there). It takes the map's
+// own water colour, moves with waves, mirrors the sky by Fresnel and glints in the sun; it is clear where it is
+// shallow (the bed and anything in the water show through) and opaque further out, with a pale line where it laps
+// the bank. The sea round the map (uSea) is deep.
+const VS_WATER = `#version 300 es
+layout(location=0) in vec3 aPos;
+uniform mat4 uVP;
+uniform vec4 uRect;
+uniform float uWL, uSea;
+out vec3 vWP; out vec2 vUV; out float vBed;
+void main() { vBed = uSea > 0.5 ? -300.0 : aPos.y; vWP = vec3(aPos.x, uWL, aPos.z); vUV = (aPos.xz - uRect.xy) / uRect.zw; gl_Position = uVP * vec4(vWP, 1.0); }`;
+const FS_WATER = `#version 300 es
+precision highp float;
+${GLSL_LIGHT}
+${GLSL_NK}
+in vec3 vWP; in vec2 vUV; in float vBed;
+uniform sampler2D uTex;
+uniform float uSea, uWL;
+uniform vec3 uSeaCol, uSkyRefl;
+out vec4 o;
+void main() {
+  vec4 t = uSea > 0.5 ? vec4(uSeaCol, 0.5) : texture(uTex, vUV);
+  float depth = uWL - vBed;
+  // (a hole in the ground, a sunken road's cut, has no water in it; nor has land, unless it is well under: the path
+  // of a footbridge over a lake; nor a nuke's crater)
+  if (t.a < 0.2 || depth <= 0.0 || (t.a > 0.75 && depth < 2.0)) discard;
+  for (int i = 0; i < 4; i++) if (uNk[i].w >= 0.0 && distance(vWP.xz, uNk[i].xy) < NK_RR) discard;
+  vec3 alb = t.a > 0.75 ? uSeaCol : t.rgb;
+  vec2 q = vWP.xz; float tm = uTime;
+  vec2 g = vec2(0.031, 0.017) * cos(q.x * 0.031 + q.y * 0.017 + tm * 0.9) + vec2(-0.012, 0.041) * cos(-q.x * 0.012 + q.y * 0.041 + tm * 1.25)
+    + vec2(0.07, -0.05) * cos(q.x * 0.07 - q.y * 0.05 + tm * 2.1) * 0.45 + vec2(0.11, 0.09) * cos(q.x * 0.11 + q.y * 0.09 - tm * 2.9) * 0.2;
+  vec3 wn = normalize(vec3(-g.x * 5.0, 1.0, -g.y * 5.0)), n = vec3(0.0, 1.0, 0.0);
+  float sh = shadowAt(vWP, n);
+  vec3 c = lit(alb, n, vWP, 0.0, sh);
+  vec3 v = normalize(uEye - vWP);
+  float fr = 0.03 + 0.97 * pow(1.0 - max(dot(wn, v), 0.0), 5.0);
+  vec3 w = mix(c, uSkyRefl, clamp(fr * 0.75, 0.0, 0.85));
+  vec3 h = normalize(v + uSunDir);
+  w += uSunCol * pow(max(dot(wn, h), 0.0), 140.0) * 2.2 * sh;
+  w += lmAt(vWP) * 0.25 * alb;
+  // (a pale line of foam where it laps the bank, moving with the waves)
+  float foam = (1.0 - smoothstep(0.0, 1.6, depth)) * (0.55 + 0.45 * sin(tm * 2.0 + q.x * 0.08 + q.y * 0.05));
+  w = mix(w, vec3(0.82, 0.8, 0.74) * (0.5 + 0.5 * sh), foam * 0.5);
+  float a = mix(0.32, 0.95, smoothstep(0.0, 22.0, depth)) + fr * 0.25;
+  o = vec4(fogged(w, vWP), clamp(a + foam * 0.3, 0.0, 1.0));
 }`;
 // sky dome drawn as one triangle over the whole screen
 const VS_SKY = `#version 300 es

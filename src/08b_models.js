@@ -1763,6 +1763,25 @@ function addArch(mb, A) {
 }
 // a steel through-arch bridge: two arched ribs either side of the highway, rising from the deck at each
 // end to a high crown, cables hanging from them to the deck edge, cross bracing up top and piers at the ends
+// ---------- the river bridges, each modelled after the real one ----------
+// world.arches lists every interstate's river crossing (genWorld): pts the highway's middle line from just before one
+// bank to just past the other, z its deck height there, half how far out the structure stands (the deck's outer
+// edge plus a margin: 125 where the carriageways narrow to two lanes, A.narrow, 163 at three), off and cHalf each
+// carriageway's offset from the middle line and its half width, dd the double-deck's per-point offsets and heights
+// (Poplar Street), id which real bridge it is. BRIDGE[id] is that bridge's own model, in its own file (08bz_br_*.js):
+//   build(mbs, cid, top, A)  draws it into the city's chunks (mbs[cid(x, y)] is the chunk at x, y; top[k] how high
+//                            a chunk reaches, for culling: raise it for towers)
+//   solids(W, A)             its solid parts, once the rivers' beds are known (bedAt): world.walls entries
+//                            [ax, ay, bx, by, z0, h, r, 'pier'] for towers, piers and portals, and world.hgt raised over
+//                            anything tall, so a plane flying into it crashes
+// brAt(A) gives a sampler along the bridge: at(s) = [x, y, nx, ny, z, tx, ty] (a point on the middle line s along
+// it, the normal to its right, the deck's height there, the way along), and L its length.
+const BRIDGE = {};
+function brAt(A) {
+  const P = A.pts, c = cumLen(P), L = c[c.length - 1];
+  const at = s => { let i = 0; while (i < c.length - 2 && c[i + 1] < s) i++; const t = clamp((s - c[i]) / ((c[i + 1] - c[i]) || 1), 0, 1), dx = P[i + 1][0] - P[i][0], dy = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dy) || 1; return [P[i][0] + dx * t, P[i][1] + dy * t, -dy / l, dx / l, A.z[i] + (A.z[i + 1] - A.z[i]) * t, dx / l, dy / l]; };
+  return { L, at, c };
+}
 function addArchBridge(mbs, cid, top, A) {
   const P = A.pts, c = cumLen(P), L = c[c.length - 1], rise = Math.min(240, L * 0.2), steel = [232, 234, 236], cable = [200, 204, 210];
   const N = Math.max(16, Math.round(L / 40)), at = s => { let i = 0; while (i < c.length - 2 && c[i + 1] < s) i++; const t = (s - c[i]) / ((c[i + 1] - c[i]) || 1), dx = P[i + 1][0] - P[i][0], dy = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dy) || 1; return [P[i][0] + dx * t, P[i][1] + dy * t, -dy / l, dx / l, A.z[i] + (A.z[i + 1] - A.z[i]) * t]; };
@@ -1863,7 +1882,13 @@ function addTrench(mbAt, e) {
 // from the middle, colour, width, dashes [on, off] if dashed, and for a ramp the bare stretch at each end
 function roadMarks(e) {
   const W = [236, 236, 228], Y = [226, 181, 58], out = [];
-  if (e.kind === 'carriage' || e.kind === 'ramp') {
+  if (e.kind === 'carriage' && e.tpS && e.fl) {
+    // narrowing to two lanes over a river bridge (02b_city.js): the edge line on the middle's side runs straight on,
+    // the lane lines too, and the outer edge line slides in over the lane that ends (offs: per point)
+    const half = e.lanes * e.laneW / 2, S = e.tpS, F = e.fl;
+    out.push({ offs: F.map(f => -(half + f)), c: Y, w: 2.5 }, { offs: F.map(f => half + f), c: W, w: 2.5 });
+    for (let k = 1; k <= e.lanes; k++) out.push({ offs: F.map(f => -S * (half + f) + S * k * e.laneW), c: W, w: 2.5, dash: [24, 30], when: k === e.lanes ? i => F[i] > 0.5 || F[i + 1] > 0.5 : null });
+  } else if (e.kind === 'carriage' || e.kind === 'ramp') {
     const half = e.lanes * e.laneW / 2, trim = e.kind === 'ramp' ? [220, 120] : null;
     out.push({ off: -half, c: Y, w: 2.5, trim }, { off: half, c: W, w: 2.5, trim });
     for (let k = 1; k < e.lanes; k++) out.push({ off: -half + k * e.laneW, c: W, w: 2.5, dash: [24, 30], trim });
@@ -1883,9 +1908,9 @@ function addRoadMarks(mbAt, e, want) {
   for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
   const L = cum[n - 1];
   for (const m of roadMarks(e)) {
-    const O = offsetPoly(P, m.off), a0 = m.trim ? m.trim[0] : 0, a1 = m.trim ? L - m.trim[1] : L;
+    const O = m.offs ? offsetPolyV(P, m.offs) : offsetPoly(P, m.off), a0 = m.trim ? m.trim[0] : 0, a1 = m.trim ? L - m.trim[1] : L;
     for (let i = 0; i + 1 < n; i++) {
-      if (!want(i)) continue;
+      if (!want(i) || (m.when && !m.when(i))) continue;
       const s0 = Math.max(cum[i], a0), s1 = Math.min(cum[i + 1], a1);
       if (s1 <= s0) continue;
       const seg = (cum[i + 1] - cum[i]) || 1, dx = O[i + 1][0] - O[i][0], dy = O[i + 1][1] - O[i][1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * m.w / 2, ny = dx / l * m.w / 2;
@@ -2163,7 +2188,8 @@ function buildCity() {
       quadFacing(mb, V(L, i, 0), V(Rr, i, 0), V(Rr, i, 1), V(L, i, 1), [dx, 0, dz], sideC, 0);
     }
   }
-  for (const A of Wd.arches || []) (A.style && A.style !== 'arch' ? addCableBridge : addArchBridge)(mbs, cid, top, A);
+  // (a bridge with its own model draws itself, BRIDGE; the rest are the plain arch or cable-stayed ones)
+  for (const A of Wd.arches || []) { const B = A.id && BRIDGE[A.id]; if (B && B.build) { try { B.build(mbs, cid, top, A); } catch (err) { console.error('bridge model failed:', A.id, err); addArchBridge(mbs, cid, top, A); } } else (A.style && A.style !== 'arch' ? addCableBridge : addArchBridge)(mbs, cid, top, A); }
   // each piece of a deck or a sunken road goes in the chunk it is in, so long ones are not culled with a far chunk
   const mbAt = (x, y) => { const k = cid(x, y); top[k] = Math.max(top[k], 60); return mbs[k]; };
   for (const e of Wd.edges) if (e.z) { addDeck(mbAt, e); if (e.z.some(v => v < -0.5)) addTrench(mbAt, e); }
@@ -2233,20 +2259,54 @@ function buildCity() {
 }
 // the ground: one flat patch per 256 x 256 cell, grouped so the 16 cells of each 1024 chunk are side by side
 function buildTerrain() {
-  const nv = N0 * N0 * 4, buf = new ArrayBuffer(nv * 16), f = new Float32Array(buf), bb = new Int8Array(buf), idx = new Uint32Array(N0 * N0 * 6);
+  // A patch with water in it (or beside it) is cut into its tiles, each corner at the height of the bank or the
+  // bed under the water (RIVER.hc, 02c_river.js), each tile two triangles from its top-left to its bottom-right
+  // corner as bedAt reckons; every other patch is one flat square. W3.lo0 and lo1 are how low each patch and each
+  // chunk reaches, W3.wet0 and wet1 whether it holds water (drawWater only visits those).
+  const TP = C0 / T, M = MAP + 1, HC = RIVER.hc;
+  const cut = new Uint8Array(N0 * N0);
+  let nCut = 0;
+  if (HC) for (let gy = 0; gy < N0; gy++) for (let gx = 0; gx < N0; gx++) {
+    let any = false;
+    for (let y = gy * TP; y < Math.min(MAP, (gy + 1) * TP) && !any; y++) for (let x = gx * TP; x < Math.min(MAP, (gx + 1) * TP); x++) if (RIVER.near[y * MAP + x]) { any = true; break; }
+    if (any) { cut[gy * N0 + gx] = 1; nCut++; }
+  }
+  const nv = (N0 * N0 - nCut) * 4 + nCut * (TP + 1) * (TP + 1), buf = new ArrayBuffer(nv * 16), f = new Float32Array(buf), bb = new Int8Array(buf);
+  const idx = new Uint32Array((N0 * N0 - nCut) * 6 + nCut * TP * TP * 6);
   const r0 = new Int32Array(N0 * N0 * 2), r1 = new Int32Array(NCH * NCH * 2);
+  const lo0 = new Float32Array(N0 * N0), lo1 = new Float32Array(NCH * NCH), wet0 = new Uint8Array(N0 * N0), wet1 = new Uint8Array(NCH * NCH);
+  const hAt = (x, y) => HC[clamp(y, 0, MAP) * M + clamp(x, 0, MAP)];
   let v = 0, ni = 0;
   for (let cj = 0; cj < NCH; cj++) for (let ci = 0; ci < NCH; ci++) {
-    const s1 = ni;
+    const s1 = ni, kc = cj * NCH + ci;
     for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
       const gx = ci * 4 + c, gy = cj * 4 + r;
       if (gx >= N0 || gy >= N0) continue;
       const k = gy * N0 + gx, X0 = gx * C0, Z0 = gy * C0, X1 = X0 + C0, Z1 = Z0 + C0, s0 = ni;
-      for (const [x, z] of [[X0, Z1], [X1, Z1], [X1, Z0], [X0, Z0]]) { const o = v * 4; f[o] = x; f[o + 1] = 0; f[o + 2] = z; bb[o * 4 + 13] = 127; v++; }
-      idx.set([v - 4, v - 3, v - 2, v - 4, v - 2, v - 1], ni); ni += 6;
+      if (!cut[k]) {
+        for (const [x, z] of [[X0, Z1], [X1, Z1], [X1, Z0], [X0, Z0]]) { const o = v * 4; f[o] = x; f[o + 1] = 0; f[o + 2] = z; bb[o * 4 + 13] = 127; v++; }
+        idx.set([v - 4, v - 3, v - 2, v - 4, v - 2, v - 1], ni); ni += 6;
+      } else {
+        const v0 = v, tx0 = gx * TP, ty0 = gy * TP;
+        let lo = 0;
+        for (let j = 0; j <= TP; j++) for (let i = 0; i <= TP; i++) {
+          const tx = tx0 + i, ty = ty0 + j, h = hAt(tx, ty), o = v * 4;
+          // (the slope from the corners round it)
+          const gxh = (hAt(tx + 1, ty) - hAt(tx - 1, ty)) / (2 * T), gyh = (hAt(tx, ty + 1) - hAt(tx, ty - 1)) / (2 * T), l = Math.hypot(gxh, 1, gyh);
+          f[o] = tx * T; f[o + 1] = h; f[o + 2] = ty * T;
+          bb[o * 4 + 12] = Math.round(-gxh / l * 127); bb[o * 4 + 13] = Math.round(127 / l); bb[o * 4 + 14] = Math.round(-gyh / l * 127);
+          lo = Math.min(lo, h); v++;
+        }
+        for (let j = 0; j < TP; j++) for (let i = 0; i < TP; i++) {
+          const a = v0 + j * (TP + 1) + i, b = a + 1, d = a + TP + 1, e = d + 1;
+          idx.set([a, b, e, a, e, d], ni); ni += 6;
+          if (RIVER.wet[(ty0 + j) * MAP + tx0 + i]) wet0[k] = 1;
+        }
+        lo0[k] = lo - 2; lo1[kc] = Math.min(lo1[kc], lo - 2); if (wet0[k]) wet1[kc] = 1;
+      }
       r0[k * 2] = s0; r0[k * 2 + 1] = ni - s0;
     }
-    r1[(cj * NCH + ci) * 2] = s1; r1[(cj * NCH + ci) * 2 + 1] = ni - s1;
+    r1[kc * 2] = s1; r1[kc * 2 + 1] = ni - s1;
   }
   const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer();
   gl.bindVertexArray(vao);
@@ -2256,6 +2316,7 @@ function buildTerrain() {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx.subarray(0, ni), gl.STATIC_DRAW);
   gl.bindVertexArray(null);
   W3.terr = { vao, vbo, ibo }; W3.r0 = r0; W3.r1 = r1; W3.y0 = new Float32Array(N0 * N0); W3.y1 = new Float32Array(NCH * NCH);
+  W3.lo0 = lo0; W3.lo1 = lo1; W3.wet0 = wet0; W3.wet1 = wet1;
   const E = 80000, Wm = WORLD, sea = [[-E, -E, Wm + E, 0], [-E, Wm, Wm + E, Wm + E], [-E, 0, 0, Wm], [Wm, 0, Wm + E, Wm]];
   const sb = new ArrayBuffer(16 * 16), sf = new Float32Array(sb), sbb = new Int8Array(sb), si = new Uint32Array(24);
   sea.forEach(([x0, z0, x1, z1], q) => { [[x0, z1], [x1, z1], [x1, z0], [x0, z0]].forEach(([x, z], k) => { const o = (q * 4 + k) * 4; sf[o] = x; sf[o + 2] = z; sbb[o * 4 + 13] = 127; }); si.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6); });

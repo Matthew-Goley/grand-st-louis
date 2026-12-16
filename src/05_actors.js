@@ -666,6 +666,12 @@ class TrafficAI {
     const e2 = o.e2, f2 = o.f2, turn = o.turn;
     let lane2;
     if (e2.oneway) lane2 = e.kind === 'ramp' && e2.kind === 'carriage' ? e2.lanes - 1 : e2.kind === 'ramp' ? 0 : clamp(this.lane, 0, e2.lanes - 1);
+    // (onto or off a river bridge's two lanes where the lane that ends is the left one, the double-deck's lower deck:
+    // the lanes that carry on are one along, 02b_city.js)
+    if (e2.oneway && e.kind === 'carriage' && e2.kind === 'carriage') {
+      if (e2.tpS === -1 && e2.lanes < e.lanes) lane2 = clamp(this.lane - 1, 0, e2.lanes - 1);
+      else if (e.tpS === -1 && e.lanes < e2.lanes) lane2 = clamp(this.lane + 1, 0, e2.lanes - 1);
+    }
     else lane2 = turn > 0.5 ? e2.lanes - 1 : turn < -0.5 ? 0 : Math.min(this.lane, e2.lanes - 1);
     const k0 = N.ends.indexOf(e.id);
     const major = N.minor && (e.kind === 'street' || e.kind === 'avenue');

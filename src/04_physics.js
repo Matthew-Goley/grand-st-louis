@@ -224,11 +224,8 @@ function rectPen(px, py, r, x0, y0, x1, y1) {
 let wallStamp = 0;
 function circleVsTiles(px, py, r, waterSolid, out, z) {
   _cb = 0; _cnx = 0; _cny = 0; z = z || 0;
-  if (waterSolid && z < 4) {
-    const x0 = Math.floor((px - r) / T), x1 = Math.floor((px + r) / T), y0 = Math.floor((py - r) / T), y1 = Math.floor((py + r) / T);
-    // (a nuke's crater is dry ground, even where it cut into the river: ruinGround, 08zo_ruin.js)
-    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (tile(tx, ty) === WATER && !(RUIN.n && ruinGround((tx + 0.5) * T, (ty + 0.5) * T) < -1)) rectPen(px, py, r, tx * T, ty * T, tx * T + T, ty * T + T);
-  }
+  // (the water is no wall: you walk, swim and drive into it, down its bank onto its bed, 02c_river.js)
+  void waterSolid;
   const W = world, CG = W.CG, n = W.CGN, gx0 = Math.floor((px - r) / CG), gx1 = Math.floor((px + r) / CG), gy0 = Math.floor((py - r) / CG), gy1 = Math.floor((py + r) / CG);
   wallStamp++;
   for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {

@@ -18,6 +18,7 @@ ORDER = [
     '01a_logo.js',    # the title logo as a WebP string (made from gsl.png by tools/make_logo.py)
     '02_world.js',    # St. Louis geography, road graph helpers, districts
     '02b_city.js',    # the map generator: roads, buildings, trees, places
+    '02c_river.js',        # the rivers below the land: the beds, the banks, the water's surface (RIVER, bedAt)
     '03_sprites.js',  # car layouts and ground patterns
     '04_physics.js',  # car physics and collisions
     '05_actors.js',   # pedestrians, the player on foot, traffic and police drivers, helicopter

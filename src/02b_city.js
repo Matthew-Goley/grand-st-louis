@@ -11,6 +11,7 @@ const PLAN_IX_GAP = 7000;
 const TUNNEL_D = 44; // how far below the ground a road dips to pass under a highway in a tunnel
 const ELEV_H = 40; // height of a raised highway (viaduct), the same as its bridge deck
 const CARR_HALF = RK.carriage.lanes * RK.carriage.laneW / 2 + RK.carriage.shoulder; // half a carriageway's width
+const NAR_SHIFT = RK.carriage.laneW / 2; // (how far a carriageway's line moves in where it narrows to two lanes over a river bridge)
 // where a main road crosses a highway on the ground, the highway dips HW_DIP into a shallow cutting under it
 // (its slopes DIP_SLOPE long) and the road climbs only DIP_OVER - HW_DIP over the ground
 const HW_DIP = 12, DIP_OVER = 34, DIP_SLOPE = 340;
@@ -471,7 +472,13 @@ async function genWorld(seed) {
       // a landmark bridge in the plan (other than I-64's double-deck, whose arch is its landmark) is cable-stayed:
       // I-70's with two H-shaped towers, any other with one mast down the median
       const mid = (a + b) >> 1, style = H.land && H.land[mid] && H.name !== 'I-64' ? (H.name === 'I-70' ? 'cable2' : 'cable1') : 'arch';
-      W.arches.push({ pts: P.slice(a, b + 1).map(p => p.slice()), z: H.z.slice(a, b + 1), half: HW_OFF + RK.carriage.lanes * RK.carriage.laneW / 2 + RK.carriage.shoulder + 14, style });
+      // (which real bridge it is: id, the key of its model in BRIDGE, 08b_models.js and the 08bz_br_*.js files)
+      const pm = P[mid], river = W.rivers.reduce((b, r) => { const d = Math.min(...r.mid.map(q => Math.hypot(q[0] - pm[0], q[1] - pm[1]))); return d < b[1] ? [r.name, d] : b; }, ['', 1e18])[0];
+      const id = { 'I-70 Missouri': 'blanchette', 'I-70 Mississippi': 'musial', 'I-270 Mississippi': 'chainrocks', 'I-64 Missouri': 'boone', 'I-64 Mississippi': 'poplar' }[H.name + ' ' + river] || null;
+      const A = { pts: P.slice(a, b + 1).map(p => p.slice()), z: H.z.slice(a, b + 1), half: HW_OFF + RK.carriage.lanes * RK.carriage.laneW / 2 + RK.carriage.shoulder + 14, style, id, hw: H.name, river };
+      // (on the double-deck: each deck's offset from the middle line, right of the way the highway runs, and its height)
+      if (H.deckP) A.dd = { dE: H.deckP.dE.slice(a, b + 1), dW: H.deckP.dW.slice(a, b + 1), zE: H.deckP.zE.slice(a, b + 1), zW: H.deckP.zW.slice(a, b + 1) };
+      W.arches.push(A);
       i = k;
     }
   }
@@ -1197,6 +1204,85 @@ async function genWorld(seed) {
   // Forest Park's own drives (Government, Fine Arts and Wells Dr), joined to the roads round and through it (08zp_forest.js)
   FP.layout(W, polys);
 
+  // ----- the river bridges narrow to two lanes each way -----
+  // At this scale three lanes and their shoulders make a bridge as wide as a city block, so every carriageway drops
+  // its outer lane (the one away from the highway's middle) on the raised approach to a river bridge and takes it
+  // back on the far side: NAR_TAPER units of taper at each end, all of it up on the raised road, and never where a
+  // ramp runs alongside (the ramps were laid out against the full width). The carriageway's line moves in by half a
+  // lane (NAR_SHIFT) while a flare the same size shrinks to nothing (e.fl, which the deck, its walls and the
+  // surfaces already follow), so its edge on the middle's side stays straight and its lanes keep their places
+  // (lanePoint); only the outer lane ends. cp.nar lists the stretches (s from, s to, the tapers, which way the
+  // outer side is: tpS 1 the right of the way it runs, -1 the left, as on the double-deck's lower deck), cp.nb how
+  // far narrowed each point is; the edges made from them get two lanes below. world.narrow keeps them for the tests.
+  W.narrow = [];
+  {
+    const NAR_TAPER = 420, RG = 400, rGrid = new Map();
+    for (const q of polys) if (q.kind === 'ramp') q.pts.forEach((p, i) => { const k = Math.floor(p[1] / RG) * 100000 + Math.floor(p[0] / RG); let L = rGrid.get(k); if (!L) rGrid.set(k, L = []); L.push(p[0], p[1], q.z ? q.z[i] : 0); });
+    const rampNear = (x, y, z, r) => {
+      const gx = Math.floor(x / RG), gy = Math.floor(y / RG);
+      for (let yy = gy - 1; yy <= gy + 1; yy++) for (let xx = gx - 1; xx <= gx + 1; xx++) {
+        const L = rGrid.get(yy * 100000 + xx); if (!L) continue;
+        for (let j = 0; j < L.length; j += 3) if (Math.abs(L[j + 2] - z) < 30 && Math.hypot(L[j] - x, L[j + 1] - y) < r) return true;
+      }
+      return false;
+    };
+    // (how far a point is from a highway's middle line)
+    const midD = (H, x, y) => { let best = 1e9; const P = H.pts; for (let i = 0; i + 1 < P.length; i++) { if (Math.abs(P[i][0] - x) > 900 && Math.abs(P[i + 1][0] - x) > 900) continue; best = Math.min(best, segDist(x, y, P[i][0], P[i][1], P[i + 1][0], P[i + 1][1])[0]); } return best; };
+    for (const cp of carr) {
+      let P = cp.pts, Z = cp.z, n = P.length, c = cumLen(P);
+      const wet = P.map(p => isWater(p[0], p[1])), busyS = [];
+      P.forEach((p, i) => { if (rampNear(p[0], p[1], Z[i], CARR_HALF + 90)) busyS.push(c[i]); });
+      const nearBusy = s => busyS.some(b => Math.abs(b - s) < 150);
+      const st = [];
+      for (let i = 0; i < n; i++) {
+        if (!wet[i] || (i > 0 && wet[i - 1])) continue;
+        let k = i; while (k + 1 < n && (wet[k + 1] || (k + 3 < n && wet[k + 3]))) k++;
+        let a = i, b = k;
+        while (a > 0 && Z[a - 1] > 2 && !nearBusy(c[a - 1]) && c[i] - c[a - 1] < 2400) a--;
+        while (b < n - 1 && Z[b + 1] > 2 && !nearBusy(c[b + 1]) && c[b + 1] - c[k] < 2400) b++;
+        // (the taper needs room before the water; an end of the carriageway itself needs none)
+        const tA = a === 0 ? 0 : Math.min(NAR_TAPER, c[i] - 120 - c[a]), tB = b === n - 1 ? 0 : Math.min(NAR_TAPER, c[b] - c[k] - 120);
+        if ((a > 0 && tA < 200) || (b < n - 1 && tB < 200)) { W.narrow.push({ name: cp.name, skip: true, at: P[i].slice(), roomA: c[i] - c[a], roomB: c[b] - c[k], za: Z[Math.max(0, a - 1)], zb: Z[Math.min(n - 1, b + 1)], busyA: a > 0 && nearBusy(c[a - 1]), busyB: b < n - 1 && nearBusy(c[b + 1]) }); i = k; continue; }
+        // which side of the way it runs is the highway's middle (normally its left)
+        const m = Math.floor((i + k) / 2), q0 = P[m], q1 = P[Math.min(n - 1, m + 1)], q2 = P[Math.max(0, m - 1)], tx = q1[0] - q2[0], ty = q1[1] - q2[1], tl = Math.hypot(tx, ty) || 1;
+        const lx = ty / tl, ly = -tx / tl; // (its left, on the map)
+        const tpS = midD(cp.H, q0[0] + lx * 10, q0[1] + ly * 10) < midD(cp.H, q0[0] - lx * 10, q0[1] - ly * 10) ? 1 : -1;
+        st.push({ s0: c[a], s1: c[b], tA, tB, tpS });
+        i = k;
+      }
+      if (!st.length) continue;
+      // more points along the tapers, so they bend smoothly
+      const want = new Set();
+      for (const r of st) for (const [x0, x1] of [[r.s0, r.s0 + r.tA], [r.s1 - r.tB, r.s1]]) for (let s = x0; s <= x1 + 0.1; s += 35) want.add(Math.round(Math.min(s, x1) * 10) / 10);
+      const np = [], nz = [];
+      for (let i = 0; i < n; i++) {
+        np.push(P[i]); nz.push(Z[i]);
+        if (i + 1 < n) for (const s of [...want].filter(s => s > c[i] + 2 && s < c[i + 1] - 2).sort((x, y) => x - y)) {
+          const t = (s - c[i]) / (c[i + 1] - c[i]); np.push([lerp(P[i][0], P[i + 1][0], t), lerp(P[i][1], P[i + 1][1], t)]); nz.push(lerp(Z[i], Z[i + 1], t));
+        }
+      }
+      P = np; Z = nz; n = P.length; c = cumLen(P);
+      const nbAt = s => { let v = 0; for (const r of st) if (s >= r.s0 - 0.5 && s <= r.s1 + 0.5) v = Math.min(r.tA ? ease(clamp((s - r.s0) / r.tA, 0, 1)) : 1, r.tB ? ease(clamp((r.s1 - s) / r.tB, 0, 1)) : 1); return v; };
+      const nb = c.map(nbAt);
+      // the line moves in toward the middle (normals from the line as it was)
+      const moved = P.map((p, i) => {
+        if (!nb[i]) return p;
+        const r = st.find(r => c[i] >= r.s0 - 0.5 && c[i] <= r.s1 + 0.5), a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const lx = (b[1] - a[1]) / l, ly = -(b[0] - a[0]) / l, k = NAR_SHIFT * nb[i] * r.tpS;
+        return [p[0] + lx * k, p[1] + ly * k];
+      });
+      cp.pts = moved; cp.z = Z; cp.nb = nb; cp.nar = st;
+      for (const r of st) { cp.cuts.push(r.s0, r.s1); W.narrow.push({ name: cp.name, s0: r.s0, s1: r.s1, tA: r.tA, tB: r.tB, tpS: r.tpS, a: moved[c.findIndex(s => s >= r.s0)].slice(), b: moved[c.findIndex(s => s >= r.s1 - 0.5)].slice() }); }
+    }
+    // a bridge's steel (world.arches) stands round the two-lane width where its highway narrows over it
+    for (const A of W.arches) {
+      const m = A.pts[A.pts.length >> 1];
+      A.narrow = carr.some(cp => cp.nar && cp.nar.some(r => { const cc = cumLen(cp.pts); return cp.pts.some((p, i) => cc[i] > r.s0 + r.tA && cc[i] < r.s1 - r.tB && Math.hypot(p[0] - m[0], p[1] - m[1]) < HW_OFF + 200); }));
+      A.off = HW_OFF - (A.narrow ? NAR_SHIFT : 0); A.cHalf = (A.narrow ? 2 : RK.carriage.lanes) * RK.carriage.laneW / 2 + RK.carriage.shoulder;
+      A.half = A.off + A.cHalf + 14;
+    }
+  }
+
   // ----- the road graph: split every road where it meets another, join the pieces at nodes -----
   for (const p of polys) { p.cum = cumLen(p.pts); p.L = p.cum[p.cum.length - 1]; p.hits = []; }
   const SG = 256, SGN = Math.ceil(WORLD / SG), sGrid = new Map();
@@ -1247,13 +1333,13 @@ async function genWorld(seed) {
     for (let k = 0; k + 1 < cuts.length; k++) {
       const s0 = cuts[k], s1 = cuts[k + 1];
       if (s1 - s0 < 8 || ns[k] === ns[k + 1]) continue;
-      const pts = [], zs = [];
-      const push = (s) => { const q = sampleP(p.pts, p.cum, s); pts.push([q[0], q[1]]); let i = 0; while (i < p.cum.length - 2 && p.cum[i + 1] < s) i++; const t = p.cum[i + 1] > p.cum[i] ? (s - p.cum[i]) / (p.cum[i + 1] - p.cum[i]) : 0; zs.push(zAt(p, i, t)); };
+      const pts = [], zs = [], ss = []; // (ss: where along the road line each point is)
+      const push = (s) => { const q = sampleP(p.pts, p.cum, s); pts.push([q[0], q[1]]); ss.push(s); let i = 0; while (i < p.cum.length - 2 && p.cum[i + 1] < s) i++; const t = p.cum[i + 1] > p.cum[i] ? (s - p.cum[i]) / (p.cum[i + 1] - p.cum[i]) : 0; zs.push(zAt(p, i, t)); };
       push(s0);
-      for (let i = 0; i < p.pts.length; i++) if (p.cum[i] > s0 + 2 && p.cum[i] < s1 - 2) { pts.push(p.pts[i].slice()); zs.push(p.z ? p.z[i] : 0); }
+      for (let i = 0; i < p.pts.length; i++) if (p.cum[i] > s0 + 2 && p.cum[i] < s1 - 2) { pts.push(p.pts[i].slice()); zs.push(p.z ? p.z[i] : 0); ss.push(p.cum[i]); }
       push(s1);
       pts[0] = [nodes[ns[k]].x, nodes[ns[k]].y]; pts[pts.length - 1] = [nodes[ns[k + 1]].x, nodes[ns[k + 1]].y];
-      rawEdges.push({ a: ns[k], b: ns[k + 1], pts, z: zs.some(v => Math.abs(v) > 0.5) ? zs : null, kind: p.kind, name: p.name, cul: ((k === 0 && p.cul0 ? 'a' : '') + (k === cuts.length - 2 && p.cul1 ? 'b' : '')) || null, poly: p });
+      rawEdges.push({ a: ns[k], b: ns[k + 1], pts, ss, z: zs.some(v => Math.abs(v) > 0.5) ? zs : null, kind: p.kind, name: p.name, cul: ((k === 0 && p.cul0 ? 'a' : '') + (k === cuts.length - 2 && p.cul1 ? 'b' : '')) || null, poly: p });
     }
   }
   // junctions only a few steps apart become one, so crossings do not pile up into tangles of lights
@@ -1368,6 +1454,13 @@ async function genWorld(seed) {
     const K = RK[e.kind];
     if (!e.poly.road) e.poly.road = ++roadNo;
     const E = { id: W.edges.length, road: e.poly.road, a: remap[e.a], b: remap[e.b], pts: e.pts, z: e.z, kind: e.kind, name: e.name, lanes: e.poly.lanes || K.lanes, laneW: K.laneW, walk: K.walk, median: K.median, oneway: K.oneway, speed: K.speed, hwy: e.kind === 'carriage' };
+    // (a carriageway's stretch over a river bridge has two lanes, its tapers a flare: see the narrowing above)
+    const nr = e.poly.nar && e.ss ? e.poly.nar.find(r => { const sm = (e.ss[0] + e.ss[e.ss.length - 1]) / 2; return sm > r.s0 && sm < r.s1; }) : null;
+    if (nr) {
+      const pc = e.poly.cum, nbA = e.poly.nb, nbAt = s => { let i = 0; while (i < pc.length - 2 && pc[i + 1] < s) i++; const t = pc[i + 1] > pc[i] ? clamp((s - pc[i]) / (pc[i + 1] - pc[i]), 0, 1) : 0; return lerp(nbA[i], nbA[i + 1], t); };
+      E.lanes = 2; E.tpS = nr.tpS; E.fl = e.ss.map(s => NAR_SHIFT * (1 - nbAt(s)));
+      if (E.fl.every(f => f < 0.05)) delete E.fl;
+    }
     E.cum = cumLen(E.pts); E.len = E.cum[E.cum.length - 1]; E.w = roadW(E);
     if (e.cul) { if (e.cul.includes('a')) W.nodes[E.a].cul = true; if (e.cul.includes('b')) W.nodes[E.b].cul = true; }
     W.edges.push(E);
@@ -2518,6 +2611,10 @@ async function genWorld(seed) {
   DEALER.after(W, tiles, obbFill); // (the car stores: their bays, walls, doors and cars on show)
   APT.after(W, tiles, obbFill); // (the apartment tower's doors and parking)
 
+  // ----- the rivers' beds: every lake, pond and river lies below the land (02c_river.js) -----
+  RIVER.build(tiles, FP.overWater);
+  // the river bridges' solid parts: towers, piers, portals (BRIDGE in 08b_models.js, each bridge's own file)
+  for (const A of W.arches) { const B = A.id && BRIDGE[A.id]; if (B && B.solids) { try { B.solids(W, A); } catch (err) { console.error('bridge solids failed:', A.id, err); } } }
   // ----- lookup grids -----
   const GC = W.GC, GN = W.GN = Math.ceil(WORLD / GC);
   const mk = n => Array.from({ length: n * n }, () => []);

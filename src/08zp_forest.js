@@ -204,7 +204,9 @@ FP.tiles = function (tiles) {
   fpRaster(FP.island, k => { tiles[k] = GRASS; });
   for (const r of FP.LOTS) fpRaster(fpRect(...r), k => { if (tiles[k] === GRASS) tiles[k] = PAVE; });
   for (const p of FP.paths) fpThick(p.pts, Math.max(18, p.w / 2 + 4), k => { if (tiles[k] === GRASS || tiles[k] === PARK || tiles[k] === PAVE) tiles[k] = WALK; });
-  for (const b of FP.bridges) fpThick(b.pts, 18, k => { if (tiles[k] === WATER) tiles[k] = WALK; });
+  // (a footbridge's path is dry ground, but the water still runs under it: FP.overWater, for RIVER.build)
+  FP.overWater = new Set();
+  for (const b of FP.bridges) fpThick(b.pts, 18, k => { if (tiles[k] === WATER) { tiles[k] = WALK; FP.overWater.add(k); } });
 };
 // whether a point is open ground (lawn, water, plaza, fairway): the scattered park trees keep off it
 FP.openAt = function (x, y) {
