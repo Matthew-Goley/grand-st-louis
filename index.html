@@ -2660,7 +2660,7 @@ async function genWorld(seed) {
   // far narrowed each point is; the edges made from them get two lanes below. world.narrow keeps them for the tests.
   W.narrow = [];
   {
-    const NAR_TAPER = 420, RG = 400, rGrid = new Map();
+    const NAR_TAPER = 640, RG = 400, rGrid = new Map();
     for (const q of polys) if (q.kind === 'ramp') q.pts.forEach((p, i) => { const k = Math.floor(p[1] / RG) * 100000 + Math.floor(p[0] / RG); let L = rGrid.get(k); if (!L) rGrid.set(k, L = []); L.push(p[0], p[1], q.z ? q.z[i] : 0); });
     const rampNear = (x, y, z, r) => {
       const gx = Math.floor(x / RG), gy = Math.floor(y / RG);
@@ -2684,15 +2684,9 @@ async function genWorld(seed) {
         let a = i, b = k;
         while (a > 0 && Z[a - 1] > 2 && !nearBusy(c[a - 1]) && c[i] - c[a - 1] < 2400) a--;
         while (b < n - 1 && Z[b + 1] > 2 && !nearBusy(c[b + 1]) && c[b + 1] - c[k] < 2400) b++;
-        // (a short way from the carriageway's own open end, with no ramp on the way: the taper runs the whole way from
-        // that end, long and gentle, rather than short and sharp in the bend where it comes down to meet its main road;
-        // the end itself stays where it was, where the two carriageways come together)
-        let longA = false, longB = false;
-        if (a > 0 && c[a] < 900 && !busyS.some(v => v <= c[a] + 150)) { a = 0; longA = true; }
-        if (b < n - 1 && c[n - 1] - c[b] < 900 && !busyS.some(v => v >= c[b] - 150)) { b = n - 1; longB = true; }
         // (the taper needs room before the water; an end of the carriageway itself needs none)
-        const tA = longA ? c[i] - 120 - c[a] : a === 0 ? 0 : Math.min(NAR_TAPER, c[i] - 120 - c[a]), tB = longB ? c[b] - c[k] - 120 : b === n - 1 ? 0 : Math.min(NAR_TAPER, c[b] - c[k] - 120);
-        if (((a > 0 || longA) && tA < 200) || ((b < n - 1 || longB) && tB < 200)) { W.narrow.push({ name: cp.name, skip: true, at: P[i].slice(), roomA: c[i] - c[a], roomB: c[b] - c[k], za: Z[Math.max(0, a - 1)], zb: Z[Math.min(n - 1, b + 1)], busyA: a > 0 && nearBusy(c[a - 1]), busyB: b < n - 1 && nearBusy(c[b + 1]) }); i = k; continue; }
+        const tA = a === 0 ? 0 : Math.min(NAR_TAPER, c[i] - 120 - c[a]), tB = b === n - 1 ? 0 : Math.min(NAR_TAPER, c[b] - c[k] - 120);
+        if ((a > 0 && tA < 200) || (b < n - 1 && tB < 200)) { W.narrow.push({ name: cp.name, skip: true, at: P[i].slice(), roomA: c[i] - c[a], roomB: c[b] - c[k], za: Z[Math.max(0, a - 1)], zb: Z[Math.min(n - 1, b + 1)], busyA: a > 0 && nearBusy(c[a - 1]), busyB: b < n - 1 && nearBusy(c[b + 1]) }); i = k; continue; }
         // which side of the way it runs is the highway's middle (normally its left)
         const m = Math.floor((i + k) / 2), q0 = P[m], q1 = P[Math.min(n - 1, m + 1)], q2 = P[Math.max(0, m - 1)], tx = q1[0] - q2[0], ty = q1[1] - q2[1], tl = Math.hypot(tx, ty) || 1;
         const lx = ty / tl, ly = -tx / tl; // (its left, on the map)
