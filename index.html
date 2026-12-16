@@ -2684,6 +2684,10 @@ async function genWorld(seed) {
         let a = i, b = k;
         while (a > 0 && Z[a - 1] > 2 && !nearBusy(c[a - 1]) && c[i] - c[a - 1] < 2400) a--;
         while (b < n - 1 && Z[b + 1] > 2 && !nearBusy(c[b + 1]) && c[b + 1] - c[k] < 2400) b++;
+        // (a short way from the carriageway's own open end, with no ramp on the way: two lanes right to the end, rather
+        // than a taper in the bend where it comes down to meet its main road)
+        if (a > 0 && c[a] < 900 && !busyS.some(v => v <= c[a] + 150)) a = 0;
+        if (b < n - 1 && c[n - 1] - c[b] < 900 && !busyS.some(v => v >= c[b] - 150)) b = n - 1;
         // (the taper needs room before the water; an end of the carriageway itself needs none)
         const tA = a === 0 ? 0 : Math.min(NAR_TAPER, c[i] - 120 - c[a]), tB = b === n - 1 ? 0 : Math.min(NAR_TAPER, c[b] - c[k] - 120);
         if ((a > 0 && tA < 200) || (b < n - 1 && tB < 200)) { W.narrow.push({ name: cp.name, skip: true, at: P[i].slice(), roomA: c[i] - c[a], roomB: c[b] - c[k], za: Z[Math.max(0, a - 1)], zb: Z[Math.min(n - 1, b + 1)], busyA: a > 0 && nearBusy(c[a - 1]), busyB: b < n - 1 && nearBusy(c[b + 1]) }); i = k; continue; }
@@ -2715,8 +2719,14 @@ async function genWorld(seed) {
         const lx = (b[1] - a[1]) / l, ly = -(b[0] - a[0]) / l, k = NAR_SHIFT * nb[i] * r.tpS;
         return [p[0] + lx * k, p[1] + ly * k];
       });
+      // (moving the points changes the line's length a little: every junction already placed along it (cp.cuts, by
+      // distance along the line) is carried over to the same point on the moved line, or every ramp past the bridge
+      // would join a fraction of a unit off where it was laid out)
+      const cM = cumLen(moved), remap = v => { let j = 0; while (j < n - 2 && c[j + 1] < v) j++; const t = clamp((v - c[j]) / ((c[j + 1] - c[j]) || 1), 0, 1); return cM[j] + (cM[j + 1] - cM[j]) * t; };
+      cp.cuts = cp.cuts.map(remap);
+      for (const r of st) { r.s0 = remap(r.s0); r.s1 = remap(r.s1); }
       cp.pts = moved; cp.z = Z; cp.nb = nb; cp.nar = st;
-      for (const r of st) { cp.cuts.push(r.s0, r.s1); W.narrow.push({ name: cp.name, s0: r.s0, s1: r.s1, tA: r.tA, tB: r.tB, tpS: r.tpS, a: moved[c.findIndex(s => s >= r.s0)].slice(), b: moved[c.findIndex(s => s >= r.s1 - 0.5)].slice() }); }
+      for (const r of st) { cp.cuts.push(r.s0, r.s1); W.narrow.push({ name: cp.name, s0: r.s0, s1: r.s1, tA: r.tA, tB: r.tB, tpS: r.tpS, a: moved[cM.findIndex(s => s >= r.s0)].slice(), b: moved[cM.findIndex(s => s >= r.s1 - 0.5)].slice() }); }
     }
     // a bridge's steel (world.arches) stands round the two-lane width where its highway narrows over it
     for (const A of W.arches) {
