@@ -278,7 +278,7 @@ FILL.bridgeSolids = function (W) {
       // a through-truss: its sides 34 tall along both edges, and a concrete pier at the start of every span
       const s0 = u[0] + 40, s1 = u[1] - 40, n = Math.max(1, Math.round((s1 - s0) / 160)), sp = (s1 - s0) / n;
       for (let s = s0; s + 10 <= s1; s += 10) for (const sd of [-1, 1]) wall(s, s + 10, sd * 23, Z(s) - 1, 36, 1.8);
-      for (let k = 0; k <= n; k++) { const s = s0 + k * sp; wall(s, s, -28, -14, Z(s) + 12, 7); wall(s, s, 28, -14, Z(s) + 12, 7); const a = P(s, -28), b = P(s, 28); W.walls.push([a[0], a[1], b[0], b[1], -14, Z(s) + 12, 7, 'pier']); }
+      for (let k = 0; k <= n; k++) { const s = s0 + k * sp, zb = Math.min(-14, bedAt(...P(s, 0)) - 2), h = Z(s) - 2 - zb; wall(s, s, -28, zb, h, 7); wall(s, s, 28, zb, h, 7); const a = P(s, -28), b = P(s, 28); W.walls.push([a[0], a[1], b[0], b[1], zb, h, 7, 'pier']); } // (from the river's bed)
     }
     if (u[3] === 'river') {
       // the Eads Bridge (the same numbers as FILL.build3dEads draws it with)
@@ -288,8 +288,9 @@ FILL.bridgeSolids = function (W) {
         // (its piers: solid either side of the railway's arched opening, and above and below it)
         // (walls are rounded capsules: each piece runs along the line, as wide across as the part of the pier it is)
         const along = (o, r, z0, h) => { const e = Math.max(0, w / 2 - r); wall(s - e, s + e, o, z0, h, r); };
-        for (const sd of [-1, 1]) along(sd * 29, 9, -14, zu + 23);
-        along(0, 20, -14, zr + 12); along(0, 20, zr + 48, zu - zr - 39);
+        const zb = Math.min(-14, bedAt(...P(s, 0)) - 2); // (from the river's bed, 02c_river.js)
+        for (const sd of [-1, 1]) along(sd * 29, 9, zb, zu + 9 - zb);
+        along(0, 20, zb, zr - 2 - zb); along(0, 20, zr + 48, zu - zr - 39);
       }
       // the arch ribs: each side's pair, in eight pieces a span, from the lower rib's height to the upper's
       const arc = (t, h0, h1) => h0 + (h1 - h0) * (1 - (2 * t - 1) * (2 * t - 1));
@@ -782,7 +783,7 @@ FILL.build3dMain = function (mbAt) {
   fillStrip(mbAt, L, -24, () => 0, -24, at(-4.5), [150, 146, 138], 0, -1, fillSkip);
   fillStrip(mbAt, L, 24, () => 0, 24, at(-4.5), [150, 146, 138], 0, 1, fillSkip);
   // the piers under the viaducts
-  for (const q of M.piers) { const mb = mbAt(q.x, q.y); fillBox(mb, q.x, q.y, q.a, -5, -20, 5, 20, q.wet ? -12 : 0, q.z - 4.5, [176, 172, 162]); fillBox(mb, q.x, q.y, q.a, -6, -25, 6, 25, q.z - 9, q.z - 4.5, [160, 156, 148]); }
+  for (const q of M.piers) { const mb = mbAt(q.x, q.y); fillBox(mb, q.x, q.y, q.a, -5, -20, 5, 20, Math.min(q.wet ? -12 : 0, bedAt(q.x, q.y) - 2), q.z - 4.5, [176, 172, 162]); fillBox(mb, q.x, q.y, q.a, -6, -25, 6, 25, q.z - 9, q.z - 4.5, [160, 156, 148]); }
   // steel plate girders along the spans over the highways and the roads under the line
   for (const u of M.ups) if (u[3] === 'over') {
     const i0 = clamp(Math.floor((u[0] - 30) / 10), 0, N - 1), i1 = clamp(Math.ceil((u[1] + 30) / 10), 0, N - 1);
@@ -823,7 +824,7 @@ FILL.build3dTruss = function (mbAt, s0, s1) {
     for (let j = 1; j < panels; j++) { const s = a + j * ps; fillBar(mb, pt(s, -23, 34), pt(s, 23, 34), 0.9, col); fillBar(mb, pt(s, -23, -1), pt(s, 23, -1), 1.2, col); }
     fillBar(mb, pt(a + ps, -23, 30), pt(a + ps, 23, 30), 1.4, col); fillBar(mb, pt(b - ps, -23, 30), pt(b - ps, 23, 30), 1.4, col);
     fillStrip(mbAt, L, -23, s => Z(s) - 1.5, 23, s => Z(s) - 1.5, [70, 72, 70], 0, 0, null, clamp(Math.floor(a / 10), 0, L.pts.length - 1), clamp(Math.ceil(b / 10), 0, L.pts.length - 1));
-    const q = L.at(a), ang = Math.atan2(q[3], q[2]); fillBox(mbAt(q[0], q[1]), q[0], q[1], ang, -7, -28, 7, 28, -14, Z(a) - 2, [170, 166, 156]);
+    const q = L.at(a), ang = Math.atan2(q[3], q[2]); fillBox(mbAt(q[0], q[1]), q[0], q[1], ang, -7, -28, 7, 28, Math.min(-14, bedAt(q[0], q[1]) - 2), Z(a) - 2, [170, 166, 156]); // (down to the river's bed, 02c_river.js)
   }
 };
 // the Eads Bridge (1874, the first steel arch bridge in the world): three ribbed steel arches on granite piers,
@@ -836,7 +837,7 @@ FILL.build3dEads = function (mbAt, s0, s1) {
   // the piers and abutments: granite, wider at the waterline, rising past the road deck with a cornice
   for (let k = 0; k <= 3; k++) {
     const s = A0 + k * sp, q = L.at(s), a = Math.atan2(q[3], q[2]), mb = mbAt(q[0], q[1]), end = k === 0 || k === 3, w = end ? 42 : 36;
-    fillBox(mb, q[0], q[1], a, -w * 0.7, -44, w * 0.7, 44, -14, 4, base);
+    fillBox(mb, q[0], q[1], a, -w * 0.7, -44, w * 0.7, 44, Math.min(-14, bedAt(q[0], q[1]) - 2), 4, base); // (on the river's bed)
     fillBox(mb, q[0], q[1], a, -w / 2, -38, w / 2, 38, 4, zu + 6, granite);
     fillBox(mb, q[0], q[1], a, -w / 2 - 2, -40, w / 2 + 2, 40, zu + 6, zu + 9, [190, 180, 166]);
     for (const sd of [-1, 1]) fillBox(mb, q[0], q[1], a, -w / 2 + 3, sd * 38 - 0.6, w / 2 - 3, sd * 38 + 0.6, 10, zu, [160, 150, 138]); // (the ashlar's courses, a shallow band)

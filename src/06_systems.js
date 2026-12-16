@@ -54,7 +54,7 @@ function carEffects(c, dt) {
     }
   }
   // a burning car, and a wreck after it blows: flames and thick smoke (fxBurn), the wreck's dying down over 25 s
-  const burnK = c.fire > 0 && !c.dead ? 0.8 : c.dead && c.deadAt ? 1.3 * (1 - (game.time - c.deadAt) / 25) : 0;
+  const burnK = c.drowned ? 0 : c.fire > 0 && !c.dead ? 0.8 : c.dead && c.deadAt ? 1.3 * (1 - (game.time - c.deadAt) / 25) : 0; // (a car drowned in a river does not burn)
   if (burnK > 0.05 && vis) { c.burnT = (c.burnT || 0) - dt; if (c.burnT <= 0) { c.burnT = 0.09; fxBurn(c.x, c.y, c.z, burnK); } }
   if (c.fire > 0 && !c.dead) {
     c.fire -= dt;
@@ -66,7 +66,8 @@ function carEffects(c, dt) {
     PZ = 4 + c.z; addPart('fire', ex + rr(-3, 3), ey + rr(-3, 3), -ca * 140 + c.vx * 0.6, -sa * 140 + c.vy * 0.6, rr(0.12, 0.22), rr(3, 6), pick(['#7fd0ff', '#ffd27a', '#ffffff']), true, -10, 3); PZ = null;
   }
   if (!c.ai && !c.player && c.z <= 0) {
-    if (c.speed < 3 && Math.abs(c.w) < 0.05) { c.idle += dt; if (c.idle > 1.5) { c.sleep = true; c.vx = c.vy = c.w = 0; } }
+    // (not while it is still sinking in a river)
+    if (c.speed < 3 && Math.abs(c.w) < 0.05 && Math.abs(c.vz) < 1) { c.idle += dt; if (c.idle > 1.5) { c.sleep = true; c.vx = c.vy = c.w = 0; } }
     else c.idle = 0;
   }
 }
@@ -415,13 +416,14 @@ function checkRamps(c) {
   }
 }
 function onLand(c, imp) {
+  // (into a river: no thud and no stunt jump; the water broke the fall, RIVER.splash, 02c_river.js)
+  if (c.z < RIVER.WL - 1) { game.jump = null; return; }
   if (imp > 380) c.damage((imp - 380) * 0.07);
   if (onScreen(c.x, c.y, 60)) {
     for (let k = 0; k < 8; k++) addPart('smoke', c.x + rr(-14, 14), c.y + rr(-10, 10), rr(-40, 40), rr(-40, 40), rr(0.5, 0.9), rr(5, 9), '#cfc6b4', false, 14, 1.6);
     sfxThud(clamp(imp / 500, 0.3, 1), c.x, c.y);
   }
   if (c.player) addShake(clamp(imp / 60, 3, 10));
-  if (tileAt(c.x, c.y) === WATER && !(RUIN.n && ruinGround(c.x, c.y) < -1)) { splashCar(c); return; } // (not in a nuke's dry crater)
   if (c.player && game.jump) {
     const J = game.jump; game.jump = null;
     const dist = Math.hypot(c.x - J.x, c.y - J.y);
@@ -435,28 +437,6 @@ function onLand(c, imp) {
     }
   }
 }
-function nearestLand(x, y) {
-  const cx = Math.floor(x / T), cy = Math.floor(y / T);
-  for (let r = 0; r < 40; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-    const t = tile(cx + dx, cy + dy);
-    if (t === WALK || t === SAND || t === PAVE || t === ROAD) return [(cx + dx + 0.5) * T, (cy + dy + 0.5) * T];
-  }
-  return [world.places.spawn.x, world.places.spawn.y];
-}
-function splashCar(c) {
-  for (let k = 0; k < 24; k++) { const a = rr(0, TAU), s = rr(40, 180); addPart('smoke', c.x, c.y, Math.cos(a) * s, Math.sin(a) * s, rr(0.4, 0.9), rr(3, 7), '#dff4ff', false, 10, 2.5); }
-  sfxSplash(c.x, c.y);
-  const k = game.cars.indexOf(c);
-  if (k >= 0) game.cars.splice(k, 1);
-  if (player.car === c) {
-    player.car = null; game.jump = null;
-    const p = nearestLand(c.x, c.y);
-    player.x = p[0]; player.y = p[1]; player.vx = player.vy = 0;
-    bigBanner('Splash', 'The car is at the bottom of the bay.', '#7fe3ff', 2.4);
-  }
-}
-
 // ---------- shop zone ----------
 function checkShop() {
   const sp = world.places.shop, d = Math.hypot(PP.x - sp.x, PP.y - sp.y);
@@ -555,7 +535,7 @@ function respawnAt(p) {
   INT.leave(); // (out of the apartment or its lobby, if you were in them)
   if (player.car) { player.car.player = false; player.car.inThr = 0; player.car.inBrake = 1; player.car = null; }
   if (player.plane) { player.plane.pilot = false; player.plane = null; }
-  player.x = p.x; player.y = p.y; player.vx = player.vy = 0; player.z = 0; player.vz = 0; player.down = 0; player.chute = 0; player.climb = null; game.jump = null; player.hp = 100; player.hurtT = 0;
+  player.x = p.x; player.y = p.y; player.vx = player.vy = 0; player.z = 0; player.vz = 0; player.down = 0; player.chute = 0; player.climb = null; player.swim = false; player.wade = 0; game.jump = null; player.hp = 100; player.hurtT = 0;
   updatePP();
   cam.x = p.x; cam.y = p.y;
   persist();

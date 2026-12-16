@@ -207,6 +207,12 @@ FP.tiles = function (tiles) {
   // (a footbridge's path is dry ground, but the water still runs under it: FP.overWater, for RIVER.build)
   FP.overWater = new Set();
   for (const b of FP.bridges) fpThick(b.pts, 18, k => { if (tiles[k] === WATER) { tiles[k] = WALK; FP.overWater.add(k); } });
+  // (the Grand Basin and the reflecting pools are stone basins full to the brim; the lakes and ponds have banks and
+  // go down under the ground like the rivers, but not as deep: 02c_river.js)
+  FP.formal = new Set(); FP.shallow = new Set();
+  for (const Wt of [FP.basin, ...FP.pools]) fpRaster(Wt, k => FP.formal.add(k));
+  for (const Wt of [FP.lake, FP.round, FP.lagoon, FP.flamingo]) fpRaster(Wt, k => FP.shallow.add(k));
+  FP.overWater.forEach(k => FP.shallow.add(k));
 };
 // whether a point is open ground (lawn, water, plaza, fairway): the scattered park trees keep off it
 FP.openAt = function (x, y) {
@@ -311,6 +317,7 @@ FP.after = function (W, tiles) {
   FP.zooFence = [[22760, 17290], [22330, 17290], [22330, 17595], [23470, 17595], [23470, 17290], [23040, 17290]];
   wall(FP.zooFence, 22, 2);
   const [bx0, by0, bx1, by1] = FP.BASIN; wall([[bx0, by0], [bx1, by0], [bx1, by1], [bx0, by1], [bx0, by0]], 5, 4, 'pier');
+  for (const [x0, y0, x1, y1] of FP.POOLS) wall([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], 4, 3, 'pier');
   for (const [x, y] of FP.STATUES) W.walls.push([x, y, x + 0.01, y, 0, 40, 9, 'pier']);
   for (const c of FP.culverts) for (const sd of [-1, 1]) W.walls.push([c.x + sd * c.off, c.y0, c.x + sd * c.off, c.y1, 0, 9, 2.5, 'pier']);
   for (const b of FP.bridges) { const L = offsetPoly(b.pts, -b.w / 2), R2 = offsetPoly(b.pts, b.w / 2); wall(L, 8, 1.5, 'pier'); wall(R2, 8, 1.5, 'pier'); }
@@ -637,8 +644,9 @@ FP.build3d = function (mbs, cid, top) {
   for (let k = 0; k < 9; k++) {
     const x = 22700 + hash2(k, 4) * 560, y = 15930 + hash2(4, k) * 200, a = hash2(k, 8) * TAU, c = [[230, 80, 60], [60, 140, 200], [240, 200, 60], [240, 240, 236]][k % 4];
     if (!fpInside(FP.lake, x, y) || fpInside(FP.island, x, y)) continue;
-    L.box(-9, -1, -6, 9, 3, 6, c); L.box(-9, 3, -6, -7, 4, 6, [250, 250, 250]); L.box(-2, 3, -4, 4, 8, 4, [250, 250, 250]); L.box(-6, 3, -5, -1, 7, 5, [40, 40, 44]);
-    L.ball(-3, 12, -2, 1.6, 2, 1.6, [214, 170, 140], 0); L.ball(-3, 12, 2, 1.6, 2, 1.6, [120, 84, 60], 0);
+    const w = RIVER.WL; // (afloat on the lake, which lies below the ground, 02c_river.js)
+    L.box(-9, w - 1, -6, 9, w + 3, 6, c); L.box(-9, w + 3, -6, -7, w + 4, 6, [250, 250, 250]); L.box(-2, w + 3, -4, 4, w + 8, 4, [250, 250, 250]); L.box(-6, w + 3, -5, -1, w + 7, 5, [40, 40, 44]);
+    L.ball(-3, w + 12, -2, 1.6, 2, 1.6, [214, 170, 140], 0); L.ball(-3, w + 12, 2, 1.6, 2, 1.6, [120, 84, 60], 0);
     put(x, y, a, 20);
   }
   // ----- the picnic tables and the shelter -----

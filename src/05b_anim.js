@@ -180,6 +180,20 @@ const CLIP = {
     q[PQ.LEAN] = lerp(0.6, 1.45, k); q[PQ.DY] = 7 * Math.sin(Math.PI * clamp(a.t / 0.45, 0, 1));
     setArm(q, 0, 2.7, 0.35, 0, 0.3); setArm(q, 1, 2.7, 0.35, 0, 0.3); setLeg(q, 0, -0.15, 0.12, 0.5, -0.6); setLeg(q, 1, 0.05, 0.12, 0.2, -0.6); q[PQ.HP] = -0.7;
   }, blend: 0.12, air: 1 },
+  // in deep water (02c_river.js): the front crawl, the body nearly flat, the arms turning over in turn and the legs
+  // kicking; and treading water, upright, the arms sweeping and the legs cycling
+  swim: { f(q, a, v) {
+    const ph = a.t * 4.2;
+    q[PQ.LEAN] = 1.3; q[PQ.HP] = -0.95; q[PQ.ROLL] = 0.18 * Math.sin(ph);
+    for (const sd of [0, 1]) { const p = ph + sd * Math.PI; setArm(q, sd, 1.6 - 1.7 * Math.cos(p), 0.2 + 0.25 * Math.max(0, Math.sin(p)), 0, 0.25 + 0.6 * Math.max(0, Math.sin(p))); }
+    setLeg(q, 0, 0.2 * Math.sin(ph * 2), 0.08, 0.25, -0.7); setLeg(q, 1, -0.2 * Math.sin(ph * 2), 0.08, 0.25, -0.7);
+  }, blend: 0.25, air: 1 },
+  tread: { f(q, a, v) {
+    const ph = a.t * 3;
+    q[PQ.LEAN] = 0.15;
+    setArm(q, 0, 0.55, 0.85 + 0.35 * Math.sin(ph), 0, 0.6); setArm(q, 1, 0.55, 0.85 + 0.35 * Math.sin(ph + 1), 0, 0.6);
+    setLeg(q, 0, 0.5 + 0.4 * Math.sin(ph), 0.12, 0.9 + 0.4 * Math.sin(ph), 0); setLeg(q, 1, 0.5 - 0.4 * Math.sin(ph), 0.12, 0.9 - 0.4 * Math.sin(ph), 0);
+  }, blend: 0.25, air: 1 },
   jump: { f(q, a, v) {
     setLeg(q, 0, 0.75, 0.08, 1.2, -0.3); setLeg(q, 1, 0.35, 0.08, 0.7, -0.4); setArm(q, 0, 0.45, 0.55, 0, 0.6); setArm(q, 1, -0.2, 0.55, 0, 0.5); q[PQ.SP] = 0.1;
   }, blend: 0.1, air: 1 },

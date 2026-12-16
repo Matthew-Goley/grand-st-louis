@@ -1,5 +1,5 @@
 """Drives a car with the game's own physics the whole length of every interstate, each direction, in each of the
-three lanes, at highway speed, steering itself along the lane. Reports any run that hits something, rides up onto
+three lanes (over a river bridge narrowed to two, the outer lane merging into the next one), at highway speed, steering itself along the lane. Reports any run that hits something, rides up onto
 or drops off a surface it should not (its height leaves the road's by more than 4), or does not get to the end.
 Usage: python tests/hw_lanes.py"""
 import json
@@ -34,7 +34,7 @@ DRIVE = r"""([ids, lane]) => {
   __ph.clearPolice(); G.heat = 0; G.trafficTarget = 0;
   const pts = [], zs = [], q = [0, 0, 0, 0];
   for (const id of ids) { const e = E[id], c = e.cum;
-    for (let s = 0; s <= e.len; s += 12) { __ph.edgeSample(e, s, q); pts.push([q[0] - q[3] * lane, q[1] + q[2] * lane]); let i = 0; while (i < c.length - 2 && c[i + 1] < s) i++; const t = (s - c[i]) / ((c[i + 1] - c[i]) || 1); zs.push(e.z ? e.z[i] + (e.z[i + 1] - e.z[i]) * Math.max(0, Math.min(1, t)) : 0); } }
+    for (let s = 0; s <= e.len; s += 12) { __ph.edgeSample(e, s, q); let i = 0; while (i < c.length - 2 && c[i + 1] < s) i++; const t = (s - c[i]) / ((c[i + 1] - c[i]) || 1); let o = lane; if (e.tpS && e.lanes === 2) { const fl = e.fl ? e.fl[i] + (e.fl[i + 1] - e.fl[i]) * Math.max(0, Math.min(1, t)) : 0, nb = 1 - fl / 19; o = lane + e.tpS * 19 * nb; if (lane * e.tpS > 30) o -= 38 * e.tpS * nb; } pts.push([q[0] - q[3] * o, q[1] + q[2] * o]); zs.push(e.z ? e.z[i] + (e.z[i + 1] - e.z[i]) * Math.max(0, Math.min(1, t)) : 0); } }
   const n = pts.length, cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
   const rad = pts.map((p, i) => { if (i < 3 || i > n - 4) return 1e9; const a = Math.atan2(p[1] - pts[i - 3][1], p[0] - pts[i - 3][0]), b = Math.atan2(pts[i + 3][1] - p[1], pts[i + 3][0] - p[0]); let d = Math.abs(b - a); if (d > Math.PI) d = 2 * Math.PI - d; return 36 / Math.max(d, 1e-4); });
   // start 300 in (the open ends taper) and stop 300 short

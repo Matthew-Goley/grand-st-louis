@@ -61,7 +61,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(1000)
         samples.append(ev("""() => { const g = __ph.game; const tr = g.cars.filter(c => c.ai && c.ai.constructor.name === 'TrafficAI');
           const moving = tr.filter(c => c.speed > 25).length, lost = tr.filter(c => c.ai.lost).length, crashed = tr.filter(c => c.ai.crashT > 0).length;
-          const off = tr.filter(c => { const t = __ph.world.tiles[Math.floor(c.y/32)*Math.round(Math.sqrt(__ph.world.tiles.length)) + Math.floor(c.x/32)]; return t === 6 || t === 0; }).length;
+          const off = tr.filter(c => { const t = __ph.world.tiles[Math.floor(c.y/32)*Math.round(Math.sqrt(__ph.world.tiles.length)) + Math.floor(c.x/32)]; return t === 6 || (t === 0 && c.z < 2); }).length; // (a car up on a bridge deck over the water is fine)
           const st = {}; for (const p of g.peds) st[p.state] = (st[p.state] || 0) + 1;
           return { n: tr.length, moving, lost, crashed, off, peds: g.peds.length, st }; }"""))
     print('traffic samples', json.dumps(samples[::4]))

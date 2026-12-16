@@ -208,7 +208,7 @@ function fjUpdate(p, dt) {
   p.prop += dt * (6 + p.spool * 45);
   // thinner air up high: less thrust (a soft ceiling)
   const thrust = (S.mil * p.spool + S.ab * p.ab) * clamp(1.15 - p.z / 9000, 0.12, 1);
-  const gz = groundAt(p.x, p.y, p.z + 5);
+  const gz = Math.max(groundAt(p.x, p.y, p.z + 5), waterTop(p.x, p.y)); // (over water: its surface, 02c_river.js)
   if (!p.air) {
     // ---- on the ground: rolling on the wheels, steering the nose wheel with A and D ----
     p.z = gz;
@@ -298,10 +298,10 @@ function fjUpdate(p, dt) {
     if (hgt > 60 && V > S.rotate) p.gear = Math.max(0, p.gear - dt / S.gearT);
     else if (hgt < 160 && V < 800 && fv[2] < 0.1) p.gear = Math.min(1, p.gear + dt / S.gearT);
     // touching the ground: a gentle landing on the wheels, anything else is a crash
-    const g2 = groundAt(p.x, p.y, p.z + 5);
-    if (p.z <= g2) {
-      const sink = -fv[2] * V, wet = tileAt(p.x, p.y) === WATER;
-      if (wet || sink > 260 || Math.abs(bank) > 0.42 || p.pitch < -0.15 || p.gear < 0.9) { crashPlane(p, wet); return; }
+    const g2 = Math.max(groundAt(p.x, p.y, p.z + 5), waterTop(p.x, p.y));
+    if (p.z <= g2 || (p.z <= g2 + 0.5 && fv[2] <= 0)) {
+      const sink = -fv[2] * V, wet = g2 === RIVER.WL && waterTop(p.x, p.y) > groundAt(p.x, p.y, p.z + 5), hard = sink > 260 || Math.abs(bank) > 0.42 || p.pitch < -0.15;
+      if (wet || hard || p.gear < 0.9) { crashPlane(p, wet, wet && !hard); return; } // (in a river: ditched, 02c_river.js)
       if (flying) toastOnce('Touchdown', 2);
       p.air = false; p.z = g2; p.v = V * Math.hypot(fv[0], fv[1]); p.a = Math.atan2(fv[1], fv[0]); p.roll = 0; p.pitch = Math.max(0, p.pitch); p.vz = 0;
     }

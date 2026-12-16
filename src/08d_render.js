@@ -283,6 +283,7 @@ function updateCam3(dt) {
     // inside a car store's bay (08dd_dealers.js)
     const limits = (ex, ez) => {
       let lo = (low ? Math.min(0, groundAt(ex, ez, ph + 10)) : 0) + 5, hi = 1e9;
+      if (RIVER.built && bedAt(ex, ez) < RIVER.WL) lo = Math.max(lo, RIVER.WL + 4); // (never under a river's surface, 02c_river.js)
       if (title || player.plane) return [lo, hi];
       if (low && (underRoof(px, py) || underRoof(ex, ez))) hi = Math.min(hi, -17);
       if (bz < -20 && (hwRoofAt(px, py) || hwRoofAt(ex, ez))) hi = Math.min(hi, HW_RT - 7);
@@ -966,6 +967,9 @@ function renderMain() {
 }
 // ground and rooftops, choosing the sharpest texture that is ready for each patch; draw=false only asks for tiles.
 // water: the second pass, the rivers' and lakes' surface at RIVER.WL over their banks and beds (02c_river.js): only
+// the stone basins and pools whose water stays at the ground's level (RIVER.build's keep): x0, z0, x1, z1 each
+let _gPools = null;
+const groundPools = () => _gPools || (_gPools = new Float32Array([FP.BASIN, ...FP.POOLS, [0, 0, 0, 0], [0, 0, 0, 0]].slice(0, 3).flat()));
 // the patches that hold water, with the water shader, see-through where it is shallow (drawn after everything solid)
 function groundVisit(draw, water) {
   if (!water) GT.stamp++;
@@ -978,6 +982,7 @@ function groundVisit(draw, water) {
     // floor at the edge of a cut) always wins instead of flickering against the road painted on the ground
     else { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 8); }
     gl.uniform3f(P.u.uSeaCol, 0.09, 0.275, 0.373); gl.uniform3fv(P.u.uSkyRefl, LT.refl); gl.uniform1f(P.u.uSea, 0);
+    if (P.u.uPools) gl.uniform4fv(P.u.uPools, groundPools()); // (Forest Park's basin and pools, full to the brim)
     gl.bindVertexArray(W3.terr.vao); gl.activeTexture(gl.TEXTURE0);
   }
   const drawR = (r, k, t) => {

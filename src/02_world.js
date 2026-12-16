@@ -717,7 +717,11 @@ const HOODS = [
   ['Fox Park', 0.79, 0.532, 0.011], ['Shaw', 0.74, 0.562, 0.014],
 ];
 function districtAt(x, y) {
-  if (tileAt(x, y) === WATER) return x / WORLD > 0.85 ? 'Mississippi River' : 'Missouri River';
+  if (tileAt(x, y) === WATER) { // (the river whose middle line is nearer)
+    let nm = 'Mississippi', bd = 1e18;
+    for (const r of world.rivers || []) for (const q of r.mid) { const d = (q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y); if (d < bd) { bd = d; nm = r.name; } }
+    return nm + ' River';
+  }
   // across the river: the plan's town or neighbourhood whose reach the point is in (world.cityNames), else
   // the county, or Illinois east of the Mississippi
   if (world.planLandAt && world.planLandAt(x, y)) {

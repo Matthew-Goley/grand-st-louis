@@ -2612,7 +2612,7 @@ async function genWorld(seed) {
   APT.after(W, tiles, obbFill); // (the apartment tower's doors and parking)
 
   // ----- the rivers' beds: every lake, pond and river lies below the land (02c_river.js) -----
-  RIVER.build(tiles, FP.overWater);
+  RIVER.build(tiles, FP.overWater, FP.formal, FP.shallow);
   // the river bridges' solid parts: towers, piers, portals (BRIDGE in 08b_models.js, each bridge's own file)
   for (const A of W.arches) { const B = A.id && BRIDGE[A.id]; if (B && B.solids) { try { B.solids(W, A); } catch (err) { console.error('bridge solids failed:', A.id, err); } } }
   // ----- lookup grids -----

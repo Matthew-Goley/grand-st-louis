@@ -66,7 +66,13 @@ class Car {
     // the road surface may be raised here (an overpass or its ramp): drive on it, or fly and fall back to it
     const gz = groundAt(this.x, this.y, this.z);
     if (this.z > gz + 3 || this.vz > 0) {
+      const z0 = this.z;
       this.vz -= 600 * dt; this.z += this.vz * dt;
+      // (falling into a river: a splash, and the water takes most of the speed, 02c_river.js)
+      if (z0 >= RIVER.WL && this.z < RIVER.WL && this.vz < -40 && bedAt(this.x, this.y) < RIVER.WL - 2) { RIVER.splash(this.x, this.y, clamp(-this.vz / 300, 0.5, 1.8)); this.vz *= 0.25; this.vx *= 0.5; this.vy *= 0.5; this.w *= 0.5; }
+      // (under the surface it sinks slowly instead of falling: the water holds it up and drags at it, and over its
+      // roof it drowns, 02c_river.js)
+      if (RIVER.built && this.z < RIVER.WL && bedAt(this.x, this.y) < this.z) { this.vz += 540 * dt; this.vz *= 1 - Math.min(0.9, dt * 3); RIVER.car(this, RIVER.WL - this.z, dt); }
       this.x += this.vx * dt; this.y += this.vy * dt; this.a += this.w * dt;
       this.slip = 0;
       const g2 = groundAt(this.x, this.y, this.z);
@@ -79,6 +85,8 @@ class Car {
     if (fast && this.gv > 60 && rise < this.gv - 75) { this.vz = this.gv * 0.85; this.gv = 0; return this.physics(dt); }
     this.gv += (rise - this.gv) * 0.25;
     this.z = gz;
+    // in a river: the water drags at it, and over its roof it drowns (02c_river.js)
+    if (RIVER.built && this.z < RIVER.WL - 0.5) RIVER.car(this, RIVER.WL - this.z, dt);
     const ca = Math.cos(this.a), sa = Math.sin(this.a);
     const u = this.vx * ca + this.vy * sa, v = -this.vx * sa + this.vy * ca;
     // up on a bridge or overpass the surface is road, whatever the tile underneath is (grass, water)
@@ -429,7 +437,7 @@ function onImpact(c, imp, other, x, y, fx) {
   }
 }
 function physicsStep(dt) {
-  // (a car can leave the list part way through, one that lands in the river (splashCar): the list is copied first)
+  // (a car can leave the list part way through, one towed away or wrecked by a train: the list is copied first)
   const cars = game.cars.slice(), n = cars.length;
   for (let k = 0; k < n; k++) cars[k].physics(dt);
   for (let k = 0; k < n; k++) carWorld(cars[k]);

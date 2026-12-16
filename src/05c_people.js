@@ -411,6 +411,7 @@ function animPlayer(a, v, dt) {
   const P = player, W = WEAPONS[P.weapon], gz = INT.on ? INT.floor : groundAt(P.x, P.y, P.z + 2), spd = Math.hypot(P.vx, P.vy);
   a.spd = spd; a.wantProp = W.melee ? 0 : 1;
   if (P.down > 0) { a.want = 'down'; a.k = 0; a.up = P.down < 0.6 ? 1 - P.down / 0.6 : 0; a.air = 0; return; }
+  if (P.swim) { a.want = spd > 8 ? 'swim' : 'tread'; a.air = 0; return; } // (in deep water, 02c_river.js)
   const inAir = P.z - gz > 1.2;
   if (inAir) { a.air = (a.air || 0) + dt; if (a.air > 0.08) { a.want = 'jump'; return; } }
   else if (a.air > 0.25) { a.air = 0; a.landT = 0.3; }

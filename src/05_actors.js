@@ -261,8 +261,9 @@ function updatePlayerFoot(dt) {
   mx = ux; my = uy;
   const m = Math.hypot(mx, my);
   if (m > 1) { mx /= m; my /= m; }
-  const spd = ctl.boost ? 132 : 76;
-  const k = Math.min(1, dt * 12);
+  // (swimming is slow, and wading slows you the deeper the water: 02c_river.js)
+  const spd = player.swim ? (ctl.boost ? 52 : 32) : (ctl.boost ? 132 : 76) * (1 - 0.6 * (player.wade || 0));
+  const k = Math.min(1, dt * (player.swim ? 4 : 12));
   player.vx = lerp(player.vx, mx * spd, k); player.vy = lerp(player.vy, my * spd, k);
   if (m > 0.1) player.anim += dt * Math.hypot(player.vx, player.vy) * 0.25;
   if ((player.aimT > 0 || playerPointing()) && lock.t && !game.fade) { const [tx, ty] = lockPos(lock.t); player.dir = turnToward(player.dir, Math.atan2(ty - player.y, tx - player.x), dt * 18); }
@@ -277,6 +278,7 @@ function updatePlayerFoot(dt) {
 const GRAV = 600;
 function playerGravity(dt) {
   const gz = groundAt(player.x, player.y, player.z + 2);
+  if (RIVER.foot(dt, gz)) return; // (in water deep enough to swim in: 02c_river.js)
   const jump = ctl.hand && !player.jumpHeld;
   player.jumpHeld = ctl.hand;
   if (jump && tryClimb()) return; // (Space at a fence, a wall or a roof's edge in front of you climbs it)
@@ -474,11 +476,20 @@ function exitPlane() {
   player.dir = p.a; player.plane = null; p.pilot = false;
   sfxDoor();
 }
-function crashPlane(p, water) {
+// water: it came down in a river (no fire); soft: gently enough that you climb out and swim instead of being knocked out
+function crashPlane(p, water, soft) {
   if (p.dead) return;
-  p.dead = true; p.deadT = 0; p.v = 0; p.vz = 0; p.thr = 0; p.z = Math.max(0, groundAt(p.x, p.y, p.z + 5));
+  p.dead = true; p.deadT = 0; p.v = 0; p.vz = 0; p.thr = 0; p.z = Math.max(groundAt(p.x, p.y, p.z + 5), waterTop(p.x, p.y) - 4); // (a wreck in the river sits low in the water)
   addShake(16); sfxThud(1, p.x, p.y);
   if (!water) fxBoom(p.x, p.y, p.z, p.type === 'jet' ? 2.6 : p.type === 'cessna' ? 1.3 : 1.8); // (06c_fx.js)
+  if (water) RIVER.splash(p.x, p.y, p.type === 'jet' ? 1.8 : 1.2);
+  if (player.plane === p && water && soft) {
+    // (a gentle ditching: out of the door and into the water, 02c_river.js)
+    player.plane = null; p.pilot = false;
+    player.x = p.x + Math.sin(p.a) * 30; player.y = p.y - Math.cos(p.a) * 30; player.z = RIVER.WL - 4; player.vx = player.vy = player.vz = 0; player.dir = p.a;
+    bigBanner('Ditched', 'The plane is gone, but you got out. Swim for the bank.', '#7fe3ff', 3);
+    return;
+  }
   if (player.plane === p) {
     player.plane = null; p.pilot = false;
     player.x = p.x; player.y = p.y; player.z = p.z; player.vz = 0;
@@ -506,7 +517,7 @@ function updatePlane(p, dt) {
   else if (p.air) p.thr = Math.max(0, p.thr - dt * 0.15);
   else p.thr = 0;
   p.prop += dt * (6 + p.thr * 45);
-  const gz = groundAt(p.x, p.y, p.z + 5), onGround = p.z <= gz + 0.5 && p.vz <= 0.5;
+  const gz = Math.max(groundAt(p.x, p.y, p.z + 5), waterTop(p.x, p.y)), onGround = p.z <= gz + 0.5 && p.vz <= 0.5; // (on the water: its surface, 02c_river.js)
   const rough = onGround && tileAt(p.x, p.y) !== PAVE && tileAt(p.x, p.y) !== ROAD;
   const brake = onGround && flying && thrIn < 0 && p.thr === 0;
   const Q = p.T, acc = p.thr * Q.thrust - Q.drag * p.v - Q.climbCost * Math.sin(p.pitch) - (onGround ? (brake ? 140 : 10) + (rough ? 45 : 0) : 0);
@@ -535,10 +546,11 @@ function updatePlane(p, dt) {
   // the edge of the map turns you back
   const m = 300;
   if (p.x < m || p.y < m || p.x > WORLD - m || p.y > WORLD - m) { p.x = clamp(p.x, m, WORLD - m); p.y = clamp(p.y, m, WORLD - m); p.a += Math.PI * dt; if (flying) toastOnce('That is the edge of the map', 3); }
-  const g2 = groundAt(p.x, p.y, p.z + 5);
-  if (p.z <= g2) {
-    if (p.air && (p.vz < -170 || Math.abs(p.roll) > 0.45 || p.pitch < -0.22)) { crashPlane(p, tileAt(p.x, p.y) === WATER); return; }
-    if (tileAt(p.x, p.y) === WATER && !(RUIN.n && ruinGround(p.x, p.y) < -1)) { crashPlane(p, true); return; }
+  const g2 = Math.max(groundAt(p.x, p.y, p.z + 5), waterTop(p.x, p.y));
+  if (p.z <= g2 || (p.z <= g2 + 0.5 && p.vz <= 0.5)) {
+    const wet = g2 === RIVER.WL && waterTop(p.x, p.y) > groundAt(p.x, p.y, p.z + 5);
+    if (p.air && (p.vz < -170 || Math.abs(p.roll) > 0.45 || p.pitch < -0.22)) { crashPlane(p, wet); return; }
+    if (wet) { crashPlane(p, true, true); return; }
     if (p.air && flying) toastOnce('Touchdown', 2);
     p.z = g2; if (p.vz < 0) p.vz = 0; if (p.pitch < 0) p.pitch = 0; p.air = false;
   }

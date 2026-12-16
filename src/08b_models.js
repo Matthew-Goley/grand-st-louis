@@ -1948,15 +1948,16 @@ function addFill(mbAt, e, Lft, Rgt) {
   const P = e.pts, z = e.z, n = P.length, F = e.fill, Wd = e.fillW;
   const nrm = i => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; };
   const toe = (E, i, sd) => { const m = nrm(i); return [E[i][0] + m[0] * sd * Wd[i], E[i][1] + m[1] * sd * Wd[i]]; };
+  const foot = q => Math.min(-1, bedAt(q[0], q[1]) - 1); // (down a river's bank, the fill goes down with it, 02c_river.js)
   for (let i = 0; i + 1 < n; i++) {
     if (!F[i] || !F[i + 1]) continue;
     const mb = mbAt(P[i][0], P[i][1]), a = z[i], c = z[i + 1];
     for (const [E, sd] of [[Lft, -1], [Rgt, 1]]) {
       const m = nrm(i);
-      if (F[i] === 2) quadFacing(mb, [E[i][0], a - 8, E[i][1]], [E[i + 1][0], c - 8, E[i + 1][1]], [E[i + 1][0], -1, E[i + 1][1]], [E[i][0], -1, E[i][1]], [m[0] * sd, 0, m[1] * sd], FILL_COL.wall, 0);
+      if (F[i] === 2) quadFacing(mb, [E[i][0], a - 8, E[i][1]], [E[i + 1][0], c - 8, E[i + 1][1]], [E[i + 1][0], foot(E[i + 1]), E[i + 1][1]], [E[i][0], foot(E[i]), E[i][1]], [m[0] * sd, 0, m[1] * sd], FILL_COL.wall, 0);
       else {
         const t0 = toe(E, i, sd), t1 = toe(E, i + 1, sd);
-        quadFacing(mb, [E[i][0], a - 2, E[i][1]], [E[i + 1][0], c - 2, E[i + 1][1]], [t1[0], -1, t1[1]], [t0[0], -1, t0[1]], [m[0] * sd, 0.7, m[1] * sd], (i >> 1) % 2 ? FILL_COL.grass : FILL_COL.toe, 0);
+        quadFacing(mb, [E[i][0], a - 2, E[i][1]], [E[i + 1][0], c - 2, E[i + 1][1]], [t1[0], foot(t1), t1[1]], [t0[0], foot(t0), t0[1]], [m[0] * sd, 0.7, m[1] * sd], (i >> 1) % 2 ? FILL_COL.grass : FILL_COL.toe, 0);
       }
     }
   }
@@ -1966,7 +1967,7 @@ function addFill(mbAt, e, Lft, Rgt) {
       if (j < 0 || j >= n || F[j]) continue;
       const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], out = [(b[0] - a[0]) * dir, 0, (b[1] - a[1]) * dir];
       const L0 = toe(Lft, i, -1), R0 = toe(Rgt, i, 1), top = z[i] - (F[i] === 2 ? 8 : 2);
-      quadFacing(mbAt(P[i][0], P[i][1]), [L0[0], -1, L0[1]], [R0[0], -1, R0[1]], [Rgt[i][0], top, Rgt[i][1]], [Lft[i][0], top, Lft[i][1]], out, FILL_COL.abut, 0);
+      quadFacing(mbAt(P[i][0], P[i][1]), [L0[0], foot(L0), L0[1]], [R0[0], foot(R0), R0[1]], [Rgt[i][0], top, Rgt[i][1]], [Lft[i][0], top, Lft[i][1]], out, FILL_COL.abut, 0);
     }
   }
 }
@@ -2213,7 +2214,7 @@ function buildCity() {
   }
   // columns and their beams, and the piers in the median under overpasses
   const COL = [184, 180, 170];
-  for (const c of Wd.cols || []) mbAt(c.x, c.y).cyl(c.x, c.z0, c.y, c.r, c.z1 - c.z0, 'y', 10, COL, 0, false);
+  for (const c of Wd.cols || []) { const z0 = c.z0 > -0.5 ? Math.min(c.z0, bedAt(c.x, c.y) - 1) : c.z0; mbAt(c.x, c.y).cyl(c.x, z0, c.y, c.r, c.z1 - z0, 'y', 10, COL, 0, false); } // (in a river: from its bed)
   for (const p of Wd.piers || []) { const [ax, ay, bx, by, r, yb, yt] = p.beam; segBox(mbAt((ax + bx) / 2, (ay + by) / 2), ax, ay, bx, by, r, yb, yt, COL); }
   // traffic lights hang from masts on the kerb corners, over the lanes they control; stop signs stand on
   // the kerb at the right of the stop line, facing the traffic that must stop

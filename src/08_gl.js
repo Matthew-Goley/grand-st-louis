@@ -665,6 +665,7 @@ in vec3 vWP; in vec2 vUV; in vec3 vN;
 uniform sampler2D uTex;
 uniform float uSea;
 uniform vec3 uSeaCol, uSkyRefl;
+uniform vec4 uPools[3];
 ${GLSL_NK}
 out vec4 o;
 void main() {
@@ -698,6 +699,22 @@ void main() {
   // under it, silt, darker the deeper; where the map's own paint says water but the ground is still up (the lip of
   // the bank), sand
   float dep = -vWP.y;
+  // (a stone basin or pool full to the brim at the ground's level, Forest Park's: still water, drawn here)
+  bool pool = false;
+  for (int i = 0; i < 3; i++) { vec4 R = uPools[i]; if (vWP.x > R.x && vWP.x < R.z && vWP.z > R.y && vWP.z < R.w) pool = true; }
+  if (pool && dep < 0.5) {
+    float sh0 = shadowAt(vWP, n);
+    vec3 c0 = lit(alb, n, vWP, 0.0, sh0);
+    if (water > 0.01) {
+      vec2 q = vWP.xz; float tm = uTime;
+      vec2 g = vec2(0.05, 0.03) * cos(q.x * 0.05 + q.y * 0.03 + tm * 1.1) + vec2(-0.03, 0.06) * cos(-q.x * 0.03 + q.y * 0.06 + tm * 1.5);
+      vec3 wn = normalize(vec3(-g.x * 1.5, 1.0, -g.y * 1.5)), v = normalize(uEye - vWP), h = normalize(v + uSunDir);
+      float fr = 0.03 + 0.97 * pow(1.0 - max(dot(wn, v), 0.0), 5.0);
+      vec3 w = mix(c0, uSkyRefl, clamp(fr * 0.85, 0.0, 0.9)) + uSunCol * pow(max(dot(wn, h), 0.0), 300.0) * 2.0 * sh0 + lmAt(vWP) * 0.25 * alb;
+      c0 = mix(c0, w, water);
+    }
+    o = vec4(fogged(c0, vWP), 1.0); return;
+  }
   if (water > 0.3 || dep > 0.5) {
     float nz = vnoise(vWP.xz * 0.11), nz2 = vnoise(vWP.xz * 0.6), wl = ${(-RIVER.WL).toFixed(1)};
     vec3 sand = mix(vec3(0.62, 0.55, 0.42), vec3(0.5, 0.44, 0.34), nz), mud = mix(vec3(0.36, 0.31, 0.24), vec3(0.28, 0.25, 0.2), nz2);
@@ -751,8 +768,14 @@ void main() {
   vec3 v = normalize(uEye - vWP);
   float fr = 0.03 + 0.97 * pow(1.0 - max(dot(wn, v), 0.0), 5.0);
   vec3 w = mix(c, uSkyRefl, clamp(fr * 0.75, 0.0, 0.85));
+  // the sun's glint: sparkles off small ripples riding on the swell (faded out with distance, where a pixel spans
+  // several ripples and they would shimmer), and a broad soft sheen off the swell itself, the sun's path far off
+  float rk = 1.0 - smoothstep(0.8, 3.5, length(fwidth(q)));
+  vec2 r = vec2(0.6, 0.35) * cos(q.x * 0.6 + q.y * 0.35 + tm * 3.7) + vec2(-0.3, 0.7) * cos(-q.x * 0.3 + q.y * 0.7 + tm * 4.3)
+    + vec2(0.9, -0.5) * cos(q.x * 0.9 - q.y * 0.5 + tm * 5.1) * 0.6 + vec2(0.45, 1.1) * cos(q.x * 0.45 + q.y * 1.1 - tm * 4.7) * 0.5;
+  vec3 rn = normalize(wn + vec3(-r.x, 0.0, -r.y) * 0.09 * rk);
   vec3 h = normalize(v + uSunDir);
-  w += uSunCol * pow(max(dot(wn, h), 0.0), 140.0) * 2.2 * sh;
+  w += uSunCol * (pow(max(dot(rn, h), 0.0), 700.0) * 3.2 * rk + pow(max(dot(wn, h), 0.0), 60.0) * 0.32) * sh;
   w += lmAt(vWP) * 0.25 * alb;
   // (a pale line of foam where it laps the bank, moving with the waves)
   float foam = (1.0 - smoothstep(0.0, 1.6, depth)) * (0.55 + 0.45 * sin(tm * 2.0 + q.x * 0.08 + q.y * 0.05));

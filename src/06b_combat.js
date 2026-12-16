@@ -439,7 +439,7 @@ function updateWeapons(dt) {
   player.spin = clamp((player.spin || 0) + (held ? dt / 1.1 : -dt / 0.6), 0, 1);
   fjWeapons(dt); // (its engine sounds, and in the fighter its own weapons instead of the gun in your hand)
   if (fjIn()) return;
-  if (game.fade || player.down > 0 || !ctl.fire || player.fireT > 0) return;
+  if (game.fade || player.down > 0 || !ctl.fire || player.fireT > 0 || (player.swim && !player.car && !player.plane)) return; // (not while swimming)
   const i = player.weapon, tank = inTank();
   if (!tank && ammoOf(i) <= 0) { cycleWeapon(1, true); if (ammoOf(player.weapon) <= 0) player.weapon = 0; player.fireT = 0.25; return; }
   const w = tank ? TANK_GUN : WEAPONS[i], rate = w.spin ? w.spin + (w.rate - w.spin) * player.spin : w.rate;
