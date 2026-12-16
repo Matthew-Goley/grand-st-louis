@@ -201,8 +201,14 @@ function buildPedMesh(wpn, inst) {
   g.loft(2, 10, [[18.45, 0.0, 0, 2.06, 1.88], [19.4, -0.05, 0, 1.76, 1.62], [19.98, -0.1, 0, 0.95, 0.88]], 'bt', 2.3);
   g.box(2, 10, 1.3, 18.42, -1.35, 3.75, 18.72, 1.35);
   // the gun in the right hand (it turns at the wrist): a pistol for everyone else, the player's own weapon
-  const W = wpn >= 0 ? WEAPONS[wpn] : null;
-  if (!W) {
+  const W = wpn && typeof wpn === 'object' ? wpn : wpn >= 0 ? WEAPONS[wpn] : null;
+  if (W && W.bar) {
+    // a crowbar: a long bar out from the fist, its claw bent down at the end
+    const y = 8.55;
+    g.box(13, 5, -1.2, y - 0.38, 4.4 - 0.38, 11.6, y + 0.38, 4.4 + 0.38);
+    g.box(13, 6, 11.0, y - 2.6, 4.4 - 0.45, 12.0, y + 0.1, 4.4 + 0.45);
+    g.box(13, 6, -2.4, y - 0.45, 4.4 - 0.45, -1.2, y + 1.6, 4.4 + 0.45);
+  } else if (!W) {
     g.box(13, 5, -0.25, 8.2, 4.12, 2.55, 8.95, 4.68); g.box(13, 5, -0.1, 6.95, 4.15, 0.65, 8.3, 4.65);
   } else if (!W.melee) {
     const len = W.len * 0.95, gw = (W.gw || 2.1) * 0.9, tip = W.tc && W.tc !== W.col, y = 8.55;
@@ -217,6 +223,8 @@ function buildPedMesh(wpn, inst) {
 
 // ---------- drawing everyone ----------
 const PED_MAX = 180, PED_F = 40;
+// the crowbar Renny pries bricks with in Story (09f_mission1.js): drawn as the player's weapon while player.tool is 'bar'
+const PED_BAR = { bar: true, len: 13, col: '#8d2219', tc: '#3b3d42' };
 function pedGLInit() {
   R3.pedInst = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, R3.pedInst); gl.bufferData(gl.ARRAY_BUFFER, PED_MAX * PED_F * 4, gl.DYNAMIC_DRAW);
   R3.plInst = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, R3.plInst); gl.bufferData(gl.ARRAY_BUFFER, PED_F * 4, gl.DYNAMIC_DRAW);
@@ -252,6 +260,7 @@ function drawPeds() {
     writePed(d, n * PED_F, p, p.z || 0);
     n++;
   }
+  n = STORY.drawCast(d, n); // (the people Story draws itself, 09e_story.js)
   gl.enable(gl.CULL_FACE);
   setCommon(P);
   gl.uniform3fv(P.u.uPiv, R3.pedPiv); gl.uniform1f(P.u.uDog, 0);
@@ -262,12 +271,12 @@ function drawPeds() {
   }
   drawDogs(P);
   if (!player.car && !player.plane && game.state !== 'title') {
-    const w = player.weapon;
-    if (!MESH.player[w]) MESH.player[w] = buildPedMesh(w, R3.plInst);
+    const w = player.tool === 'bar' ? 'bar' : player.weapon; // (Story's crowbar, PED_BAR)
+    if (!MESH.player[w]) MESH.player[w] = buildPedMesh(w === 'bar' ? PED_BAR : w, R3.plInst);
     animate(player);
     writePed(R3.plData, 0, player, player.z);
     gl.bindBuffer(gl.ARRAY_BUFFER, R3.plInst); gl.bufferSubData(gl.ARRAY_BUFFER, 0, R3.plData);
-    const W = WEAPONS[w], gc = colOf(W.col || '#1b1d22'), tc = colOf(W.tc || W.col || '#1b1d22');
+    const W = w === 'bar' ? PED_BAR : WEAPONS[w], gc = colOf(W.col || '#1b1d22'), tc = colOf(W.tc || W.col || '#1b1d22');
     gl.uniform3fv(P.u.uGunCol, gc); gl.uniform3fv(P.u.uGunTip, tc);
     gl.bindVertexArray(MESH.player[w].vao); gl.drawElementsInstanced(gl.TRIANGLES, MESH.player[w].count, gl.UNSIGNED_INT, 0, 1);
   }

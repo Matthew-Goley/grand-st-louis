@@ -335,7 +335,7 @@ function updateCam3(dt) {
   if (F) { for (let k = 0; k < 3; k++) { C.eye[k] = F.eye[k]; C.tgt[k] = F.tgt[k]; } C.fov = (F.fov || 55) * Math.PI / 180; C.fogS = F.fog * 0.6; C.fogE = F.fog; }
 }
 // the direction walking controls are relative to: where the chase camera looks, or north in the overhead view
-function camYaw() { return cam3.mode !== 'top' ? cam3.yaw + cam3.orbit : -Math.PI / 2; }
+function camYaw() { if (STORY.yaw !== null) return STORY.yaw; return cam3.mode !== 'top' ? cam3.yaw + cam3.orbit : -Math.PI / 2; } // (STORY.yaw: a Story mission's own camera)
 function setCamMode(m) {
   cam3.mode = m || { chase: 'close', close: 'top', top: 'chase' }[cam3.mode] || 'chase'; // V goes chase, close, overhead
   cam3.trans = 0.9; cam3.orbit = 0;
@@ -718,6 +718,7 @@ function renderShadows() {
     if (c.type === 'tank') tankUniforms(P.u, null);
   }
   FILL.drawTrains(P.u, true); // (the trains, 08z_fill.js)
+  STORY.shadow(P); // (Story's truck load, 09f_mission1.js)
   gl.uniform1f(P.u.uNkMode, 4); OWN.shadow(P); gl.uniform1f(P.u.uNkMode, 0); // (the car stores and the apartment tower)
   if (heli.on) { heliMatrix(); gl.uniformMatrix4fv(P.u.uModel, false, R3.m); gl.bindVertexArray(MESH.heli.vao); gl.drawElements(gl.TRIANGLES, MESH.heli.count, gl.UNSIGNED_INT, 0); }
   const PI = R3.prog.depthI; gl.useProgram(PI.p); gl.uniformMatrix4fv(PI.u.uVP, false, R3.shVP);
@@ -945,7 +946,7 @@ function renderMain() {
   gl.uniform1f(M.u.uNkMode, 4);
   OWN.draw(M); // (the car stores and the apartment tower, inside and out: 08dc_own.js)
   gl.uniform1f(M.u.uNkMode, 0);
-  drawCars(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawChute(M); drawRings(M); drawCrates(M); drawHeli(M);
+  drawCars(M); STORY.draw(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawChute(M); drawRings(M); drawCrates(M); drawHeli(M);
   // (trees and lamps stop at 4500 when the fighter's view reaches much further: there would be far too many)
   setCommon(R3.prog.meshI); gl.uniform1f(R3.prog.meshI.u.uNkMode, 3);
   drawProps(FR, C.eye[0], C.eye[2], fjIn() ? Math.min(C.fogE, 4500) : C.fogE, C.mode !== 'top' && game.state !== 'title' ? 26 : 0, R3.prog.meshI.u);
@@ -1231,6 +1232,7 @@ function collectSprites() {
   }
   // the route's blue arrows on the road ahead and its destination (09c_nav.js)
   NAV.sprites(G, D, B);
+  STORY.sprites(G, D, B); // (Story: a fire's glow over the rooftops)
   const J = game.job;
   if (J) {
     const c = colOf(JOBS[J.type].col), R = J.type === 'race' ? 76 : 52, p = (t * 1.6) % 1;
@@ -1353,11 +1355,14 @@ function drawWorldOverlay() {
     ctx.beginPath(); ctx.moveTo(x - 4 * s, y + h / 2 - 0.5); ctx.lineTo(x, y + h / 2 + 5 * s); ctx.lineTo(x + 4 * s, y + h / 2 - 0.5); ctx.fill();
     ctx.fillStyle = '#1a1a1a'; ctx.fillText(p.sayText, x, y + 0.5);
   }
+  // (in a Story cutscene nothing is drawn over the picture but the story's own; while a mission's own prompt uses E,
+  // no car offers itself for E)
+  if (STORY.cineOn) return;
   if (!player.car && !player.plane && !game.fade) {
     // a door you can use (a car store, the apartment tower): its words over it
     const dn = DOORS.near();
     if (dn) { const q = w2s(dn.x, (dn.z || 0) + 28, dn.y); if (q[2] > 0) drawKeyPrompt(q[0], q[1], 'E', dn.label); }
-    const c = dn || INT.on ? null : nearestEnterable();
+    const c = dn || INT.on || STORY.usesE() ? null : nearestEnterable();
     // indoors: what E or a punch would do to the thing in front of you
     const ih = !dn && INT.on ? INT.hint() : null;
     if (ih) { const q = w2s(ih.o.x, ih.o.z + 5, ih.o.y); if (q[2] > 0) drawKeyPrompt(q[0], q[1], 'E', ih.label); }

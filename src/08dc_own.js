@@ -38,8 +38,9 @@ function ownAppend(dst, glass, src, x, z, ang) {
   src.n = 0; src.ni = 0; src.tag = 0;
 }
 // builds every entry's meshes (from glSetup, after the city). A model that throws is logged and left out
-OWN.build = () => {
-  for (const e of OWN.list) {
+OWN.build = () => { for (const e of OWN.list) ownBuildOne(e); };
+function ownBuildOne(e) {
+  {
     const b = e.b, L = new MeshB(4096), sh = new MeshB(4096), ins = new MeshB(4096), gl0 = new MeshB(512);
     const run = (fn, dst, what) => { if (!fn) return; try { const K = stlKit(L, b); fn(K); L.tag = 0; ownAppend(dst, gl0, L, b.x, b.y, b.a); if (what === 'shell') b.top3 = K.top; } catch (err) { console.error('building model failed:', b.name, what, err); L.n = 0; L.ni = 0; L.tag = 0; } };
     run(e.shell, sh, 'shell'); run(e.inside, ins, 'inside');
@@ -52,7 +53,7 @@ OWN.build = () => {
     // (its point lights, on the map: x, height, map y, reach, colour)
     e.lights3 = (e.lights || []).map(([x, y, z, r, c]) => { const p = OWN.toMap(b, x, z); return { x: p[0], y, z: p[1], r, c }; });
   }
-};
+}
 const ownSeen = e => e.box && boxIn(FR, e.box[0], e.box[1], e.box[2], e.box[3], e.box[4], e.box[5]) && boxDist(e.box[0], e.box[1], e.box[2], e.box[3], e.box[4], e.box[5]) < cam3.fogE;
 const ownDraw = m => { gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0); };
 // the main pass: the outsides with the city's materials, then the rooms with their own light

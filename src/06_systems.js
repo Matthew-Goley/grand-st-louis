@@ -144,6 +144,7 @@ function playerCrash(o, imp, atFault) {
 // with every star: one or two cars at one star, a swarm at five. Wrecking a patrol car holds backup up a bit.
 const DISPATCH = { first: [0, 18, 13, 10, 7, 5], every: [0, 26, 15, 9, 5.5, 3.6], cap: [0, 2, 4, 8, 13, 18], foot: [0, 1, 2, 3, 3, 4] };
 function managePolice(dt) {
+  if (STORY.holdPolice) return; // (Story: Chief Pruett chases you alone, 09f_mission1.js)
   const lvl = heatLevel(), D = game.disp;
   if (D.lvl !== lvl) { D.lvl = lvl; D.sent = 0; }
   if (lvl >= 1) for (const c of game.cars) {
@@ -235,7 +236,7 @@ function manageWorld(dt) {
   const fx = game.fx, fy = game.fy;
   for (let k = game.cars.length - 1; k >= 0; k--) {
     const c = game.cars[k];
-    if (c.player) continue;
+    if (c.player || c.story) continue; // (Story's truck and cars: it keeps and clears them, 09f_mission1.js)
     // a wreck that has burned out for a minute is towed away, so pile-ups clear
     if (c.dead && game.time - (c.deadAt || game.time) > 60) {
       if (onScreen(c.x, c.y, 60)) for (let n = 0; n < 8; n++) addPart('smoke', c.x + rr(-14, 14), c.y + rr(-10, 10), rr(-30, 30), rr(-30, 30), rr(0.6, 1.1), rr(6, 10), '#cfc6b4', false, 14, 1.6);
@@ -299,6 +300,7 @@ function spotNear(x, y, minD, maxD) {
   return S[Math.floor(Math.random() * S.length)];
 }
 function refillMarkers() {
+  if (game.mode === 'story') { game.markers.length = 0; return; } // (Story has no jobs: its missions are its work)
   for (const type of Object.keys(JOBS)) {
     if (game.markers.some(m => m.type === type) || (game.job && game.job.type === type)) continue;
     let s = null;
@@ -542,6 +544,7 @@ function respawnAt(p) {
 }
 function doArrest() {
   if (game.fade) return;
+  if (STORY.onArrest()) return; // (in a Story mission: 09e_story.js)
   failJob('Arrested');
   const fine = Math.min(1000, Math.round(save.cash * 0.1));
   const at = nearestPlace(world.places.polices || [world.places.police]);
@@ -551,6 +554,7 @@ function doArrest() {
 // back to show it (crashCam in 10_main.js)
 function knockOut(crash) {
   if (game.fade) return;
+  if (STORY.onKnockOut(crash)) return; // (in a Story mission: back to its last checkpoint)
   failJob('You were knocked out');
   const fee = Math.min(800, Math.round(save.cash * 0.08));
   const at = nearestPlace(world.places.hospitals || [world.places.hospital]);
@@ -561,6 +565,7 @@ function knockOut(crash) {
 // your car in its bay beside the building
 function goHome() {
   if (game.fade) return;
+  if (game.mode === 'story') { STORY.goHome(); return; } // (Renny's place on the north side)
   failJob('You went home');
   // (if a nuke has brought your tower down, home is your house in St. Charles)
   if (RUIN.wrecked(APT.b, APT.AF + 40)) { startFade('Home', 'Your apartment tower is gone. Back at your house in St. Charles.', () => { clearPolice(); respawnAt(world.places.houseSpawn); }); return; }

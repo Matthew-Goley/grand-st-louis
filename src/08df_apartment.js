@@ -46,7 +46,7 @@ APT.after = (W, tiles, obbFill) => {
   W.places.apt = { x: b.x, y: b.y };
   W.landmarks.unshift({ x: b.x, y: b.y, name: 'Your Apartment', type: 'home', b });
   // the doors: in from the street, and inside (the apartment's front door, the elevators, the lobby's doors out)
-  DOORS.list.push({ x: door[0], y: door[1], r: 34, label: 'Enter One Cardinal Way', ok: () => !INT.on && !RUIN.wrecked(b, APT.AF + 40), act: () => INT.enterLobby() });
+  DOORS.list.push({ x: door[0], y: door[1], r: 34, label: 'Enter One Cardinal Way', ok: () => !INT.on && game.mode !== 'story' && !RUIN.wrecked(b, APT.AF + 40), act: () => INT.enterLobby() });
   const IN = (lx, lz, z, r, label, room, act) => { const p = OWN.toMap(b, lx, lz); DOORS.list.push({ x: p[0], y: p[1], z, r, label, ok: () => INT.on && INT.room === room, act }); };
   IN(APT.aptDoor[0], APT.aptDoor[1] + 6, APT.AF, 16, 'Take the elevator down to the lobby', 'apt', () => INT.ride('lobby'));
   for (const x of [-32, 0, 32]) IN(x, 12, 0, 14, 'Elevator up to your apartment', 'lobby', () => INT.ride('apt'));

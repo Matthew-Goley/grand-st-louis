@@ -4,7 +4,8 @@ Not a test: run it again only when the pictures should change, then rebuild with
 It opens the built game in the test browser on the graphics-card path (WebGL is told to report a real graphics
 card, so post-processing and the building textures are on), starts Story, sets up each scene and a camera placed
 by hand (cam3.fixed), hides the HUD and saves the 3D picture:
-  story    you beside your orange Kestrel on a downtown street at golden hour, the Arch rising beyond
+  story    Story's cold open: 2 AM on the north side, Renny carrying a stack of bricks out of the gutted house to
+           the loaded flatbed at the kerb, Miss Ophelia's porch light on across the street
   sandbox  the F/A-18 on afterburner low over the Mississippi, the Arch and the Stan Musial bridge beyond
 Each is scaled to CARD_W by CARD_H and saved as WebP inside a JavaScript string, so the game stays one
 self-contained file. The full-size shots are kept in tests/out/cards/ to look at.
@@ -29,15 +30,16 @@ CLEAR = """(x, y, r, keep) => { const G = __ph.game;
   G.peds = G.peds.filter(q => Math.hypot(q.x - x, q.y - y) > r);
   G.cars = G.cars.filter(c => c === keep || c === __ph.player.car || Math.hypot(c.x - x, c.y - y) > r); }"""
 SCENES = {
-    'story': """() => { __ph.game.clock = 17.55; const P = __ph.player, A = __ph.world.arch, G = __ph.game, clear = %s;
-      // the street nearest the Arch's axis 1250 west of it; you a little along it, your car beside you, the camera behind
-      const h = __ph.nearestEdge(A.x - 1250, A.y, 300, e => e.kind !== 'carriage' && e.kind !== 'ramp'), q = [0, 0, 0, 0, 0]; __ph.edgeSample(h.e, h.s, q);
-      const x = q[0], y = q[1], dx = A.x - x, dy = A.y - y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
-      const k = G.cars.find(c => c.color === '#ff6a1f');
-      clear(x + ux * 150, y + uy * 150, 260, k);
-      P.x = x + ux * 40 - uy * 26; P.y = y + uy * 40 + ux * 26; P.z = 0; P.dir = Math.atan2(dy, dx); P.vx = ux * 50; P.vy = uy * 50;
-      if (k) { k.x = x + ux * 25 + uy * 10; k.y = y + uy * 25 - ux * 10; k.a = Math.atan2(dy, dx) + 0.25; k.z = 0; k.vx = k.vy = 0; }
-      __ph.cam3.fixed = { eye: [x - ux * 50 - uy * 40, 20, y - uy * 50 + ux * 40], tgt: [x + ux * 600, 150, y + uy * 600], fov: 58, fog: 9000 }; }""" % CLEAR,
+    'story': """() => { const M = __ph.M1, S = M.S, P = M.P, G = __ph.game, f = P.HF.f, sd = P.HF.s, k = P.kerb, H = P.H;
+      __ph.STORY.clock = 2.1; G.clock = 2.1; S.porch = 1; S.met = true; __ph.STORY.hush(); __ph.STORY.card = null; __ph.STORY.obj = null;
+      // Renny half way from the door to the truck's tail, a stack in his hands
+      const door = __ph.OWN.toMap(H, 0, M.SH.zf + 10), t = M.tail(), pl = __ph.player;
+      pl.x = (door[0] + t.x) / 2; pl.y = (door[1] + t.y) / 2; pl.z = 0; pl.dir = Math.atan2(t.y - door[1], t.x - door[0]); pl.vx = Math.cos(pl.dir) * 40; pl.vy = Math.sin(pl.dir) * 40;
+      S.carry = true; pl.carry = true; pl.load = 1; S.hand = { clean: 8, cracked: 0 }; pl.tool = null; S.camIn = false;
+      G.peds = G.peds.filter(q => Math.hypot(q.x - k.x, q.y - k.y) > 600); G.cars = G.cars.filter(c => c.story || Math.hypot(c.x - k.x, c.y - k.y) > 600);
+      // from across the street and down it a little, low: the truck, the shell's front, Renny between
+      const ex = k.x + f[0] * 70 + sd[0] * 120, ey = k.y + f[1] * 70 + sd[1] * 120, tx = k.x - f[0] * 30 - sd[0] * 10, ty = k.y - f[1] * 30 - sd[1] * 10;
+      __ph.cam3.fixed = { eye: [ex, 16, ey], tgt: [tx, 22, ty], fov: 52, fog: 6000 }; }""",
     'sandbox': """() => { const A = __ph.world.arch; __ph.game.clock = 17.75; const f = __ph.fighter(), P = __ph.player;
       if (P.car) __ph.toggleVehicle(); __ph.game.fade = null; P.down = 0; P.x = f.x + 30; P.y = f.y + 40; P.z = f.z; __ph.toggleVehicle();
       const x = A.x + 380, y = A.y + 520; __ph.fjPlace(f, x, y, 150, -Math.PI / 2 - 0.15, 0.12, 760); f.thr = 1; f.spool = 1; f.ab = 1; f.abLit = true; __ph.FJ.view = 'chase';
@@ -45,20 +47,26 @@ SCENES = {
 }
 FRAMES = {'story': 8, 'sandbox': 2}
 
+STORY_SAVE = "{ cash: 60, mapV: 18, garage: [{ t: 'flatbed', c: '#6f8291', h: 1 }], homeCar: 0, guns: 3, fists: 1, tips: 99, story: { m: 1, cp: 0, st: 2, cl: 15, cr: 1, op: 1 } }"
 uris = {}
 with sync_playwright() as p:
     b = launch(p)
-    page = b.new_page(viewport={'width': 1280, 'height': 800})
-    page.add_init_script(SPOOF)
-    page.add_init_script("localStorage.setItem('port-halcyon-save-v1-set', JSON.stringify({ gfx: 1, tex: 3, bld: 2, rd: 0, post: 1 }));")
-    goto(page)
-    page.click('#play')
-    page.wait_for_timeout(1200)
-    page.add_style_tag(content='#game, .hudbtn, #dbgtab, #navbtn, #dbg { visibility: hidden !important; }')
-    page.evaluate("() => { window.requestAnimationFrame = () => 0; __ph.CYCLE.run = false; __ph.INT.exitToStreet(); __ph.tick(4, 33); }")
     for name in ('story', 'sandbox'):
+        page = b.new_page(viewport={'width': 1280, 'height': 800})
+        page.add_init_script(SPOOF)
+        page.add_init_script("localStorage.setItem('port-halcyon-save-v1-set', JSON.stringify({ gfx: 1, tex: 3, bld: 2, rd: 0, post: 1 }));")
+        if name == 'story':
+            page.add_init_script("localStorage.setItem('port-halcyon-save-v1-story', JSON.stringify(%s));" % STORY_SAVE)
+        goto(page, quick='story' if name == 'story' else True)
+        page.click('#play')
+        page.wait_for_timeout(1200)
+        page.add_style_tag(content='#game, .hudbtn, #dbgtab, #navbtn, #dbg { visibility: hidden !important; }')
+        page.evaluate("() => { window.requestAnimationFrame = () => 0; __ph.CYCLE.run = false; if (__ph.game.mode !== 'story') __ph.INT.exitToStreet(); __ph.tick(4, 33); }")
         page.evaluate(SCENES[name])
         page.evaluate("(n) => { for (let k = 0; k < n; k++) __ph.tick(1, 33); }", FRAMES[name])
+        if name == 'story':
+            page.evaluate(SCENES[name])  # (the mission's own camera and clock put back after the frames)
+            page.evaluate("() => __ph.tick(1, 33)")
         png = page.screenshot(timeout=240000)
         err = page.evaluate("() => window.__phErr ? String(window.__phErr).slice(0, 300) : null")
         if err:
@@ -70,6 +78,7 @@ with sync_playwright() as p:
         small.save(buf, 'WEBP', quality=QUALITY, method=6)
         uris[name] = 'data:image/webp;base64,' + base64.b64encode(buf.getvalue()).decode()
         print(name, len(buf.getvalue()) // 1024, 'KB')
+        page.close()
     b.close()
 
 (HERE / 'src' / '01b_cards.js').write_text(

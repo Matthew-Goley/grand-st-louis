@@ -262,7 +262,7 @@ function updatePlayerFoot(dt) {
   const m = Math.hypot(mx, my);
   if (m > 1) { mx /= m; my /= m; }
   // (swimming is slow, and wading slows you the deeper the water: 02c_river.js)
-  const spd = player.swim ? (ctl.boost ? 52 : 32) : (ctl.boost ? 132 : 76) * (1 - 0.6 * (player.wade || 0));
+  const spd = player.swim ? (ctl.boost ? 52 : 32) : (ctl.boost && !player.load ? 132 : 76) * (1 - 0.6 * (player.wade || 0)) * (player.load ? 0.72 : 1); // (player.load: carrying bricks, Story)
   const k = Math.min(1, dt * (player.swim ? 4 : 12));
   player.vx = lerp(player.vx, mx * spd, k); player.vy = lerp(player.vy, my * spd, k);
   if (m > 0.1) player.anim += dt * Math.hypot(player.vx, player.vy) * 0.25;

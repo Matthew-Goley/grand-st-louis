@@ -136,6 +136,8 @@ function drawHUD() {
   const L = hudLayout(), d = view.dpr;
   ctx.setTransform(d * L.hs, 0, 0, d * L.hs, 0, 0);
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  // (a Story cutscene: only its black bars, subtitles and cards; 09e_story.js)
+  if (STORY.cineOn || STORY.cineK > 0.5) { STORY.hud(L); drawToasts(L.W / 2, 14 + L.H * 0.11, L.W - 40); drawBanner(L.W / 2, L.H * 0.34, L.W); drawFade(L.W, L.H); return; }
   drawStatus(14, 14);
   drawWanted(L.W - 14, 14);
   NAV.drawHUD(L); // (the route's next turn, 09c_nav.js)
@@ -150,13 +152,14 @@ function drawHUD() {
   if (fjIn() && game.state !== 'map') drawFighterHUD(); // (09b_fighter_hud.js)
   if (MOUSE.active() && game.state === 'play') drawCrosshair(L.W / 2, L.H / 2);
   const narrow = L.W < 820, topY = narrow ? 104 : 14, maxW = narrow ? L.W - 28 : Math.max(300, L.W - 560);
-  const objH = drawObjective(L.W / 2, topY, maxW);
+  const objH = drawObjective(L.W / 2, topY, maxW) || STORY.drawObj(L.W / 2, topY, maxW);
   drawToasts(L.W / 2, topY + (objH ? objH + 10 : 0), maxW);
   drawBanner(L.W / 2, L.H * 0.34, L.W);
   // the prompt sits low in the middle, or above the cards where the screen is narrow
   const cardsLeft = L.vehicle ? Math.min(L.vehicle.x, L.weapon.x) : L.weapon.x;
   drawPrompt(L.W / 2, L.W / 2 + 180 > cardsLeft ? L.cardsTop - 24 : L.H - 40, L.W);
   drawEdgeArrow(L.W, L.H, L.hs);
+  STORY.hud(L); // (Story: subtitles, markers, its mission's panels)
   if (game.state === 'map') drawBigMap(L.W, L.H);
   drawHurt(L.W, L.H);
   drawFade(L.W, L.H);
@@ -416,6 +419,7 @@ function drawBanner(cx, y, W) {
 }
 function promptText() {
   if (game.fade || game.state !== 'play') return null;
+  const sp = STORY.promptText(); if (sp) return sp; // (Story's own: E Pry bricks...)
   const c = player.car;
   if (c) {
     if (c.fire > 0 && !c.dead) return ['E', 'Bail out, the engine is on fire'];

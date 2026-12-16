@@ -68,6 +68,7 @@ function readControls() {
   ctl.hand = !!keys.Space || pressed.has('Space'); ctl.boost = !!(keys.ShiftLeft || keys.ShiftRight); ctl.horn = !!keys.KeyH;
   // a tap shorter than a frame still fires once
   ctl.fire = !!keys.KeyJ || pressed.has('KeyJ') || (typeof MOUSE !== 'undefined' && MOUSE.firing());
+  STORY.controls(); // (Story: the controls held in a cutscene, or while prying bricks; 09e_story.js)
 }
 
 // ---------- save ----------
@@ -82,10 +83,12 @@ const MAP_V = 18;
 const GARAGE_START = () => [{ t: 'rally', c: '#ff6a1f', h: 1 }];
 // badges: the badges earned (their places in BADGES.LIST, 09d_badges.js); stats: running counts some badges need
 // a new game's progress (also what Reset progress puts back)
-const SAVE_NEW = () => ({ cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0, badges: [], stats: {} });
+// story: how far Story has got (its numbers only: the mission, its checkpoint and what it carries, 09e_story.js)
+const SAVE_NEW = () => ({ cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0, badges: [], stats: {}, story: {} });
 const save = Object.assign({ sound: 1 }, SAVE_NEW());
-// each mode keeps its own progress (the mode picker, 10_main.js): Story under SAVE_KEY as it always was, so old saves
-// carry over, Sandbox under SAVE_KEY + '-sandbox'. saveSlot is the one being played, and what persist writes
+// each mode keeps its own progress (the mode picker, 10_main.js): Sandbox (the game as it always was) under
+// SAVE_KEY, so old saves carry over, Story under SAVE_KEY + '-story'. saveSlot is the one being played, and what
+// persist writes
 let saveSlot = '';
 function applySave(d) {
   if (!d || typeof d !== 'object') return;
@@ -104,6 +107,7 @@ function applySave(d) {
   }
   save.homeCar = clamp(save.homeCar | 0, 0, save.garage.length - 1);
   if (d.stats && typeof d.stats === 'object') for (const [k, v] of Object.entries(d.stats)) if (/^[a-z]+$/.test(k) && typeof v === 'number' && isFinite(v)) save.stats[k] = v;
+  if (d.story && typeof d.story === 'object') { save.story = {}; for (const [k, v] of Object.entries(d.story)) if (/^[a-z][a-z0-9]*$/i.test(k) && typeof v === 'number' && isFinite(v)) save.story[k] = v; }
   if (!d.fists) { save.guns = save.guns << 1; save.ammo = [0].concat(save.ammo); save.fists = 1; }
   save.ammo = Array.from({ length: GUN_SLOTS }, (_, i) => clamp(Math.floor(save.ammo[i] || 0), 0, 9999)); save.guns = (save.guns | 3) & ((1 << GUN_SLOTS) - 1);
   // a save from an older map (the island): its stunt jumps are gone, and the tips are worth showing again
@@ -114,7 +118,7 @@ function loadSave(hot) {
   try { applySave(JSON.parse(localStorage.getItem(SAVE_KEY))); } catch (e) { /* storage unavailable */ }
 }
 function persist() { try { localStorage.setItem(SAVE_KEY + saveSlot, JSON.stringify(save)); } catch (e) { /* storage unavailable */ } }
-// switch to a mode's own progress (slot '' Story, '-sandbox' Sandbox): what is in memory now is replaced by that
+// switch to a mode's own progress (slot '' Sandbox, '-story' Story): what is in memory now is replaced by that
 // slot's saved progress, or a new game's; the sound setting stays. Returns whether the slot had a save at all
 function loadSlot(slot) {
   saveSlot = slot;

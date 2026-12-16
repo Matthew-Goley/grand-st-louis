@@ -1,8 +1,9 @@
 """The mode picker and the two modes. Play opens two cards side by side over the title (Story and Sandbox), each with
 its picture from the game and its name along the bottom; the arrow keys and the mouse move between them, Esc goes
-back. Story plays the progress saved as always; Sandbox plays a save of its own with everything unlocked (every gun
-with its ammo kept full, the best upgrades, $10 million, a garage of exotics with the Chiron in the bay), and never
-touches Story's progress. Screenshots go to tests/out/modes_*.png. Ends with FAILS: 0 when everything passes."""
+back. Sandbox is the game as it always was, on the progress saved as always (the apartment, the jobs, $300 for a new
+game); Story plays a save of its own (Renny's: $60 and a flatbed, its first mission from the start) and never touches
+Sandbox's progress, nor Sandbox Story's. tests/story.py tries Story's mission itself. Screenshots go to
+tests/out/modes_*.png. Ends with FAILS: 0 when everything passes."""
 import json
 
 from playwright.sync_api import sync_playwright
@@ -18,14 +19,15 @@ def check(cond, msg, info=None):
         fails.append(msg)
 
 
-STORY_SAVE = {'cash': 4321, 'mapV': 18, 'garage': [{'t': 'rally', 'c': '#ff6a1f', 'h': 1}, {'t': 'muscle', 'c': '#202226', 'h': 1}], 'homeCar': 0, 'guns': 3, 'fists': 1}
+STORY_SEED = {'cash': 77, 'mapV': 18, 'garage': [{'t': 'flatbed', 'c': '#6f8291', 'h': 1}], 'homeCar': 0, 'guns': 3, 'fists': 1, 'tips': 99, 'story': {'m': 1, 'cp': 0}}
+SANDBOX_SAVE = {'cash': 4321, 'mapV': 18, 'garage': [{'t': 'rally', 'c': '#ff6a1f', 'h': 1}, {'t': 'muscle', 'c': '#202226', 'h': 1}], 'homeCar': 0, 'guns': 3, 'fists': 1}
 
 with sync_playwright() as p:
     browser = launch(p)
     for run in ('picker', 'sandbox'):
         page = browser.new_page(viewport={'width': 1280, 'height': 760})
         page.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
-        page.add_init_script("if (!sessionStorage.getItem('seeded')) { localStorage.clear(); localStorage.setItem('port-halcyon-save-v1', %s); sessionStorage.setItem('seeded', '1'); }" % json.dumps(json.dumps(STORY_SAVE)))
+        page.add_init_script("if (!sessionStorage.getItem('seeded')) { localStorage.clear(); localStorage.setItem('port-halcyon-save-v1', %s); localStorage.setItem('port-halcyon-save-v1-story', %s); sessionStorage.setItem('seeded', '1'); }" % (json.dumps(json.dumps(SANDBOX_SAVE)), json.dumps(json.dumps(STORY_SEED))))
         goto(page, quick=False)
         page.wait_for_timeout(1500)
         ev = page.evaluate
@@ -61,34 +63,35 @@ with sync_playwright() as p:
             page.keyboard.press('ArrowLeft')
             page.keyboard.press('Enter')
             page.wait_for_timeout(900)
-            r = ev("() => ({ state: __ph.game.state, mode: __ph.game.mode, cash: __ph.save.cash, guns: __ph.save.guns, home: __ph.save.garage[__ph.save.homeCar].t, n: __ph.save.garage.length })")
+            r = ev("""() => ({ state: __ph.game.state, mode: __ph.game.mode, cash: __ph.save.cash, home: __ph.save.garage[__ph.save.homeCar].t, n: __ph.save.garage.length,
+              step: __ph.M1.S && __ph.M1.S.step, inside: __ph.INT.on, markers: __ph.game.markers.length })""")
             check(r['state'] == 'play' and r['mode'] == 'story', 'Enter on Story starts Story', r)
-            check(4321 <= r['cash'] < 4900 and r['n'] == 2 and r['guns'] == 3, 'Story plays the progress saved as always', r)
+            check(r['cash'] == 77 and r['home'] == 'flatbed' and r['n'] == 1, "Story plays its own save (Renny's)", r)
+            check(r['step'] == 'pull' and not r['inside'] and r['markers'] == 0, 'Story opens on its first mission, not in the apartment, with no jobs', r)
+            r = ev("""() => { __ph.save.cash = 555; __ph.persist(); const sb = JSON.parse(localStorage.getItem('port-halcyon-save-v1')), st = JSON.parse(localStorage.getItem('port-halcyon-save-v1-story'));
+              return { sandbox: sb && sb.cash, story: st && st.cash }; }""")
+            check(r['story'] == 555 and r['sandbox'] == SANDBOX_SAVE['cash'], "Story saves under its own key and leaves Sandbox's progress alone", r)
+            page.screenshot(path=OUT + 'modes_story_play.png')
         else:
             page.click('#play')
             page.wait_for_timeout(500)
             page.click('#msandbox')
             page.wait_for_timeout(900)
-            r = ev("""() => { const S = __ph.save, W = __ph.WEAPONS, own = W.map((w, i) => !!((S.guns >> i) & 1));
-              const car = __ph.game.cars.find(c => c.garage === S.homeCar), bay = __ph.world.places.startCar;
-              return { state: __ph.game.state, mode: __ph.game.mode, cash: S.cash, own, cheat: W.map(w => !!w.cheat), full: W.every((w, i) => !w.max || S.ammo[i] === w.max), up: [S.eng, S.tire, S.armor],
-                garage: S.garage.map(g => g.t), home: S.garage[S.homeCar].t, parked: car ? [car.type, Math.round(Math.hypot(car.x - bay.x, car.y - bay.y))] : null }; }""")
+            r = ev("""() => { const S = __ph.save, car = __ph.game.cars.find(c => c.garage === S.homeCar), bay = __ph.world.places.startCar;
+              return { state: __ph.game.state, mode: __ph.game.mode, cash: S.cash, guns: S.guns, up: [S.eng, S.tire, S.armor], garage: S.garage.map(g => g.t), inside: __ph.INT.on,
+                markers: __ph.game.markers.length, story: __ph.STORY.on, parked: car ? [car.type, Math.round(Math.hypot(car.x - bay.x, car.y - bay.y))] : null }; }""")
             check(r['state'] == 'play' and r['mode'] == 'sandbox', 'a click on Sandbox starts Sandbox', r)
-            check(r['cash'] >= 10000000, 'Sandbox has $10 million', r['cash'])
-            check(all(o or c for o, c in zip(r['own'], r['cheat'])) and r['full'], 'every gun but the cheat is owned, with its ammo full', r)
-            check(r['up'] == [3, 3, 3], 'the upgrades are at their best', r['up'])
-            check('chiron' in r['garage'] and r['home'] == 'chiron' and r['parked'] and r['parked'][0] == 'chiron' and r['parked'][1] < 40, 'a garage of exotics, the Chiron waiting in the bay', r)
-            # (the ammo is kept full)
-            r = ev("""() => { const W = __ph.WEAPONS, i = W.findIndex(w => w.name === 'SMG'), S = __ph.save; S.ammo[i] = 3; __ph.tick(80, 33); return { i, ammo: S.ammo[i], max: W[i].max }; }""")
-            check(r['ammo'] == r['max'], 'a used gun is filled up again', r)
-            # (its own save; Story's, seeded at the start of this page, untouched)
-            r = ev("""() => { __ph.save.cash = 12345678; __ph.persist(); const st = JSON.parse(localStorage.getItem('port-halcyon-save-v1')), sb = JSON.parse(localStorage.getItem('port-halcyon-save-v1-sandbox'));
-              return { story: st && st.cash, sandbox: sb && sb.cash, sbGarage: sb && sb.garage.length }; }""")
-            check(r['sandbox'] == 12345678 and r['story'] == STORY_SAVE['cash'], 'Sandbox saves under its own key and leaves Story\'s progress alone', r)
-            # (Reset progress in Sandbox: a new sandbox, everything unlocked again)
+            check(SANDBOX_SAVE['cash'] <= r['cash'] < SANDBOX_SAVE['cash'] + 600 and r['garage'] == ['rally', 'muscle'] and r['guns'] == 3 and r['up'] == [0, 0, 0], 'Sandbox plays the progress saved as always, nothing unlocked (a badge may pay on arrival)', r)
+            check(r['inside'] and r['markers'] > 0 and not r['story'], 'Sandbox starts in your apartment, with the jobs', r)
+            check(r['parked'] and r['parked'][0] == 'rally' and r['parked'][1] < 40, 'your car waits in the bay', r)
+            # (its progress under the old key; Story's, seeded at the start of this page, untouched)
+            r = ev("""() => { __ph.save.cash = 12345; __ph.persist(); const sb = JSON.parse(localStorage.getItem('port-halcyon-save-v1')), st = JSON.parse(localStorage.getItem('port-halcyon-save-v1-story'));
+              return { sandbox: sb && sb.cash, story: st && st.cash }; }""")
+            check(r['sandbox'] == 12345 and r['story'] == STORY_SEED['cash'], "Sandbox saves under the old key and leaves Story's progress alone", r)
+            # (Reset progress in Sandbox: a new game, $300)
             r = ev("""() => { __ph.pauseGame(); const b = document.getElementById('reset'); b.click(); b.click(); const S = __ph.save; __ph.resumeGame();
-              return { cash: S.cash, up: [S.eng, S.tire, S.armor], home: S.garage[S.homeCar].t, story: JSON.parse(localStorage.getItem('port-halcyon-save-v1')).cash }; }""")
-            check(r['cash'] >= 10000000 and r['up'] == [3, 3, 3] and r['home'] == 'chiron' and r['story'] == STORY_SAVE['cash'], 'Reset progress in Sandbox starts a new sandbox, still unlocked, and leaves Story alone', r)
+              return { cash: S.cash, up: [S.eng, S.tire, S.armor], garage: S.garage.map(g => g.t), story: JSON.parse(localStorage.getItem('port-halcyon-save-v1-story')).cash }; }""")
+            check(r['cash'] == 300 and r['up'] == [0, 0, 0] and r['garage'] == ['rally'] and r['story'] == STORY_SEED['cash'], 'Reset progress in Sandbox starts a new game at $300, and leaves Story alone', r)
             page.screenshot(path=OUT + 'modes_sandbox_play.png')
         err = ev("() => window.__phErr ? String(window.__phErr) : null")
         if err:

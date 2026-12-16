@@ -97,9 +97,11 @@ class Car {
     if (s.tracked) { tankDrive(this, dt, u, v, dragS); return; }
     const P = this.player, alive = this.health > 0 && !this.dead;
     this.boosting = P && alive && this.inBoost && this.inThr > 0 && game.boost > 0.01;
-    const accel = s.accel * (P ? 1 + 0.12 * save.eng : 1) * (this.boosting ? 1.6 : 1);
-    const vmax = s.vmax * (P ? 1 + 0.07 * save.eng : 1) * (this.boosting ? 1.18 : 1);
-    const grip = s.grip * gripM * (P ? 1 + 0.07 * save.tire : 1);
+    // (a load on the back makes it slower to pick up, slower at the top and looser in the corners: c.load, Story's flatbed)
+    const ld = this.load || 0;
+    const accel = s.accel * (P ? 1 + 0.12 * save.eng : 1) * (this.boosting ? 1.6 : 1) * (1 - 0.38 * ld);
+    const vmax = s.vmax * (P ? 1 + 0.07 * save.eng : 1) * (this.boosting ? 1.18 : 1) * (1 - 0.16 * ld);
+    const grip = s.grip * gripM * (P ? 1 + 0.07 * save.tire : 1) * (1 - 0.14 * ld);
     // steering, softer at speed
     const lim = s.steer / (1 + Math.abs(u) / 210);
     const rate = 3 + 2.5 * (1 - Math.min(1, Math.abs(u) / 300));

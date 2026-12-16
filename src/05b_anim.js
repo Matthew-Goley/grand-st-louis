@@ -116,6 +116,8 @@ const UPPER = {
   easy(q, a, v) { const s = 0.08 * Math.sin(a.t * 3); setArm(q, 0, 0.7 + s, 0.2, -0.1, 1.7); setArm(q, 1, 0.7 - s, 0.2, -0.1, 1.7); q[PQ.HP] = -0.12; q[PQ.SP] = -0.06; },
   cuff(q, a, v) { setArm(q, 0, 0.9, -0.3, -0.7, 0.4); setArm(q, 1, 0.9, -0.3, -0.7, 0.4); q[PQ.SP] = 0.28; q[PQ.HP] = 0.25; },
   carry(q, a, v) { setArm(q, 1, 0.08, 0.12, 0, 0.3); },
+  // a stack of bricks held in front at the chest, both hands under it (Story, 09f_mission1.js)
+  haul(q, a, v) { setArm(q, 0, 0.95, -0.3, -0.35, 1.35); setArm(q, 1, 0.95, -0.3, -0.35, 1.35); q[PQ.SP] = -0.04; q[PQ.HP] = 0.08; },
 };
 const CLIP = {
   idle: { f: idlePose },
@@ -228,6 +230,20 @@ const CLIP = {
   } },
   // standing ready with a pistol out, or a cop holding someone (the arms come from UPPER)
   stand: { f: idlePose },
+  // sitting on a chair: thighs level, shins straight down, hands in the lap (the lowest point, the feet, stays on
+  // the ground, so the seat is at knee height)
+  sit: { f(q, a, v) {
+    setLeg(q, 0, 1.5, 0.14, 1.55, 0); setLeg(q, 1, 1.5, 0.1, 1.55, 0); flatFeet(q);
+    setArm(q, 0, 0.6, 0.05, -0.25, 1.0); setArm(q, 1, 0.6, 0.05, -0.25, 1.0);
+    q[PQ.SP] = -0.05; q[PQ.HP] = 0.05 + 0.03 * Math.sin(a.t * 0.5); q[PQ.HY] = 0.22 * wob(a.t * 0.15 + v.seed);
+  } },
+  // prying at a wall with a crowbar held in both hands, braced; a.k is a pull, 1 at its height easing back to 0
+  pry: { f(q, a, v) {
+    const k = a.k || 0;
+    setLeg(q, 0, 0.32, 0.12, 0.5 + 0.1 * k, 0); setLeg(q, 1, -0.18, 0.1, 0.22, 0); flatFeet(q);
+    setArm(q, 1, 1.15 - 0.15 * k, -0.28, -0.45, 0.75 - 0.35 * k); setArm(q, 0, 1.05 - 0.15 * k, -0.48, -0.4, 0.85 - 0.35 * k);
+    q[PQ.SP] = 0.2 - 0.34 * k; q[PQ.LEAN] = 0.04 - 0.12 * k; q[PQ.HP] = 0.12; q[PQ.DX] = -0.7 * k; q[PQ.SY] = 0.1;
+  }, blend: 0.12 },
 };
 
 // ---------- forward kinematics: where a point on the body ends up (for keeping the feet on the ground) ----------
@@ -335,6 +351,7 @@ function animate(o) {
   a.prop = a.wantProp;
   const aiming = (a.upC === 'aim' || a.upC === 'rifle' || a.upC === 'aim1') && a.uw > 0.5;
   a.droop += ((aiming ? 0 : 1) - a.droop) * Math.min(1, dt * 10);
+  if (o.animForce && o.animDroop !== undefined) a.droop = o.animDroop; // (a forced clip may hold its prop level: the crowbar)
   return a;
 }
 

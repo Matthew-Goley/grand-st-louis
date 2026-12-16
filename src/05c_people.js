@@ -427,4 +427,7 @@ function animPlayer(a, v, dt) {
   if (aiming && !W.melee) a.wantUp = W.len >= 13 ? 'rifle' : 'aim';
   else if (playerPointing() && W.melee) a.wantUp = 'guard';
   if (lock.t && lock.manual && !(lock.t === heli)) { const [x, y] = lockPos(lock.t); a.look = [x, y]; }
+  // (Story: the crowbar in hand, and a stack of bricks carried in both hands)
+  if (P.tool) a.wantProp = 1;
+  if (P.carry) { a.wantUp = 'haul'; a.wantProp = 0; }
 }
