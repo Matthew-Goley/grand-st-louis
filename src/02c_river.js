@@ -93,7 +93,8 @@ RIVER.splash = (x, y, k) => {
 // swimming), so the ordinary gravity is skipped
 RIVER.foot = (dt, gz) => {
   const P = player, deep = RIVER.WL - gz;
-  if (!RIVER.built || deep <= 0) { P.swim = false; P.wade = 0; return false; }
+  // (only where there is a river under you: a highway's cut can be as low as the water, and is dry)
+  if (!RIVER.built || deep <= 0 || bedAt(P.x, P.y) >= RIVER.WL - 0.2) { P.swim = false; P.wade = 0; return false; }
   // (breaking through the surface from a fall: a splash, and the water takes most of the speed)
   if (P.z > RIVER.WL - 1 && P.z + P.vz * dt <= RIVER.WL - 1 && P.vz < -60) { RIVER.splash(P.x, P.y, clamp(-P.vz / 400, 0.2, 1.4)); P.vz *= 0.2; if (deep > RIVER.SWIM) P.vz = Math.max(P.vz, -60); }
   P.wade = clamp((RIVER.WL - Math.max(P.z, gz)) / RIVER.SWIM, 0, 1);

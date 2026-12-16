@@ -121,6 +121,21 @@ with sync_playwright() as p:
         check(r['inPlane'] and r['dead'] and r['fade'], 'diving a plane hard into the river still knocks you out', r)
         ev("() => { for (let k = 0; k < 400 && __ph.game.fade; k++) __ph.tick(1, 33); }")
 
+    # ---- a highway's cut as low as the water is dry: no drag on a car, no swimming (I-70's north county cut) ----
+    r = ev("""() => { const W = __ph.world, G = __ph.game, P = __ph.player; if (P.car) __ph.toggleVehicle(); P.swim = false;
+      // the lowest point of a carriageway in a cut, away from any river
+      let cut = null; for (const e of W.edges) { if (e.kind !== 'carriage' || !e.z) continue; e.z.forEach((z, i) => { const [x, y] = e.pts[i]; if (z < __ph.RIVER.WL - 8 && z > -34 && i > 4 && __ph.bedAt(x, y) === 0 && !__ph.hwRoofAt(x, y) && (!cut || z < cut.z)) cut = { e, i, z }; }); }
+      if (!cut) return { none: true };
+      const e = cut.e, s1 = e.cum[cut.i], s0 = Math.max(0, s1 - 400), q = [0, 0, 0, 0, 0]; __ph.edgeSample(e, s0, q);
+      const c = new __ph.Car('sedan', q[0], q[1], Math.atan2(q[3], q[2]), '#33ccff'); c.touched = true; c.parked = true; c.z = __ph.groundAt(q[0], q[1], (q[4] || 0) + 5); c.vx = q[2] * 250; c.vy = q[3] * 250; G.cars.push(c);
+      let low = 1e9, slow = 1e9; for (let f = 0; f < 150; f++) { c.inThr = 1; c.inSteer = 0; c.inBrake = 0; P.x = c.x + 600; P.y = c.y + 600; __ph.tick(1); if (c.z < low) { low = c.z; } if (c.z < __ph.RIVER.WL - 2) slow = Math.min(slow, c.speed); }
+      G.cars.splice(G.cars.indexOf(c), 1);
+      P.x = e.pts[cut.i][0]; P.y = e.pts[cut.i][1]; P.z = cut.z; P.vz = 0; __ph.tick(20, 33);
+      const at = e.pts[cut.i].map(Math.round);
+      return { at, z: Math.round(cut.z), low: +low.toFixed(1), slow: Math.round(slow), swim: !!P.swim, wade: P.wade || 0, pz: +P.z.toFixed(1) }; }""")
+    check(not r.get('none') and r['low'] < -14 and r['slow'] > 150, 'a car down in a highway cut as low as the water keeps its speed (no river there)', r)
+    check(not r.get('none') and not r['swim'] and r['wade'] == 0, 'on foot in that cut you walk, not swim', r)
+
     # ---- the bridges narrow to two lanes each way ----
     r = ev("""() => { const W = __ph.world, out = {};
       for (const A of W.arches) if (A.id) out[A.id] = { narrow: !!A.narrow, half: A.half };

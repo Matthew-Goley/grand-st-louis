@@ -86,7 +86,8 @@ class Car {
     this.gv += (rise - this.gv) * 0.25;
     this.z = gz;
     // in a river: the water drags at it, and over its roof it drowns (02c_river.js)
-    if (RIVER.built && this.z < RIVER.WL - 0.5) RIVER.car(this, RIVER.WL - this.z, dt);
+    // (only where there is a river: a highway's cut can be as low as the water, and is dry)
+    if (RIVER.built && this.z < RIVER.WL - 0.5 && bedAt(this.x, this.y) < RIVER.WL - 0.2) RIVER.car(this, RIVER.WL - this.z, dt);
     const ca = Math.cos(this.a), sa = Math.sin(this.a);
     const u = this.vx * ca + this.vy * sa, v = -this.vx * sa + this.vy * ca;
     // up on a bridge or overpass the surface is road, whatever the tile underneath is (grass, water)

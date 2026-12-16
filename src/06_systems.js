@@ -417,7 +417,7 @@ function checkRamps(c) {
 }
 function onLand(c, imp) {
   // (into a river: no thud and no stunt jump; the water broke the fall, RIVER.splash, 02c_river.js)
-  if (c.z < RIVER.WL - 1) { game.jump = null; return; }
+  if (c.z < RIVER.WL - 1 && bedAt(c.x, c.y) < RIVER.WL - 0.2) { game.jump = null; return; } // (landed in a river)
   if (imp > 380) c.damage((imp - 380) * 0.07);
   if (onScreen(c.x, c.y, 60)) {
     for (let k = 0; k < 8; k++) addPart('smoke', c.x + rr(-14, 14), c.y + rr(-10, 10), rr(-40, 40), rr(-40, 40), rr(0.5, 0.9), rr(5, 9), '#cfc6b4', false, 14, 1.6);

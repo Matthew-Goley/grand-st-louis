@@ -4603,7 +4603,8 @@ RIVER.splash = (x, y, k) => {
 // swimming), so the ordinary gravity is skipped
 RIVER.foot = (dt, gz) => {
   const P = player, deep = RIVER.WL - gz;
-  if (!RIVER.built || deep <= 0) { P.swim = false; P.wade = 0; return false; }
+  // (only where there is a river under you: a highway's cut can be as low as the water, and is dry)
+  if (!RIVER.built || deep <= 0 || bedAt(P.x, P.y) >= RIVER.WL - 0.2) { P.swim = false; P.wade = 0; return false; }
   // (breaking through the surface from a fall: a splash, and the water takes most of the speed)
   if (P.z > RIVER.WL - 1 && P.z + P.vz * dt <= RIVER.WL - 1 && P.vz < -60) { RIVER.splash(P.x, P.y, clamp(-P.vz / 400, 0.2, 1.4)); P.vz *= 0.2; if (deep > RIVER.SWIM) P.vz = Math.max(P.vz, -60); }
   P.wade = clamp((RIVER.WL - Math.max(P.z, gz)) / RIVER.SWIM, 0, 1);
@@ -4769,7 +4770,8 @@ class Car {
     this.gv += (rise - this.gv) * 0.25;
     this.z = gz;
     // in a river: the water drags at it, and over its roof it drowns (02c_river.js)
-    if (RIVER.built && this.z < RIVER.WL - 0.5) RIVER.car(this, RIVER.WL - this.z, dt);
+    // (only where there is a river: a highway's cut can be as low as the water, and is dry)
+    if (RIVER.built && this.z < RIVER.WL - 0.5 && bedAt(this.x, this.y) < RIVER.WL - 0.2) RIVER.car(this, RIVER.WL - this.z, dt);
     const ca = Math.cos(this.a), sa = Math.sin(this.a);
     const u = this.vx * ca + this.vy * sa, v = -this.vx * sa + this.vy * ca;
     // up on a bridge or overpass the surface is road, whatever the tile underneath is (grass, water)
@@ -7376,7 +7378,7 @@ function checkRamps(c) {
 }
 function onLand(c, imp) {
   // (into a river: no thud and no stunt jump; the water broke the fall, RIVER.splash, 02c_river.js)
-  if (c.z < RIVER.WL - 1) { game.jump = null; return; }
+  if (c.z < RIVER.WL - 1 && bedAt(c.x, c.y) < RIVER.WL - 0.2) { game.jump = null; return; } // (landed in a river)
   if (imp > 380) c.damage((imp - 380) * 0.07);
   if (onScreen(c.x, c.y, 60)) {
     for (let k = 0; k < 8; k++) addPart('smoke', c.x + rr(-14, 14), c.y + rr(-10, 10), rr(-40, 40), rr(-40, 40), rr(0.5, 0.9), rr(5, 9), '#cfc6b4', false, 14, 1.6);
