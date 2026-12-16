@@ -2660,7 +2660,7 @@ async function genWorld(seed) {
   // far narrowed each point is; the edges made from them get two lanes below. world.narrow keeps them for the tests.
   W.narrow = [];
   {
-    const NAR_TAPER = 640, RG = 400, rGrid = new Map();
+    const NAR_TAPER = 420, RG = 400, rGrid = new Map();
     for (const q of polys) if (q.kind === 'ramp') q.pts.forEach((p, i) => { const k = Math.floor(p[1] / RG) * 100000 + Math.floor(p[0] / RG); let L = rGrid.get(k); if (!L) rGrid.set(k, L = []); L.push(p[0], p[1], q.z ? q.z[i] : 0); });
     const rampNear = (x, y, z, r) => {
       const gx = Math.floor(x / RG), gy = Math.floor(y / RG);
