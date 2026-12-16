@@ -1,6 +1,6 @@
 """Photographs each river bridge (world.arches, BRIDGE in 08b_models.js and the 08bz_br_*.js files) into contact
 sheets in tests/out/bridges/<id>.png: from the water upstream and downstream, from the air, from far across the
-river, driving over it, under it by a pier, and at dusk and at night; a double-deck (A.dd) also from each
+river, driving over it, under it by a pier, and at dusk and at night; a double-deck (A.dd, its decks at different heights) also from each
 deck and from below.
 
     python tests/bridge_photo.py [id ...]     (blanchette, musial, chainrocks, boone, poplar; all by default)
@@ -36,7 +36,7 @@ with sync_playwright() as p:
       let L = 0; for (let k = 1; k < n; k++) L += Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]);
       const tx = (z[0] - a[0]) / L, ty = (z[1] - a[1]) / L;
       // (on a double-deck: points on each deck's line, a share of the way along, and each deck's height)
-      const deck = A.dd ? f => { const k = Math.min(n - 2, Math.floor(f * (n - 1))), a = P[Math.max(0, k - 1)], b = P[k + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;
+      const deck = A.dd && A.dd.zE.some((z, i) => Math.abs(z - A.dd.zW[i]) > 10) ? f => { const k = Math.min(n - 2, Math.floor(f * (n - 1))), a = P[Math.max(0, k - 1)], b = P[k + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;
         return { e: [P[k][0] + nx * A.dd.dE[k], P[k][1] + ny * A.dd.dE[k]], w: [P[k][0] + nx * A.dd.dW[k], P[k][1] + ny * A.dd.dW[k]], zE: A.dd.zE[k], zW: A.dd.zW[k] }; } : null;
       return { i, id: A.id || ('bridge' + i), x: m[0], y: m[1], tx, ty, L, zd: Math.max(...A.z), half: A.half, narrow: !!A.narrow, wl: __ph.RIVER.WL,
         dd: deck ? [deck(0.04), deck(0.3), deck(0.55), deck(0.8)] : null }; })""")
