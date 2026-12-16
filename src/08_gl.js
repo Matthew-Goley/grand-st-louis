@@ -381,6 +381,7 @@ void main() {
     float st = vX.z > 1.5 ? vX.z - 1.0 : 0.0, typ;
     if (st > 0.0 && vTag == 5.0 && abs(up) < 0.2) typ = mod(st, 16.0);
     else if (st > 0.0 && vTag == 7.0 && up > 0.2 && up < 0.82) typ = floor(st / 16.0) + 9.0;
+    else if (vTag == 14.0) typ = 9.0; // (a bridge's painted steel, bridgePaint in 08b_models.js)
     else {
       typ = surfGuess(alb, up, m, kind1, sd);
       // (on a designed building, a part in a colour of its own, not its wall's or trim's, is painted unless it is

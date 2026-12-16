@@ -35,6 +35,7 @@ ORDER = [
     '08bx_exotics.js',     # the exotic cars sold at the car stores: real stats, prices (CAR_SHOP), blocky models
     '08bz_br_blanchette.js',  # the Blanchette Memorial Bridge: I-70's twin truss bridges over the Missouri (BRIDGE.blanchette, and the steel kit the other bridges use)
     '08bz_br_boone.js',       # the Daniel Boone Bridge: I-64's truss and girder bridges over the Missouri (BRIDGE.boone)
+    '08bz_br_poplar.js',      # the Poplar Street Bridge: I-64 and I-55's double-deck box girder bridge over the Mississippi (BRIDGE.poplar)
     '08e_stl_kit.js',      # the kit the real St. Louis buildings are modelled with (STL, FACADE, stlKit)
     '08f_stl_towers.js',   # downtown's tallest towers
     '08g_stl_towers2.js',  # more downtown and Central West End towers

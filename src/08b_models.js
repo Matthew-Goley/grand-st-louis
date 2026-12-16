@@ -1944,6 +1944,14 @@ function addDeck(mbAt, e) {
 // (e.fillW further out each side), 2 concrete walls straight down from the deck's edge; and where a run of fill
 // stops short of the ground, a concrete abutment wall across its end
 const FILL_COL = { grass: [78, 116, 58], toe: [72, 108, 54], wall: [178, 174, 164], abut: [168, 164, 154] };
+// a real bridge's steel is painted (part kind 14): the buildings' materials (08a_surf.js) would otherwise guess
+// concrete or stone from its grey. Every plain part a bridge's model added is steel unless it is concrete's warm
+// grey (red at least 8 over blue, as every bridge file's concrete is); n0 each chunk's vertex count before it
+function bridgePaint(mbs, n0) {
+  mbs.forEach((mb, k) => {
+    for (let v = n0[k]; v < mb.n; v++) { const ob = v * 44; if (mb.b[ob + 15] || mb.u[ob + 19] > 1) continue; if (mb.u[ob + 16] - mb.u[ob + 18] < 8) mb.b[ob + 15] = 14; }
+  });
+}
 function addFill(mbAt, e, Lft, Rgt) {
   const P = e.pts, z = e.z, n = P.length, F = e.fill, Wd = e.fillW;
   const nrm = i => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; };
@@ -2190,7 +2198,14 @@ function buildCity() {
     }
   }
   // (a bridge with its own model draws itself, BRIDGE; the rest are the plain arch or cable-stayed ones)
-  for (const A of Wd.arches || []) { const B = A.id && BRIDGE[A.id]; if (B && B.build) { try { B.build(mbs, cid, top, A); } catch (err) { console.error('bridge model failed:', A.id, err); addArchBridge(mbs, cid, top, A); } } else (A.style && A.style !== 'arch' ? addCableBridge : addArchBridge)(mbs, cid, top, A); }
+  for (const A of Wd.arches || []) {
+    const B = A.id && BRIDGE[A.id];
+    if (B && B.build) {
+      const n0 = mbs.map(mb => mb.n);
+      try { B.build(mbs, cid, top, A); } catch (err) { console.error('bridge model failed:', A.id, err); addArchBridge(mbs, cid, top, A); continue; }
+      bridgePaint(mbs, n0);
+    } else (A.style && A.style !== 'arch' ? addCableBridge : addArchBridge)(mbs, cid, top, A);
+  }
   // each piece of a deck or a sunken road goes in the chunk it is in, so long ones are not culled with a far chunk
   const mbAt = (x, y) => { const k = cid(x, y); top[k] = Math.max(top[k], 60); return mbs[k]; };
   for (const e of Wd.edges) if (e.z) { addDeck(mbAt, e); if (e.z.some(v => v < -0.5)) addTrench(mbAt, e); }
