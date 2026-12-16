@@ -10710,12 +10710,12 @@ void main() {
   vec3 w = mix(c, uSkyRefl, clamp(fr * 0.75, 0.0, 0.85));
   // the sun's glint: sparkles off small ripples riding on the swell (faded out with distance, where a pixel spans
   // several ripples and they would shimmer), and a broad soft sheen off the swell itself, the sun's path far off
-  float rk = 1.0 - smoothstep(0.8, 3.5, length(fwidth(q)));
+  float rk = 1.0 - smoothstep(0.25, 1.1, length(fwidth(q)));
   vec2 r = vec2(0.6, 0.35) * cos(q.x * 0.6 + q.y * 0.35 + tm * 3.7) + vec2(-0.3, 0.7) * cos(-q.x * 0.3 + q.y * 0.7 + tm * 4.3)
     + vec2(0.9, -0.5) * cos(q.x * 0.9 - q.y * 0.5 + tm * 5.1) * 0.6 + vec2(0.45, 1.1) * cos(q.x * 0.45 + q.y * 1.1 - tm * 4.7) * 0.5;
   vec3 rn = normalize(wn + vec3(-r.x, 0.0, -r.y) * 0.09 * rk);
   vec3 h = normalize(v + uSunDir);
-  w += uSunCol * (pow(max(dot(rn, h), 0.0), 700.0) * 3.2 * rk + pow(max(dot(wn, h), 0.0), 60.0) * 0.32) * sh;
+  w += uSunCol * (pow(max(dot(rn, h), 0.0), 700.0) * 2.6 * rk * rk + pow(max(dot(wn, h), 0.0), 60.0) * 0.32) * sh;
   w += lmAt(vWP) * 0.25 * alb;
   // (a pale line of foam where it laps the bank, moving with the waves)
   float foam = (1.0 - smoothstep(0.0, 1.6, depth)) * (0.55 + 0.45 * sin(tm * 2.0 + q.x * 0.08 + q.y * 0.05));
@@ -14956,6 +14956,492 @@ BRIDGE.poplar = {
     }
   },
 };
+// ---------- the Stan Musial Veterans Memorial Bridge: I-70 over the Mississippi (BRIDGE.musial) ----------
+// The real one (MoDOT and IDOT; HNTB designed it, the Massman, Traylor and Alberici joint venture built the main
+// span; opened 9 February 2014):
+// - a cable-stayed main unit about 2,772 ft long: a 1,500 ft main span (the third longest cable-stayed span in the
+//   United States when it opened) between two back spans of about 636 ft (635.75 and 637.75 ft), on long approaches
+// - two concrete "delta" pylons rising about 400 ft over the river, A-shaped: two legs from the river piers,
+//   straddling the deck and leaning in to join in a single head; each river pier stands on six drilled shafts
+//   11 ft 6 in across
+// - 68 pairs of stays, 34 pairs on each pylon, in a semi-fan: two inclined planes, from the two sides of the head
+//   down to the two edges of the deck, 17 stays in each plane on each side of a pylon (136 stays in all)
+// - a steel edge girder composite deck: steel plate girders along both edges, floor beams across between them and
+//   a stringer down the middle, under a concrete deck; four lanes (two each way) with shoulders
+// - light grey concrete pylons, lit at night, and white stays; the steel's paint was not found (grey here)
+// How it is fitted to the game's road (A in world.arches, brAt in 08b_models.js):
+// - the cable-stayed unit fills the crossing, from an anchor pier on each bank, split in the real proportions
+//   (back : main : back = 636 : 1500 : 636); the map squeezes lengths about six times more than widths, so the towers
+//   cannot keep the real span to height ratio and still be slender A's straddling a deck at its real width: they
+//   stand about 410 over the water (the real 400 ft at about the landmarks' scale of heights), and the stays fan
+//   down more steeply than the real ones
+// - the legs stand clear of the deck (well outside the parapets) and lean in over it only above the height of a
+//   truck: nothing stands over the lanes below 60 units over the deck, nor over the shoulders below 40; the head is
+//   over the median, far above
+// - the road system draws the deck surface, its lines, the parapets and the median barrier; this draws the steel
+//   under it, the towers, stays and anchors, the piers, the lights, and makes the towers and piers solid
+BRIDGE.musial = (() => {
+  const CON = [208, 206, 199], CON2 = [190, 188, 181], FOOT = [168, 165, 158], STEEL = [172, 179, 185], STEEL2 = [150, 157, 164],
+    STAY = [238, 240, 241], PIPE = [128, 134, 140], DARK = [64, 68, 72], LAMP = [255, 236, 198], RED = [255, 44, 30], GREEN = [70, 255, 120];
+  // the towers (heights are absolute; the deck is at about 40, the water at RIVER.WL)
+  const TW = {
+    zs: 10,           // the lower strut's middle, under the deck (the legs bend there)
+    zh: 300,          // where the legs' inner faces meet and the head begins
+    zt: 400,          // the head's top (then a cornice and a pointed cap)
+    oB: 161, haB: 14, hlB: 12,   // a leg at the footing: offset from the middle line, half size along and across
+    oS: 158, haS: 13, hlS: 11,   // at the strut
+    haH: 11.5, hlH: 10,          // where the legs meet (centred hlH out, so the inner faces touch)
+    haT: 9.5, hlT: 12,           // the head's top
+  };
+  const NS = 17; // stays a side in each plane
+
+  // ----- small geometry helpers (map x, height, map y) -----
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const nrm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const cen = R => { const c = [0, 0, 0]; for (const p of R) { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; } return mul(c, 1 / R.length); };
+  const triF = (mb, p0, p1, p2, want, c, m) => { if (dot(cross(sub(p1, p0), sub(p2, p0)), want) >= 0) mb.tri(p0, p1, p2, c, m); else mb.tri(p0, p2, p1, c, m); };
+  // a solid between two rings of corners (same count, in order round), its sides facing out; caps 1 bottom, 2 top
+  const prism = (mb, R0, R1, c, m, caps) => {
+    const n = R0.length, c0 = cen(R0), c1 = cen(R1), cm = mul(add(c0, c1), 0.5);
+    for (let k = 0; k < n; k++) { const k1 = (k + 1) % n, fm = cen([R0[k], R0[k1], R1[k1], R1[k]]); quadFacing(mb, R0[k], R0[k1], R1[k1], R1[k], sub(fm, cm), c, m); }
+    if (caps & 1) for (let k = 0; k < n; k++) triF(mb, c0, R0[k], R0[(k + 1) % n], sub(c0, c1), c, m);
+    if (caps & 2) for (let k = 0; k < n; k++) triF(mb, c1, R1[k], R1[(k + 1) % n], sub(c1, c0), c, m);
+  };
+  // a thin square tube from P to Q, r either side of its line (a stay, a pipe, a brace)
+  const tube = (mb, P, Q, r, c, m) => {
+    const d = nrm(sub(Q, P)); let u = cross(d, [0, 1, 0]); if (Math.hypot(u[0], u[1], u[2]) < 0.2) u = cross(d, [1, 0, 0]); u = nrm(u); const v = cross(d, u);
+    const D = [add(u, v), sub(v, u), mul(add(u, v), -1), sub(u, v)], O = [v, mul(u, -1), mul(v, -1), u];
+    for (let k = 0; k < 4; k++) { const k1 = (k + 1) % 4; quadFacing(mb, add(P, mul(D[k], r)), add(P, mul(D[k1], r)), add(Q, mul(D[k1], r)), add(Q, mul(D[k], r)), O[k], c, m); }
+  };
+  // a point in the frame of the line at q (from brAt's at(s)): a along it, o to its right, at height h
+  const F = (q, a, o, h) => [q[0] + q[5] * a + q[2] * o, h, q[1] + q[6] * a + q[3] * o];
+  // a ring round (a, o) in that frame, at height h: a rectangle ha along by hl across with its corners cut off
+  const ring8 = (q, a, o, h, ha, hl, ch) => { const c = ch === undefined ? Math.min(ha, hl) * 0.3 : ch; return [[ha, hl - c], [ha - c, hl], [c - ha, hl], [-ha, hl - c], [-ha, c - hl], [c - ha, -hl], [ha - c, -hl], [ha, c - hl]].map(([x, y]) => F(q, a + x, o + y, h)); };
+  const ring4 = (q, a0, a1, o0, o1, h) => [F(q, a0, o0, h), F(q, a1, o0, h), F(q, a1, o1, h), F(q, a0, o1, h)];
+  // a box in the frame of q
+  const boxF = (mb, q, a0, a1, o0, o1, h0, h1, c, m) => prism(mb, ring4(q, a0, a1, o0, o1, h0), ring4(q, a0, a1, o0, o1, h1), c, m, 3);
+  // a convex outline in the cross-section (pairs of offset and height) drawn out from a0 to a1 along the frame of q
+  const extrude = (mb, q, a0, a1, poly, c, m) => prism(mb, poly.map(([o, h]) => F(q, a0, o, h)), poly.map(([o, h]) => F(q, a1, o, h)), c, m, 3);
+  // the riverbed (or the ground) under a point of that frame
+  const bedF = (q, a, o) => { const p = F(q, a, o, 0); return bedAt(p[0], p[2]); };
+
+  // ----- the layout along the crossing -----
+  const plan = A => {
+    const B = brAt(A), L = B.L, sA = 20, sB = L - 20, u = sB - sA, back = u * 636.75 / 2773.5;
+    return { at: B.at, c: B.c, L, sA, sB, T: [sA + back, sB - back], back, main: u - 2 * back };
+  };
+  // a leg's section at height z: [offset of its middle from the line (outward), half along, half across]
+  const legAt = z => {
+    if (z <= TW.zs) { const t = clamp((z - RIVER.WL - 3) / (TW.zs - RIVER.WL - 3), 0, 1); return [lerp(TW.oB, TW.oS, t), lerp(TW.haB, TW.haS, t), lerp(TW.hlB, TW.hlS, t)]; }
+    const t = clamp((z - TW.zs) / (TW.zh - TW.zs), 0, 1); return [lerp(TW.oS, TW.hlH, t), lerp(TW.haS, TW.haH, t), lerp(TW.hlS, TW.hlH, t)];
+  };
+  const headAt = z => { const t = clamp((z - TW.zh) / (TW.zt - TW.zh), 0, 1); return [lerp(TW.haH, TW.haT, t), lerp(TW.hlH * 2, TW.hlT, t)]; };
+  // the stays of one tower: for each, its anchor on the deck and in the head (dir +1 toward the main span's side of s)
+  const stays = (P, ti) => {
+    const sT = P.T[ti], mainDir = ti === 0 ? 1 : -1, qT = P.at(sT), out = [];
+    const za0 = TW.zh + 16, za1 = TW.zt - 6;
+    for (const sd of [-1, 1]) for (const dir of [1, -1]) {
+      const toMain = dir === mainDir, reach = toMain ? P.main / 2 - 10 : P.back - 8, d0 = 38;
+      for (let j = 0; j < NS; j++) {
+        const s = sT + dir * (d0 + j * (reach - d0) / (NS - 1)), q = P.at(s), z = za0 + j * (za1 - za0) / (NS - 1), hl = headAt(z)[1];
+        out.push({ s, sd, dir, j, deck: F(q, 0, sd * 122, q[4] - 2.5), head: F(qT, dir * 3.5, sd * (hl + 0.2), z), q });
+      }
+    }
+    return out;
+  };
+
+  function build(mbs, cid, top, A) {
+    const P = plan(A), { at, L } = P;
+    let n0 = 0; for (const mb of mbs) n0 += mb.n;
+    const mbAt = (x, y, h) => { const k = cid(x, y); if (h > top[k]) top[k] = h; return mbs[k]; };
+    const mq = (q, h) => mbAt(q[0], q[1], h);
+    // a long piece along the deck from s0 to s1, between offsets o0 and o1 and heights h0, h1 over the deck's
+    // surface, split at the line's points so it follows the deck's slope; skip: faces left out (t top, b bottom)
+    const run = (s0, s1, o0, o1, h0, h1, c, m, skip) => {
+      if (o0 > o1) { const t = o0; o0 = o1; o1 = t; }
+      const st = [s0]; for (const s of P.c) if (s > s0 + 0.5 && s < s1 - 0.5) st.push(s); st.push(s1);
+      const rg = s => { const q = at(s); return [F(q, 0, o0, q[4] + h0), F(q, 0, o1, q[4] + h0), F(q, 0, o1, q[4] + h1), F(q, 0, o0, q[4] + h1), q]; };
+      const sk = skip || '';
+      let R0 = rg(st[0]);
+      for (let i = 1; i < st.length; i++) {
+        const R1 = rg(st[i]), q = R0[4], n = [q[2], 0, q[3]], mb = mq(q, R0[2][1] + 4);
+        if (!sk.includes('b')) quadFacing(mb, R0[0], R0[1], R1[1], R1[0], [0, -1, 0], c, m);
+        if (!sk.includes('t')) quadFacing(mb, R0[3], R0[2], R1[2], R1[3], [0, 1, 0], c, m);
+        quadFacing(mb, R0[0], R1[0], R1[3], R0[3], mul(n, -1), c, m);
+        quadFacing(mb, R0[1], R1[1], R1[2], R0[2], n, c, m);
+        if (i === 1) quadFacing(mb, R0[0], R0[1], R0[2], R0[3], [-q[5], 0, -q[6]], c, m);
+        if (i === st.length - 1) quadFacing(mb, R1[0], R1[1], R1[2], R1[3], [q[5], 0, q[6]], c, m);
+        R0 = R1;
+      }
+    };
+
+    // ----- the deck's steel: two edge girders, floor beams across, a stringer down the middle -----
+    // (from the anchor pier on one bank to the other's: past them the deck is the approach's, on the road's own columns)
+    const e0 = P.sA - 7, e1 = P.sB + 7;
+    for (const sd of [-1, 1]) {
+      run(e0, e1, sd * 107.4, sd * 115, -9.6, -8, STEEL, 0, 't');          // top flange, under the concrete
+      run(e0, e1, sd * 110.9, sd * 112.3, -20.6, -9.6, STEEL, 0, 'tb');    // web
+      run(e0, e1, sd * 107.2, sd * 115.6, -22.2, -20.6, STEEL, 0);         // bottom flange
+    }
+    run(e0, e1, -0.7, 0.7, -14.5, -8, STEEL2, 0, 't');
+    run(e0, e1, -2.6, 2.6, -15.4, -14.5, STEEL2, 0);
+    for (let s = e0 + 1; s < e1; s += (e1 - e0 - 2) / Math.round((e1 - e0) / 15)) {
+      const q = at(s), z = q[4], mb = mq(q, z);
+      // a floor beam: deeper in the middle, its web and bottom flange
+      for (const sd of [-1, 1]) {
+        const R0 = [F(q, -0.5, 0, z - 8), F(q, 0.5, 0, z - 8), F(q, 0.5, 0, z - 18.4), F(q, -0.5, 0, z - 18.4)], R1 = [F(q, -0.5, sd * 110.9, z - 8), F(q, 0.5, sd * 110.9, z - 8), F(q, 0.5, sd * 110.9, z - 16.6), F(q, -0.5, sd * 110.9, z - 16.6)];
+        prism(mb, R0, R1, STEEL2, 0, 0);
+        const B0 = [F(q, -2.3, 0, z - 19.2), F(q, 2.3, 0, z - 19.2), F(q, 2.3, 0, z - 18.4), F(q, -2.3, 0, z - 18.4)], B1 = [F(q, -2.3, sd * 110.9, z - 17.4), F(q, 2.3, sd * 110.9, z - 17.4), F(q, 2.3, sd * 110.9, z - 16.6), F(q, -2.3, sd * 110.9, z - 16.6)];
+        prism(mb, B0, B1, STEEL2, 0, 0);
+        // the edge girder's stiffener where the floor beam meets it, on its outer face
+        boxF(mb, q, -0.55, 0.55, sd * 112.3, sd * 114.9, z - 20.6, z - 9.6, STEEL, 0);
+      }
+    }
+    // the deck's ends: the expansion joints over the anchor piers (steel finger plates across the lanes)
+    for (const s of [P.sA, P.sB]) { const q = at(s); quadFacing(mq(q, q[4]), F(q, -1.6, -111, q[4] + 0.3), F(q, 1.6, -111, q[4] + 0.3), F(q, 1.6, 111, q[4] + 0.3), F(q, -1.6, 111, q[4] + 0.3), [0, 1, 0], [96, 98, 102], 0); }
+
+    // ----- the anchor piers on each bank: two columns under a cross beam, the girders on bearings -----
+    for (const s of [P.sA, P.sB]) {
+      const q = at(s), z = q[4], cb = z - 22.2 - 1.6, mb = mq(q, z);
+      for (const sd of [-1, 1]) {
+        const g = Math.min(bedF(q, 0, sd * 72), 0) - 3;
+        prism(mb, ring8(q, 0, sd * 72, g, 8, 9, 2.5), ring8(q, 0, sd * 72, cb - 7.5, 7, 8, 2.2), CON2, 0, 2);
+        boxF(mb, q, -4.2, 4.2, sd * 108.4, sd * 114.8, cb, cb + 1.6, DARK, 0);
+      }
+      boxF(mb, q, -8, 8, -122, 122, cb - 8, cb, CON2, 0);
+    }
+
+    // ----- the towers -----
+    for (let ti = 0; ti < 2; ti++) {
+      const sT = P.T[ti], q = at(sT), zd = q[4], hTop = TW.zt + 22, mb = mq(q, hTop + 10);
+      const ft = RIVER.WL + 3;
+      for (const sd of [-1, 1]) {
+        // the footing in the river, on its drilled shafts (out of sight under it), its top just above the water
+        const fo = sd * (TW.oB + 2), gb = Math.min(bedF(q, 0, fo), RIVER.WL - 20) - 4;
+        prism(mb, ring8(q, 0, fo, gb, 34, 27, 10), ring8(q, 0, fo, ft, 34, 27, 10), FOOT, 0, 2);
+        // a fender round its top: a dark band just above the water where the river has stained it
+        prism(mb, ring8(q, 0, fo, RIVER.WL - 0.5, 34.4, 27.4, 10.1), ring8(q, 0, fo, RIVER.WL + 1.6, 34.4, 27.4, 10.1), [128, 122, 112], 0, 0);
+        // the leg: from the footing to the strut nearly upright, then leaning in to meet the other in the head
+        const Z = [ft, TW.zs, 120, 210, TW.zh];
+        for (let k = 0; k + 1 < Z.length; k++) {
+          const a = legAt(Z[k]), b = legAt(Z[k + 1]);
+          prism(mb, ring8(q, 0, sd * a[0], Z[k], a[1], a[2]), ring8(q, 0, sd * b[0], Z[k + 1], b[1], b[2]), CON, 17, 0);
+        }
+        // a pair of floodlights on the footing, lighting the leg
+        for (const a of [-22, 22]) boxF(mb, q, a - 2.5, a + 2.5, fo - sd * 18 - 2, fo - sd * 18 + 2, ft, ft + 2.6, LAMP, 2);
+        // a red aviation light half way up the leg, on its outer face
+        const m = legAt(175);
+        boxF(mb, q, -1.4, 1.4, sd * (m[0] + m[2]), sd * (m[0] + m[2] + 1.8), 174, 177, RED, 16);
+        // the girder's bearing on the strut
+        boxF(mb, q, -4.5, 4.5, sd * 108.2, sd * 115, zd - 23.8, zd - 22.2, DARK, 0);
+      }
+      // the lower strut: a box beam between the legs under the deck, carrying the edge girders
+      const ls = legAt(TW.zs);
+      prism(mb, ring4(q, -11, 11, -ls[0], ls[0], zd - 37), ring4(q, -11, 11, -ls[0], ls[0], zd - 23.8), CON2, 17, 3);
+      // the head: one shaft from where the legs meet, narrowing to its top, a cornice and a pointed cap
+      const h0 = headAt(TW.zh), h1 = headAt(TW.zt);
+      prism(mb, ring8(q, 0, 0, TW.zh, h0[0], h0[1], 3), ring8(q, 0, 0, TW.zt, h1[0], h1[1], 2.6), CON, 17, 0);
+      prism(mb, ring8(q, 0, 0, TW.zt, h1[0] + 1.2, h1[1] + 1.2, 3), ring8(q, 0, 0, TW.zt + 3.5, h1[0] + 1.2, h1[1] + 1.2, 3), CON2, 17, 1);
+      prism(mb, ring8(q, 0, 0, TW.zt + 3.5, h1[0] + 0.4, h1[1] + 0.4, 2.6), ring8(q, 0, 0, TW.zt + 19, 1.6, 1.6, 0.5), CON, 17, 2);
+      // the anchorage zone: a slightly proud panel down each side of the head where the stays come in
+      for (const sd of [-1, 1]) {
+        const za = TW.zh + 10, zb = TW.zt - 2, ha = headAt(za), hb = headAt(zb);
+        prism(mb, [F(q, -6, sd * ha[1], za), F(q, 6, sd * ha[1], za), F(q, 6, sd * (ha[1] + 0.8), za), F(q, -6, sd * (ha[1] + 0.8), za)],
+          [F(q, -5, sd * hb[1], zb), F(q, 5, sd * hb[1], zb), F(q, 5, sd * (hb[1] + 0.8), zb), F(q, -5, sd * (hb[1] + 0.8), zb)], CON2, 17, 3);
+      }
+      // aviation lights: two red lamps on a short mast at the very top
+      boxF(mb, q, -0.5, 0.5, -0.5, 0.5, TW.zt + 19, TW.zt + 23, PIPE, 0);
+      boxF(mb, q, -1.3, 1.3, -1.3, 1.3, TW.zt + 23, TW.zt + 25.4, RED, 16);
+      for (const sd of [-1, 1]) boxF(mb, q, -1.2, 1.2, sd * (h1[1] + 1.2), sd * (h1[1] + 3), TW.zt - 1, TW.zt + 1.6, RED, 16);
+
+      // ----- the stays: a white sheathed strand from the head to an anchor bracket on the edge girder, its
+      // steel guide pipe and damper at the deck end -----
+      for (const S of stays(P, ti)) {
+        const sm = mq(S.q, S.head[1]), d = nrm(sub(S.head, S.deck));
+        tube(sm, S.deck, S.head, 0.9, STAY, 17); // (lit at night like the towers, material 17)
+        tube(sm, sub(S.deck, mul(d, 1.5)), add(S.deck, mul(d, 9)), 1.35, PIPE, 0);
+        const dp = add(S.deck, mul(d, 9));
+        tube(sm, dp, add(dp, mul(d, 1.6)), 1.75, STEEL2, 0);
+        // the anchor bracket: a steel plate out from the edge girder's web under the stay, its underside sloping
+        const o = S.sd, z = S.q[4];
+        extrude(sm, S.q, -0.7, 0.7, [[o * 112.3, z - 3.6], [o * 123.2, z - 3.6], [o * 123.2, z - 4.8], [o * 115.5, z - 9.4], [o * 112.3, z - 9.4]], STEEL, 0);
+        boxF(sm, S.q, -1.8, 1.8, o * 119.6, o * 124.2, z - 3.6, z - 2.4, STEEL, 0);
+      }
+    }
+
+    // ----- lights: twin-armed poles on the median barrier, and the river's navigation lights on the girders -----
+    for (let s = P.sA + 40; s < P.sB - 20; s += 112) {
+      const q = at(s), z = q[4], mb = mq(q, z + 52);
+      if (P.T.some(t => Math.abs(s - t) < 30)) continue;
+      boxF(mb, q, -1.6, 1.6, -1.6, 1.6, z + 12, z + 13, PIPE, 0);
+      boxF(mb, q, -0.8, 0.8, -0.8, 0.8, z + 13, z + 49, PIPE, 0);
+      for (const sd of [-1, 1]) {
+        tube(mb, F(q, 0, 0, z + 47.5), F(q, 0, sd * 12, z + 49.5), 0.45, PIPE, 0);
+        boxF(mb, q, -1.5, 1.5, sd * 10.5, sd * 16, z + 48.6, z + 50.2, [96, 100, 104], 0);
+        boxF(mb, q, -1.2, 1.2, sd * 10.8, sd * 15.7, z + 48.3, z + 48.6, LAMP, 2);
+      }
+    }
+    {
+      const sm = (P.T[0] + P.T[1]) / 2, q = at(sm);
+      for (const sd of [-1, 1]) boxF(mq(q, q[4]), q, -1.6, 1.6, sd * 115.6, sd * 117.4, q[4] - 25, q[4] - 22.2, GREEN, 2);
+      for (const sT of P.T) for (const dir of [-1, 1]) { const r = at(sT + dir * 30); for (const sd of [-1, 1]) boxF(mq(r, r[4]), r, -1.6, 1.6, sd * 115.6, sd * 117.4, r[4] - 25, r[4] - 22.2, RED, 2); }
+    }
+
+    let n1 = 0; for (const mb of mbs) n1 += mb.n;
+    A.verts = n1 - n0;
+  }
+
+  // the towers and piers made solid (world.walls, pieces of the legs a band of height at a time), and world.hgt
+  // raised so a plane flying into a tower crashes: over the legs' feet beside the deck, and over the median under
+  // the head (all the way up, since world.hgt is solid from the ground: a plane crossing the bridge there would
+  // hit a leg lower down anyway). The legs leaning in over the lanes are left out of world.hgt: raised there it
+  // would also pull the chase camera in on every car driving under the tower
+  function solids(W, A) {
+    const P = plan(A), { at } = P, ft = RIVER.WL + 3;
+    const wall = (a, b, z0, h, r) => W.walls.push([a[0], a[2], b[0], b[2], z0, h, r, 'pier']);
+    for (const sT of P.T) {
+      const q = at(sT), zd = q[4];
+      for (const sd of [-1, 1]) {
+        const fo = sd * (TW.oB + 2), gb = Math.min(bedF(q, 0, fo), RIVER.WL - 20) - 4;
+        wall(F(q, -7, fo, 0), F(q, 7, fo, 0), gb, ft - gb, 27);
+        // the leg, a band at a time: a capsule across the band's lean, as thick as the leg
+        const Z = [ft, TW.zs, 45, 70, 100, 140, 180, 220, 260, TW.zh];
+        for (let k = 0; k + 1 < Z.length; k++) {
+          const a = legAt(Z[k]), b = legAt(Z[k + 1]), r = Math.max(a[1], a[2]);
+          wall(F(q, 0, sd * a[0], 0), F(q, 0, sd * b[0], 0), Z[k], Z[k + 1] - Z[k], r);
+        }
+      }
+      for (let z = TW.zh; z < TW.zt + 20; z += 40) { const h = headAt(z); wall(F(q, 0, -h[1] + h[0], 0), F(q, 0, h[1] - h[0], 0), z, 40, h[0]); }
+      const ls = legAt(TW.zs);
+      wall(F(q, 0, -ls[0], 0), F(q, 0, ls[0], 0), zd - 37, 13.2, 11);
+      // world.hgt: the head's tile over the median, and the legs' tiles off the deck, as high as the leg stands
+      // over each from the water up
+      const tx0 = Math.floor((q[0] - 230) / T), tx1 = Math.floor((q[0] + 230) / T), ty0 = Math.floor((q[1] - 230) / T), ty1 = Math.floor((q[1] + 230) / T);
+      for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+        if (tx < 0 || ty < 0 || tx >= MAP || ty >= MAP) continue;
+        const cx = (tx + 0.5) * T - q[0], cy = (ty + 0.5) * T - q[1], a = cx * q[5] + cy * q[6], o = Math.abs(cx * q[2] + cy * q[3]);
+        if (o < 14 && Math.abs(a) < 20) { const k = ty * MAP + tx; W.hgt[k] = Math.max(W.hgt[k], TW.zt + 25); continue; }
+        if (o < 120 || o > 200 || Math.abs(a) > 34) continue;
+        let h = 0;
+        for (let z = ft; z <= TW.zh; z += 4) { const L = legAt(z); if (o <= L[0] + L[2] + 14 && o >= L[0] - L[2] - 14) h = z; else if (z > TW.zs) break; }
+        if (h > 0) { const k = ty * MAP + tx; W.hgt[k] = Math.max(W.hgt[k], Math.round(h)); }
+      }
+    }
+    // the anchor piers' columns
+    for (const s of [P.sA, P.sB]) {
+      const q = at(s), z = q[4];
+      for (const sd of [-1, 1]) { const g = Math.min(bedF(q, 0, sd * 72), 0) - 3; wall(F(q, -1, sd * 72, 0), F(q, 1, sd * 72, 0), g, z - 33 - g, 9); }
+    }
+  }
+  return { build, solids, plan };
+})();
+// ---------- the New Chain of Rocks Bridge: I-270 over the Mississippi (BRIDGE.chainrocks) ----------
+// The real one (IDOT and MoDOT together; Horner and Shifrin led the design, Walsh Construction built it; the I-270
+// crossing below the Chain of Rocks, not the old Route 66 bridge with its bend):
+// - the 1966 bridge (opened 2 September 1966, a girder bridge of 43 spans, about 5,400 ft, four lanes) has been
+//   replaced by a pair of new bridges side by side, one for each direction: the eastbound one, built just south of
+//   the old bridge, took traffic in December 2024; the westbound one, on the old bridge's line, was finished in
+//   November 2026 ($496 million for the pair; IDOT's plans give twin structures of 5,456 ft)
+// - steel plate girder bridges: plate girders with 80 in deep webs under a concrete slab deck, cross frames between
+//   them; over the river a unit of seven spans about 1,583 ft long (about 226 ft a span). There is no long
+//   navigation span: boats go round the Chain of Rocks by the canal
+// - the piers stand on drilled shafts with permanent steel casings, socketed into the rock
+// - each bridge opened with two lanes and wide shoulders, built to take three once I-270 is widened; the girders
+//   get their finish coat after opening, so they are the grey of their primer here
+// How it is fitted to the game's road (A in world.arches, brAt in 08b_models.js):
+// - the crossing is the river unit's seven spans, the two end ones a little shorter, from an end bent on each bank
+// - each carriageway is one of the twin bridges with its own six girders and its own piers; the road system's
+//   median floor and barrier join them across the gap, where the real bridges stand apart
+// - the real piers' shape was not found: these are river piers of the usual kind on drilled shafts (a footing at
+//   the waterline on its shafts, a wall with rounded ends to part the current, a hammerhead cap under the girders)
+// - the game's highway plan (GEO.hwPlan) marks this crossing as a landmark bridge (it used to draw a cable-stayed
+//   mast here); the real bridge is the plain girder bridge drawn here
+// - the road system draws the deck surface, its lines, the parapets and the median barrier; this draws the steel
+//   under it, the piers and bents, the bearings, the lights, and makes the piers solid
+BRIDGE.chainrocks = (() => {
+  const CON = [190, 186, 178], FOOT = [166, 162, 154], GIRD = [138, 147, 154], GIRD2 = [122, 131, 138], DARK = [62, 64, 66],
+    POLE = [150, 154, 158], LAMP = [255, 238, 205], RED = [255, 44, 30], GREEN = [70, 255, 120];
+  const BO = 65, GO = [-42, -25.2, -8.4, 8.4, 25.2, 42]; // each bridge's middle, and its girders across it
+  const GB = -20.8, GT = -8; // the girders' bottom and top under the deck's surface
+
+  // ----- small geometry helpers (map x, height, map y) -----
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const nrm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const cen = R => { const c = [0, 0, 0]; for (const p of R) { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; } return mul(c, 1 / R.length); };
+  const triF = (mb, p0, p1, p2, want, c, m) => { if (dot(cross(sub(p1, p0), sub(p2, p0)), want) >= 0) mb.tri(p0, p1, p2, c, m); else mb.tri(p0, p2, p1, c, m); };
+  // a solid between two rings of corners (same count, in order round), its sides facing out; caps 1 bottom, 2 top
+  const prism = (mb, R0, R1, c, m, caps) => {
+    const n = R0.length, c0 = cen(R0), c1 = cen(R1), cm = mul(add(c0, c1), 0.5);
+    for (let k = 0; k < n; k++) { const k1 = (k + 1) % n, fm = cen([R0[k], R0[k1], R1[k1], R1[k]]); quadFacing(mb, R0[k], R0[k1], R1[k1], R1[k], sub(fm, cm), c, m); }
+    if (caps & 1) for (let k = 0; k < n; k++) triF(mb, c0, R0[k], R0[(k + 1) % n], sub(c0, c1), c, m);
+    if (caps & 2) for (let k = 0; k < n; k++) triF(mb, c1, R1[k], R1[(k + 1) % n], sub(c1, c0), c, m);
+  };
+  // a thin square tube from P to Q, r either side of its line (a brace, an arm)
+  const tube = (mb, P, Q, r, c, m) => {
+    const d = nrm(sub(Q, P)); let u = cross(d, [0, 1, 0]); if (Math.hypot(u[0], u[1], u[2]) < 0.2) u = cross(d, [1, 0, 0]); u = nrm(u); const v = cross(d, u);
+    const D = [add(u, v), sub(v, u), mul(add(u, v), -1), sub(u, v)], O = [v, mul(u, -1), mul(v, -1), u];
+    for (let k = 0; k < 4; k++) { const k1 = (k + 1) % 4; quadFacing(mb, add(P, mul(D[k], r)), add(P, mul(D[k1], r)), add(Q, mul(D[k1], r)), add(Q, mul(D[k], r)), O[k], c, m); }
+  };
+  // a point in the frame of the line at q (from brAt's at(s)): a along it, o to its right, at height h
+  const F = (q, a, o, h) => [q[0] + q[5] * a + q[2] * o, h, q[1] + q[6] * a + q[3] * o];
+  const ring4 = (q, a0, a1, o0, o1, h) => [F(q, a0, o0, h), F(q, a1, o0, h), F(q, a1, o1, h), F(q, a0, o1, h)];
+  const boxF = (mb, q, a0, a1, o0, o1, h0, h1, c, m) => prism(mb, ring4(q, a0, a1, o0, o1, h0), ring4(q, a0, a1, o0, o1, h1), c, m, 3);
+  // a ring round (a, o) at height h: a rectangle ha along by hl across with its corners cut off
+  const ring8 = (q, a, o, h, ha, hl, ch) => { const c = ch === undefined ? Math.min(ha, hl) * 0.3 : ch; return [[ha, hl - c], [ha - c, hl], [c - ha, hl], [-ha, hl - c], [-ha, c - hl], [c - ha, -hl], [ha - c, -hl], [ha, c - hl]].map(([x, y]) => F(q, a + x, o + y, h)); };
+  // a wall with round ends: straight sides hl across either side of o, ends rounded with radius r along the line
+  const ringR = (q, o, h, hl, r) => { const out = []; for (const e of [1, -1]) for (let k = 0; k <= 6; k++) { const u = k / 6 * Math.PI; out.push(F(q, -e * r * Math.cos(u), o + e * (hl + r * Math.sin(u)), h)); } return out; };
+  // a round column: n sides, radius r round (a, o)
+  const ringC = (q, a, o, h, r, n) => { const out = []; for (let k = 0; k < n; k++) { const t = k / n * TAU; out.push(F(q, a + Math.cos(t) * r, o + Math.sin(t) * r, h)); } return out; };
+  // a convex outline in the cross-section (pairs of offset and height) drawn out from a0 to a1 along the frame of q
+  const extrude = (mb, q, a0, a1, poly, c, m) => prism(mb, poly.map(([o, h]) => F(q, a0, o, h)), poly.map(([o, h]) => F(q, a1, o, h)), c, m, 3);
+  const bedF = (q, a, o) => { const p = F(q, a, o, 0); return bedAt(p[0], p[2]); };
+
+  // ----- the layout: seven spans between the end bents, the two end ones 0.88 of the others -----
+  const plan = A => {
+    const B = brAt(A), L = B.L, s0 = 14, s7 = L - 14, x = (s7 - s0) / (5 + 2 * 0.88), S = [s0];
+    for (let k = 1; k <= 6; k++) S.push(s0 + 0.88 * x + (k - 1) * x);
+    S.push(s7);
+    return { at: B.at, c: B.c, L, S };
+  };
+
+  function build(mbs, cid, top, A) {
+    const P = plan(A), { at, L, S } = P;
+    let n0 = 0; for (const mb of mbs) n0 += mb.n;
+    const mbAt = (x, y, h) => { const k = cid(x, y); if (h > top[k]) top[k] = h; return mbs[k]; };
+    const mq = (q, h) => mbAt(q[0], q[1], h);
+    // a long piece along the deck from s0 to s1, between offsets o0 and o1 and heights h0, h1 over the deck's
+    // surface, split at the line's points so it follows the deck's slope; skip: faces left out (t top, b bottom)
+    const run = (s0, s1, o0, o1, h0, h1, c, m, skip) => {
+      if (o0 > o1) { const t = o0; o0 = o1; o1 = t; }
+      const st = [s0]; for (const s of P.c) if (s > s0 + 0.5 && s < s1 - 0.5) st.push(s); st.push(s1);
+      const rg = s => { const q = at(s); return [F(q, 0, o0, q[4] + h0), F(q, 0, o1, q[4] + h0), F(q, 0, o1, q[4] + h1), F(q, 0, o0, q[4] + h1), q]; };
+      const sk = skip || '';
+      let R0 = rg(st[0]);
+      for (let i = 1; i < st.length; i++) {
+        const R1 = rg(st[i]), q = R0[4], n = [q[2], 0, q[3]], mb = mq(q, R0[2][1] + 4);
+        if (!sk.includes('b')) quadFacing(mb, R0[0], R0[1], R1[1], R1[0], [0, -1, 0], c, m);
+        if (!sk.includes('t')) quadFacing(mb, R0[3], R0[2], R1[2], R1[3], [0, 1, 0], c, m);
+        if (!sk.includes('l')) quadFacing(mb, R0[0], R1[0], R1[3], R0[3], mul(n, -1), c, m);
+        if (!sk.includes('r')) quadFacing(mb, R0[1], R1[1], R1[2], R0[2], n, c, m);
+        if (i === 1) quadFacing(mb, R0[0], R0[1], R0[2], R0[3], [-q[5], 0, -q[6]], c, m);
+        if (i === st.length - 1) quadFacing(mb, R1[0], R1[1], R1[2], R1[3], [q[5], 0, q[6]], c, m);
+        R0 = R1;
+      }
+    };
+
+    for (const sd of [-1, 1]) {
+      const gO = GO.map(g => sd * BO + g);
+      // ----- the girders: web and flanges under the road's concrete deck, from end bent to end bent, ending on
+      // their caps (past them the deck is the approach's, on the road's own columns) -----
+      const e0 = S[0] - 5, e1 = S[S.length - 1] + 5;
+      for (const g of gO) {
+        run(e0, e1, g - 3.2, g + 3.2, GT - 1.4, GT, GIRD, 0, 't');
+        run(e0, e1, g - 0.55, g + 0.55, GB + 1.6, GT - 1.4, GIRD, 0, 'tb');
+        run(e0, e1, g - 3.6, g + 3.6, GB, GB + 1.6, GIRD, 0);
+      }
+      const outer = gO[sd > 0 ? 5 : 0], inner = gO[sd > 0 ? 0 : 5];
+      // ----- cross frames between the girders every so often, solid diaphragms over the piers and bents -----
+      for (let k = 0; k + 1 < S.length; k++) {
+        const span = S[k + 1] - S[k], n = Math.max(2, Math.round(span / 21));
+        for (let j = 0; j <= n; j++) {
+          const s = S[k] + span * j / n, q = at(s), z = q[4], mb = mq(q, z);
+          if (j === n && k + 1 < S.length - 1) continue; // (the next span starts with this pier)
+          const atPier = j === 0 || j === n;
+          for (let i = 0; i + 1 < gO.length; i++) {
+            const a = gO[i] + 0.55, b = gO[i + 1] - 0.55;
+            if (atPier) boxF(mb, q, -0.45, 0.45, a, b, z + GB + 2.2, z + GT - 1.6, GIRD2, 0);
+            else {
+              tube(mb, F(q, 0, a, z + GT - 2.2), F(q, 0, b, z + GB + 2.4), 0.42, GIRD2, 0);
+              tube(mb, F(q, 0, a, z + GB + 2.4), F(q, 0, b, z + GT - 2.2), 0.42, GIRD2, 0);
+              tube(mb, F(q, 0, a, z + GB + 2), F(q, 0, b, z + GB + 2), 0.45, GIRD2, 0);
+            }
+          }
+          // the fascia girders' stiffeners where the frames meet them, on their outside faces
+          for (const [g, out] of [[outer, sd], [inner, -sd]]) boxF(mb, q, -0.4, 0.4, g + out * 0.55, g + out * 3.1, z + GB + 1.6, z + GT - 1.4, GIRD, 0);
+        }
+        // the field splices of every girder, about a quarter of the span from each interior pier: bolted plates on
+        // both sides of the web and under the bottom flange
+        for (const f of [0.24, 0.76]) {
+          if ((k === 0 && f < 0.5) || (k === S.length - 2 && f > 0.5)) continue;
+          const q = at(S[k] + span * f), z = q[4], mb = mq(q, z);
+          for (const g of gO) {
+            for (const e of [-1, 1]) boxF(mb, q, -3.6, 3.6, g + e * 0.55, g + e * 1.15, z + GB + 2, z + GT - 1.8, GIRD2, 0);
+            boxF(mb, q, -3.8, 3.8, g - 3.6, g + 3.6, z + GB - 0.7, z + GB, GIRD2, 0);
+          }
+        }
+      }
+
+      // ----- the piers in the river: a footing at the waterline on its drilled shafts, a wall with rounded ends
+      // standing across the current, a hammerhead cap with a bearing under each girder -----
+      const ft = RIVER.WL + 2.5;
+      for (let k = 1; k < S.length - 1; k++) {
+        const q = at(S[k]), z = q[4], o = sd * BO, mb = mq(q, z);
+        const capT = z + GB - 1.8, capB = capT - 8, fb = Math.min(RIVER.WL - 9, bedF(q, 0, o) - 3);
+        // the footing just under the water, on its drilled shafts: steel casings, two rows of three, down to the bed
+        for (const a of [-8, 8]) for (const e of [-26, 0, 26]) { const g = bedF(q, a, o + e) - 3; if (g < fb) prism(mb, ringC(q, a, o + e, g, 5, 10), ringC(q, a, o + e, fb, 5, 10), [84, 86, 90], 0, 0); }
+        prism(mb, ring8(q, 0, o, fb, 15.5, 39, 7), ring8(q, 0, o, ft, 15.5, 39, 7), FOOT, 0, 3);
+        prism(mb, ring8(q, 0, o, RIVER.WL - 0.4, 15.9, 39.4, 7.1), ring8(q, 0, o, RIVER.WL + 1.4, 15.9, 39.4, 7.1), [124, 118, 108], 0, 0);
+        // the wall, a little narrower at the top
+        prism(mb, ringR(q, o, ft, 29, 7), ringR(q, o, capB, 27.5, 6.2), CON, 0, 0);
+        extrude(mb, q, -8.5, 8.5, [[o - 47, capT], [o + 47, capT], [o + 47, capT - 3.5], [o + 31, capB], [o - 31, capB], [o - 47, capT - 3.5]], CON, 0);
+        for (const g of GO) { boxF(mb, q, -3.4, 3.4, o + g - 4, o + g + 4, capT, capT + 0.7, [110, 108, 104], 0); boxF(mb, q, -2.8, 2.8, o + g - 3.4, o + g + 3.4, capT + 0.7, z + GB, DARK, 0); }
+      }
+      // ----- the end bents on the banks: three round columns under a cap beam -----
+      for (const k of [0, S.length - 1]) {
+        const q = at(S[k]), z = q[4], o = sd * BO, mb = mq(q, z), capT = z + GB - 1.8;
+        for (const e of [-30, 0, 30]) { const g = Math.min(bedF(q, 0, o + e), 0) - 3; prism(mb, ringC(q, 0, o + e, g, 4.6, 12), ringC(q, 0, o + e, capT - 6.5, 4.6, 12), CON, 0, 0); }
+        boxF(mb, q, -6.5, 6.5, o - 48, o + 48, capT - 6.5, capT, CON, 0);
+        for (const g of GO) boxF(mb, q, -2.8, 2.8, o + g - 3.4, o + g + 3.4, capT, z + GB, DARK, 0);
+      }
+      // ----- the lights: a pole on the outer parapet at every pier, its arm out over the shoulder -----
+      for (let k = 0; k < S.length; k++) {
+        const q = at(clamp(S[k] + (k === 0 ? 8 : k === S.length - 1 ? -8 : 0), 0, L)), z = q[4], mb = mq(q, z + 50), o = sd * 112;
+        boxF(mb, q, -1.8, 1.8, o - 1.8, o + 1.8, z + 9, z + 10, POLE, 0);
+        prism(mb, ringC(q, 0, o, z + 10, 0.85, 6), ringC(q, 0, o, z + 46, 0.6, 6), POLE, 0, 2);
+        tube(mb, F(q, 0, o, z + 45), F(q, 0, o - sd * 6, z + 47.4), 0.4, POLE, 0);
+        tube(mb, F(q, 0, o - sd * 6, z + 47.4), F(q, 0, o - sd * 12, z + 47.8), 0.4, POLE, 0);
+        boxF(mb, q, -1.6, 1.6, o - sd * 11.5, o - sd * 17.5, z + 46.8, z + 48.4, [110, 114, 118], 0);
+        boxF(mb, q, -1.3, 1.3, o - sd * 11.8, o - sd * 17.2, z + 46.5, z + 46.8, LAMP, 2);
+      }
+    }
+    // the deck's expansion joints over the end bents: steel plates across the lanes
+    for (const k of [0, S.length - 1]) { const q = at(S[k]); quadFacing(mq(q, q[4]), F(q, -1.5, -111, q[4] + 0.3), F(q, 1.5, -111, q[4] + 0.3), F(q, 1.5, 111, q[4] + 0.3), F(q, -1.5, 111, q[4] + 0.3), [0, 1, 0], [96, 98, 102], 0); }
+    // navigation lights on the fascias: green over the middle of the middle span, red by the piers each side of it
+    {
+      const m = S.length >> 1, q = at((S[m - 1] + S[m]) / 2);
+      for (const sd of [-1, 1]) {
+        const o = sd * (BO + 45.5);
+        boxF(mq(q, q[4]), q, -1.6, 1.6, o, o + sd * 1.8, q[4] + GB - 3, q[4] + GB, GREEN, 2);
+        for (const s of [S[m - 1] + 10, S[m] - 10]) { const r = at(s); boxF(mq(r, r[4]), r, -1.6, 1.6, o, o + sd * 1.8, r[4] + GB - 3, r[4] + GB, RED, 2); }
+      }
+    }
+    let n1 = 0; for (const mb of mbs) n1 += mb.n;
+    A.verts = n1 - n0;
+  }
+
+  // the piers and bents made solid (world.walls); nothing stands tall enough to need world.hgt
+  function solids(W, A) {
+    const P = plan(A), { at, S } = P, ft = RIVER.WL + 2.5;
+    const wall = (a, b, z0, h, r) => W.walls.push([a[0], a[2], b[0], b[2], z0, h, r, 'pier']);
+    for (const sd of [-1, 1]) {
+      const o = sd * BO;
+      for (let k = 1; k < S.length - 1; k++) {
+        const q = at(S[k]), z = q[4], capT = z + GB - 1.8, capB = capT - 8, gb = bedF(q, 0, o) - 3, fb = Math.min(RIVER.WL - 9, gb);
+        wall(F(q, 0, o - 24, 0), F(q, 0, o + 24, 0), fb, ft - fb, 15.5);
+        if (gb < fb) for (const e of [-26, 0, 26]) wall(F(q, -8, o + e, 0), F(q, 8, o + e, 0), gb, fb - gb, 5);
+        wall(F(q, 0, o - 29, 0), F(q, 0, o + 29, 0), ft, capB - ft, 7);
+        wall(F(q, 0, o - 39, 0), F(q, 0, o + 39, 0), capB, capT - capB, 8.5);
+      }
+      for (const k of [0, S.length - 1]) {
+        const q = at(S[k]), z = q[4], capT = z + GB - 1.8;
+        for (const e of [-30, 0, 30]) { const g = Math.min(bedF(q, 0, o + e), 0) - 3, p = F(q, 0, o + e, 0); wall(p, p, g, capT - g, 4.6); }
+      }
+    }
+  }
+  return { build, solids, plan };
+})();
 // ---------- St. Louis landmark buildings: the modelling kit ----------
 // Each real building is a function in STL (keyed by its LANDMARK type, filled in by 08f to 08h) that draws it
 // with the kit below. addLandmark (08b_models.js) calls it with K = stlKit(L, b) and uses what it returns as

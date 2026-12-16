@@ -771,12 +771,12 @@ void main() {
   vec3 w = mix(c, uSkyRefl, clamp(fr * 0.75, 0.0, 0.85));
   // the sun's glint: sparkles off small ripples riding on the swell (faded out with distance, where a pixel spans
   // several ripples and they would shimmer), and a broad soft sheen off the swell itself, the sun's path far off
-  float rk = 1.0 - smoothstep(0.8, 3.5, length(fwidth(q)));
+  float rk = 1.0 - smoothstep(0.25, 1.1, length(fwidth(q)));
   vec2 r = vec2(0.6, 0.35) * cos(q.x * 0.6 + q.y * 0.35 + tm * 3.7) + vec2(-0.3, 0.7) * cos(-q.x * 0.3 + q.y * 0.7 + tm * 4.3)
     + vec2(0.9, -0.5) * cos(q.x * 0.9 - q.y * 0.5 + tm * 5.1) * 0.6 + vec2(0.45, 1.1) * cos(q.x * 0.45 + q.y * 1.1 - tm * 4.7) * 0.5;
   vec3 rn = normalize(wn + vec3(-r.x, 0.0, -r.y) * 0.09 * rk);
   vec3 h = normalize(v + uSunDir);
-  w += uSunCol * (pow(max(dot(rn, h), 0.0), 700.0) * 3.2 * rk + pow(max(dot(wn, h), 0.0), 60.0) * 0.32) * sh;
+  w += uSunCol * (pow(max(dot(rn, h), 0.0), 700.0) * 2.6 * rk * rk + pow(max(dot(wn, h), 0.0), 60.0) * 0.32) * sh;
   w += lmAt(vWP) * 0.25 * alb;
   // (a pale line of foam where it laps the bank, moving with the waves)
   float foam = (1.0 - smoothstep(0.0, 1.6, depth)) * (0.55 + 0.45 * sin(tm * 2.0 + q.x * 0.08 + q.y * 0.05));
