@@ -101,6 +101,7 @@ function glProbeSoft() {
   try {
     const g = document.createElement('canvas').getContext('webgl2'), e = g && g.getExtension('WEBGL_debug_renderer_info');
     const name = g ? String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : '';
+    GQ.renderer = name;
     return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
   } catch (e) { return false; }
 }
@@ -114,13 +115,13 @@ function glSetup() {
   if (GQ.aniso) GQ.maxAniso = gl.getParameter(GQ.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1;
   if (!R3.ready) GQ.level = GQ.soft ? 0 : 3;
   const P = R3.prog;
-  P.mesh = glProgram(VS_MESH, FS_MESH); P.depth = glProgram(VS_DEPTH, FS_DEPTH); P.ground = glProgram(VS_GROUND, FS_GROUND); P.water = glProgram(VS_WATER, FS_WATER);
+  P.mesh = glProgram(VS_MESH, FS_MESH); P.depth = glProgram(VS_DEPTH, FS_DEPTH); GQ.gfxErr = null; P.ground = glTry('ground', VS_GROUND, FS_GROUND, FS_GROUND_PLAIN) || glProgram(VS_GROUND, FS_GROUND_PLAIN); P.water = glTry('water', VS_WATER, FS_WATER);
   P.sky = glProgram(VS_SKY, FS_SKY); P.spr = glProgram(VS_SPR, FS_SPR); P.fx = glProgram(VS_FX, FS_FX); P.farl = glProgram(VS_FARL, FS_FARL); P.ab = glProgram(VS_AB, FS_AB); P.ped = glProgram(VS_PED, FS_PED); P.beam = glProgram(VS_BEAM, FS_BEAM);
   P.meshI = glProgram(withInst(VS_MESH), FS_MESH); P.depthI = glProgram(withInst(VS_DEPTH), FS_DEPTH);
   P.bright = glProgram(VS_POST, FS_BRIGHT); P.blur = glProgram(VS_POST, FS_BLUR); P.final = glProgram(VS_POST, FS_FINAL);
   POST.ready = false;
   for (const k of Object.keys(P)) {
-    const p = P[k]; gl.useProgram(p.p);
+    const p = P[k]; if (!p) continue; gl.useProgram(p.p);
     if (p.u.uTex) gl.uniform1i(p.u.uTex, 0);
     if (p.u.uShadow) gl.uniform1i(p.u.uShadow, 2);
     if (p.u.uLM) gl.uniform1i(p.u.uLM, 3);
@@ -660,10 +661,23 @@ function render() {
     POST.on = postWanted(); if (POST.on) postEnsure();
     renderMain();
     if (POST.on) postProcess();
-  } else { ctx.fillStyle = '#17465f'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  } else { ctx.fillStyle = '#17465f'; ctx.fillRect(0, 0, canvas.width, canvas.height); gfxNote(true); }
+  if (GQ.gfxErr && game.state !== 'title' && game.time < 30) gfxNote(false); // (for the first half minute of play)
   drawWorldOverlay(); drawLockDot();
   NUKE.overlay(); // (a nuke's flash over the whole picture)
   drawHUD();
+}
+// why there is no 3D picture (none: the engine did not start, or the graphics card dropped it) or what fell back
+// to a plainer shader, written small over the picture so it can be reported: the first error, the graphics card
+function gfxNote(none) {
+  const why = none ? (!gl ? '3D graphics could not start' : GQ.lost || gl.isContextLost() ? 'The graphics card dropped the 3D picture (WebGL context lost); trying to get it back' : '3D graphics are still starting') : 'A graphics effect was switched off because this graphics card refused it';
+  const lines = [why, ...(GQ.gfxErr || []).slice(0, 2), ...(none && window.__phErr ? [String(window.__phErr).split('\n')[0]] : []), 'Graphics card: ' + (GQ.renderer || 'unknown')];
+  const d = view.dpr, s = 13 * d, x = 16 * d; let y = canvas.height - (none ? 260 : 200) * d;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.font = `600 ${s}px system-ui, sans-serif`; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  const w = Math.min(canvas.width - 2 * x, Math.max(...lines.map(t => ctx.measureText(t.slice(0, 160)).width)) + 20 * d);
+  ctx.fillStyle = 'rgba(10, 6, 20, 0.72)'; ctx.fillRect(x, y, w, lines.length * s * 1.5 + 12 * d);
+  lines.forEach((t, i) => { ctx.fillStyle = i ? '#ffd9c8' : '#ff8a7a'; ctx.fillText(t.slice(0, 160), x + 10 * d, y + 6 * d + i * s * 1.5); });
+  ctx.restore();
 }
 // the sun's shadow map, covering the ground around and ahead of the camera
 function renderShadows() {
@@ -1019,7 +1033,7 @@ function groundVisit(draw, water) {
   }
 }
 // the water's surface over the rivers, lakes and the sea (after everything solid, so what is under it shows through)
-function drawWater() { if (W3.wet1) groundVisit(true, true); }
+function drawWater() { if (W3.wet1 && R3.prog.water) groundVisit(true, true); }
 function renderGroundRequests() { computeView(); groundVisit(false); }
 
 // trees and lamps: picks the ones inside a view (planes F, within maxD of cx, cz), then draws each kind at once.

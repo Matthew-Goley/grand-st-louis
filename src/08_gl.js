@@ -76,6 +76,15 @@ function glProgram(vs, fs) {
   for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, info.name); }
   return { p, u };
 }
+// a shader some graphics cards may refuse (what the test browser accepts, a card's own driver can still turn down):
+// tries it, then a plainer one (fb) if given, and keeps what went wrong in GQ.gfxErr (shown over the picture,
+// render in 08d_render.js); null when neither builds
+function glTry(name, vs, fs, fb) {
+  const note = (what, e) => { (GQ.gfxErr || (GQ.gfxErr = [])).push(what + ': ' + String((e && e.message) || e).replace(/\s+/g, ' ').slice(0, 240)); console.error(e); };
+  try { return glProgram(vs, fs); } catch (e) { if (gl.isContextLost()) throw e; note(name + ' shader', e); }
+  if (fb) try { return glProgram(vs, fb); } catch (e) { if (gl.isContextLost()) throw e; note(name + ' shader (plain)', e); }
+  return null;
+}
 // ---------- a nuke's damage (08zo_ruin.js does the rest) ----------
 // By distance from ground zero, as a real one would leave it: the crater (RC its bowl, out to RR its rim of thrown-up
 // earth); the fireball's reach (R0), where nothing standing is left; R1, where buildings are flattened into rubble;
@@ -666,7 +675,9 @@ in vec3 vWP; in vec2 vUV; in vec3 vN;
 uniform sampler2D uTex;
 uniform float uSea;
 uniform vec3 uSeaCol, uSkyRefl;
+// <river>
 uniform vec4 uPools[3];
+// </river>
 ${GLSL_NK}
 out vec4 o;
 void main() {
@@ -699,6 +710,7 @@ void main() {
   // own (FS_WATER). The bank above the water is sand and mud with stones in it, darker and wetter toward the water;
   // under it, silt, darker the deeper; where the map's own paint says water but the ground is still up (the lip of
   // the bank), sand
+  // <river>
   float dep = -vWP.y;
   // (a stone basin or pool full to the brim at the ground's level, Forest Park's: still water, drawn here)
   bool pool = false;
@@ -726,11 +738,15 @@ void main() {
     if (dep <= 0.5 && water <= 0.3) alb = mix(t.rgb, bank, smoothstep(0.5, 3.0, dep)); // (the land's own paint fades into the bank)
     water = 0.0;
   }
+  // </river>
   if (water < 0.98) { float dn = 1.0 - smoothstep(110.0, 420.0, d); alb *= 1.0 + (vnoise(vWP.xz * 0.42) - 0.5) * 0.15 * dn * (1.0 - water); }
   float sh = shadowAt(vWP, n);
   vec3 c = lit(alb, n, vWP, 0.0, sh);
   o = vec4(fogged(c, vWP), 1.0);
 }`;
+// the ground's shader without the rivers' banks and Forest Park's pools (the parts between the river markers), for a
+// graphics card that turns the full one down (glTry)
+const FS_GROUND_PLAIN = FS_GROUND.replace(/\/\/ <river>[\s\S]*?\/\/ <\/river>\n?/g, '');
 // the rivers' and lakes' surface (02c_river.js, drawWater in 08d_render.js): the ground's own patches drawn again
 // flat at the water's level, uWL, over the banks and the bed (aPos.y is the bed's height there). It takes the map's
 // own water colour, moves with waves, mirrors the sky by Fresnel and glints in the sun; it is clear where it is

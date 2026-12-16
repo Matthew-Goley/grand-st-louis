@@ -39,6 +39,8 @@ async function boot(data) {
   let ok = false;
   try { ok = glSetup(); } catch (e) { console.error(e); window.__phErr = window.__phErr || String(e.stack || e); gl = null; }
   if (!ok) { gl = null; $('nogl').hidden = false; bldSolidTops(); } // (without the 3D models the buildings' own sizes)
+  // (WebGL 2 is there but the 3D engine still failed, a shader this graphics card refused: say so, with the error)
+  if (!ok && window.__phErr && typeof WebGL2RenderingContext !== 'undefined') $('nogl').textContent = 'The 3D graphics could not start on this graphics card. Please report this: ' + String(window.__phErr).split('\n')[0].slice(0, 200);
   try { const m = localStorage.getItem(SAVE_KEY + '-cam'); if (m === 'top' || m === 'chase' || m === 'close') cam3.mode = m; } catch (e) { /* storage unavailable */ }
   loadSettings(); applySettings(); syncSettings();
   // parked cars come and go near the player (manageWorld); your home car (the orange Kestrel to begin with)

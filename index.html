@@ -10017,6 +10017,15 @@ function glProgram(vs, fs) {
   for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, info.name); }
   return { p, u };
 }
+// a shader some graphics cards may refuse (what the test browser accepts, a card's own driver can still turn down):
+// tries it, then a plainer one (fb) if given, and keeps what went wrong in GQ.gfxErr (shown over the picture,
+// render in 08d_render.js); null when neither builds
+function glTry(name, vs, fs, fb) {
+  const note = (what, e) => { (GQ.gfxErr || (GQ.gfxErr = [])).push(what + ': ' + String((e && e.message) || e).replace(/\s+/g, ' ').slice(0, 240)); console.error(e); };
+  try { return glProgram(vs, fs); } catch (e) { if (gl.isContextLost()) throw e; note(name + ' shader', e); }
+  if (fb) try { return glProgram(vs, fb); } catch (e) { if (gl.isContextLost()) throw e; note(name + ' shader (plain)', e); }
+  return null;
+}
 // ---------- a nuke's damage (08zo_ruin.js does the rest) ----------
 // By distance from ground zero, as a real one would leave it: the crater (RC its bowl, out to RR its rim of thrown-up
 // earth); the fireball's reach (R0), where nothing standing is left; R1, where buildings are flattened into rubble;
@@ -10607,7 +10616,9 @@ in vec3 vWP; in vec2 vUV; in vec3 vN;
 uniform sampler2D uTex;
 uniform float uSea;
 uniform vec3 uSeaCol, uSkyRefl;
+// <river>
 uniform vec4 uPools[3];
+// </river>
 ${GLSL_NK}
 out vec4 o;
 void main() {
@@ -10640,6 +10651,7 @@ void main() {
   // own (FS_WATER). The bank above the water is sand and mud with stones in it, darker and wetter toward the water;
   // under it, silt, darker the deeper; where the map's own paint says water but the ground is still up (the lip of
   // the bank), sand
+  // <river>
   float dep = -vWP.y;
   // (a stone basin or pool full to the brim at the ground's level, Forest Park's: still water, drawn here)
   bool pool = false;
@@ -10667,11 +10679,15 @@ void main() {
     if (dep <= 0.5 && water <= 0.3) alb = mix(t.rgb, bank, smoothstep(0.5, 3.0, dep)); // (the land's own paint fades into the bank)
     water = 0.0;
   }
+  // </river>
   if (water < 0.98) { float dn = 1.0 - smoothstep(110.0, 420.0, d); alb *= 1.0 + (vnoise(vWP.xz * 0.42) - 0.5) * 0.15 * dn * (1.0 - water); }
   float sh = shadowAt(vWP, n);
   vec3 c = lit(alb, n, vWP, 0.0, sh);
   o = vec4(fogged(c, vWP), 1.0);
 }`;
+// the ground's shader without the rivers' banks and Forest Park's pools (the parts between the river markers), for a
+// graphics card that turns the full one down (glTry)
+const FS_GROUND_PLAIN = FS_GROUND.replace(/\/\/ <river>[\s\S]*?\/\/ <\/river>\n?/g, '');
 // the rivers' and lakes' surface (02c_river.js, drawWater in 08d_render.js): the ground's own patches drawn again
 // flat at the water's level, uWL, over the banks and the bed (aPos.y is the bed's height there). It takes the map's
 // own water colour, moves with waves, mirrors the sky by Fresnel and glints in the sun; it is clear where it is
@@ -43938,6 +43954,7 @@ function glProbeSoft() {
   try {
     const g = document.createElement('canvas').getContext('webgl2'), e = g && g.getExtension('WEBGL_debug_renderer_info');
     const name = g ? String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : '';
+    GQ.renderer = name;
     return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
   } catch (e) { return false; }
 }
@@ -43951,13 +43968,13 @@ function glSetup() {
   if (GQ.aniso) GQ.maxAniso = gl.getParameter(GQ.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1;
   if (!R3.ready) GQ.level = GQ.soft ? 0 : 3;
   const P = R3.prog;
-  P.mesh = glProgram(VS_MESH, FS_MESH); P.depth = glProgram(VS_DEPTH, FS_DEPTH); P.ground = glProgram(VS_GROUND, FS_GROUND); P.water = glProgram(VS_WATER, FS_WATER);
+  P.mesh = glProgram(VS_MESH, FS_MESH); P.depth = glProgram(VS_DEPTH, FS_DEPTH); GQ.gfxErr = null; P.ground = glTry('ground', VS_GROUND, FS_GROUND, FS_GROUND_PLAIN) || glProgram(VS_GROUND, FS_GROUND_PLAIN); P.water = glTry('water', VS_WATER, FS_WATER);
   P.sky = glProgram(VS_SKY, FS_SKY); P.spr = glProgram(VS_SPR, FS_SPR); P.fx = glProgram(VS_FX, FS_FX); P.farl = glProgram(VS_FARL, FS_FARL); P.ab = glProgram(VS_AB, FS_AB); P.ped = glProgram(VS_PED, FS_PED); P.beam = glProgram(VS_BEAM, FS_BEAM);
   P.meshI = glProgram(withInst(VS_MESH), FS_MESH); P.depthI = glProgram(withInst(VS_DEPTH), FS_DEPTH);
   P.bright = glProgram(VS_POST, FS_BRIGHT); P.blur = glProgram(VS_POST, FS_BLUR); P.final = glProgram(VS_POST, FS_FINAL);
   POST.ready = false;
   for (const k of Object.keys(P)) {
-    const p = P[k]; gl.useProgram(p.p);
+    const p = P[k]; if (!p) continue; gl.useProgram(p.p);
     if (p.u.uTex) gl.uniform1i(p.u.uTex, 0);
     if (p.u.uShadow) gl.uniform1i(p.u.uShadow, 2);
     if (p.u.uLM) gl.uniform1i(p.u.uLM, 3);
@@ -44497,10 +44514,23 @@ function render() {
     POST.on = postWanted(); if (POST.on) postEnsure();
     renderMain();
     if (POST.on) postProcess();
-  } else { ctx.fillStyle = '#17465f'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  } else { ctx.fillStyle = '#17465f'; ctx.fillRect(0, 0, canvas.width, canvas.height); gfxNote(true); }
+  if (GQ.gfxErr && game.state !== 'title' && game.time < 30) gfxNote(false); // (for the first half minute of play)
   drawWorldOverlay(); drawLockDot();
   NUKE.overlay(); // (a nuke's flash over the whole picture)
   drawHUD();
+}
+// why there is no 3D picture (none: the engine did not start, or the graphics card dropped it) or what fell back
+// to a plainer shader, written small over the picture so it can be reported: the first error, the graphics card
+function gfxNote(none) {
+  const why = none ? (!gl ? '3D graphics could not start' : GQ.lost || gl.isContextLost() ? 'The graphics card dropped the 3D picture (WebGL context lost); trying to get it back' : '3D graphics are still starting') : 'A graphics effect was switched off because this graphics card refused it';
+  const lines = [why, ...(GQ.gfxErr || []).slice(0, 2), ...(none && window.__phErr ? [String(window.__phErr).split('\n')[0]] : []), 'Graphics card: ' + (GQ.renderer || 'unknown')];
+  const d = view.dpr, s = 13 * d, x = 16 * d; let y = canvas.height - (none ? 260 : 200) * d;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.font = `600 ${s}px system-ui, sans-serif`; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  const w = Math.min(canvas.width - 2 * x, Math.max(...lines.map(t => ctx.measureText(t.slice(0, 160)).width)) + 20 * d);
+  ctx.fillStyle = 'rgba(10, 6, 20, 0.72)'; ctx.fillRect(x, y, w, lines.length * s * 1.5 + 12 * d);
+  lines.forEach((t, i) => { ctx.fillStyle = i ? '#ffd9c8' : '#ff8a7a'; ctx.fillText(t.slice(0, 160), x + 10 * d, y + 6 * d + i * s * 1.5); });
+  ctx.restore();
 }
 // the sun's shadow map, covering the ground around and ahead of the camera
 function renderShadows() {
@@ -44856,7 +44886,7 @@ function groundVisit(draw, water) {
   }
 }
 // the water's surface over the rivers, lakes and the sea (after everything solid, so what is under it shows through)
-function drawWater() { if (W3.wet1) groundVisit(true, true); }
+function drawWater() { if (W3.wet1 && R3.prog.water) groundVisit(true, true); }
 function renderGroundRequests() { computeView(); groundVisit(false); }
 
 // trees and lamps: picks the ones inside a view (planes F, within maxD of cx, cz), then draws each kind at once.
@@ -48219,6 +48249,8 @@ async function boot(data) {
   let ok = false;
   try { ok = glSetup(); } catch (e) { console.error(e); window.__phErr = window.__phErr || String(e.stack || e); gl = null; }
   if (!ok) { gl = null; $('nogl').hidden = false; bldSolidTops(); } // (without the 3D models the buildings' own sizes)
+  // (WebGL 2 is there but the 3D engine still failed, a shader this graphics card refused: say so, with the error)
+  if (!ok && window.__phErr && typeof WebGL2RenderingContext !== 'undefined') $('nogl').textContent = 'The 3D graphics could not start on this graphics card. Please report this: ' + String(window.__phErr).split('\n')[0].slice(0, 200);
   try { const m = localStorage.getItem(SAVE_KEY + '-cam'); if (m === 'top' || m === 'chase' || m === 'close') cam3.mode = m; } catch (e) { /* storage unavailable */ }
   loadSettings(); applySettings(); syncSettings();
   // parked cars come and go near the player (manageWorld); your home car (the orange Kestrel to begin with)
