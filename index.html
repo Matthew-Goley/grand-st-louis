@@ -491,7 +491,7 @@ const SAVE_KEY = 'port-halcyon-save-v1';
 // Fists are slot 0; saves from before they were added (no `fists` field) are moved up one slot when loaded.
 const GUN_SLOTS = 10;
 // the map's version: raise it when a change to the roads moves the stunt jumps (a save from another version forgets them)
-const MAP_V = 17;
+const MAP_V = 18;
 // save.garage is your cars: model t, paint c and condition h (0 to 1). homeCar is the one on the driveway.
 const GARAGE_START = () => [{ t: 'rally', c: '#ff6a1f', h: 1 }];
 // badges: the badges earned (their places in BADGES.LIST, 09d_badges.js); stats: running counts some badges need
@@ -3191,6 +3191,7 @@ async function genWorld(seed) {
   const KIND_OF = { downtown: 'tower', clayton: 'tower', midtown: 'mid', southcity: 'row', northcity: 'row', hill: 'row', industrial: 'ind', strip: 'shop' };
   const RRng = r => Rr(r[0], r[1]);
   const garageJobs = [];
+  const spaced = {}; // (where each design with a spacing stands so far)
   const placeCity = (e, side, s) => {
     edgeSample(e, s, tmp);
     let area = W.areaAt(tmp[0], tmp[1]);
@@ -3215,7 +3216,10 @@ async function genWorld(seed) {
     let role = 'main', room = lot - gap;
     if (((nearA && side > 0) || (nearB && side < 0)) && R() < A.corner && bldPool(area, 'corner').length) role = 'corner';
     else if (R() < (A.big == null ? 0.035 : A.big) && bldPool(area, 'big').length) { role = 'big'; room = lot * 3; }
-    const D = bldPick(area, role, room, A.deep, R) || bldPick(area, 'main', room, A.deep, R);
+    // (a design with a spacing, a big church with its spire, keeps that far from its other copies: a city has a parish
+    // church every few neighbourhoods, not one on every other block)
+    const apart = Dq => !Dq.spacing || !(spaced[Dq.id] || []).some(p => Math.hypot(p[0] - tmp[0], p[1] - tmp[1]) < Dq.spacing);
+    const D = bldPick(area, role, room, A.deep, R, apart) || bldPick(area, 'main', room, A.deep, R);
     if (!D) return s + 30;
     const sx = clamp(room / D.w, 0.92, 1.08), w = D.w * sx, sy = Rr(0.94, 1.06);
     if (s + w > e.len - W.nodes[e.b].r - (DENSE[area] && area !== 'midtown' ? 8 : 34)) return e.len;
@@ -3234,6 +3238,7 @@ async function genWorld(seed) {
     const P = D.palette || A.palette, pick = L => L[Math.floor(R() * L.length)];
     const b = addB(q, { proto: D.id, area, H: Math.round(D.h * sy), wall: pick(P.wall), roof: pick(P.roof) });
     b.trimRGB = hex2rgb(pick(P.trim)); b.yard = A.yard;
+    if (D.spacing) (spaced[D.id] || (spaced[D.id] = [])).push([q.x, q.y]); // (only once it really stands)
     // its light at night on the ground in front (world.spills, painted into the night light map): a shopfront's
     // glow on the sidewalk, a strip's lit car park, a works' yard light, or a porch light by the front door
     {
@@ -24058,7 +24063,8 @@ function bldDesign(id, D) { D.id = id; D.weight = D.weight == null ? 1 : D.weigh
 // a lot's yards, garage what stands behind ('alley' a garage at the back on the alley, 'detached' at the end of a
 // driveway, null nothing), pave whether the ground round it is paved, vacant how many lots are left empty,
 // corner how often a corner lot gets a corner design, big (optional, default 0.035) how often a lot is a church's
-// or a school's. palette: the colours copies are painted in.
+// or a school's. palette: the colours copies are painted in. A design's own spacing (optional) keeps its copies at
+// least that far apart (the big churches: one every few neighbourhoods).
 const BLD_AREA = {
   downtown: { lot: [140, 300], gap: [0, 4], set: [0, 4], deep: 300, yard: 0, garage: null, pave: true, vacant: 0.03, corner: 0.4,
     palette: { wall: ['#8a4a36', '#a65a3e', '#b8a48a', '#c9bda6', '#7b6a5a', '#9c8e80', '#6e7c86', '#d6cfc2', '#93503c'], trim: ['#d8d0bc', '#bfb6a2', '#5a5550', '#2f3234'], roof: ['#4a4744', '#5a5c60', '#3d3f42'] } },
@@ -24097,8 +24103,9 @@ const bldPool = (area, role) => {
   return A.pools[role];
 };
 // picks a design of an area for a lot `room` wide (the widest that fits first in its weighted draw), or null
-function bldPick(area, role, room, deepMax, rnd) {
-  const L = bldPool(area, role).filter(D => D.w * 0.9 <= room && D.d * 0.9 <= deepMax);
+// ok: an optional test a design must pass (a church kept apart from the last copy of it, its spacing)
+function bldPick(area, role, room, deepMax, rnd, ok) {
+  const L = bldPool(area, role).filter(D => D.w * 0.9 <= room && D.d * 0.9 <= deepMax && (!ok || ok(D)));
   if (!L.length) return null;
   let t = rnd() * L.reduce((a, D) => a + D.weight, 0);
   for (const D of L) { t -= D.weight; if (t <= 0) return D; }
@@ -28072,7 +28079,7 @@ bldDesign('sc_tavern', {
 // brick with buttresses between tall pointed windows, a steep slate roof, and a tower in the middle of the front
 // rising through a belfry to a tall slate spire; beside it the rectory, a brick house with a hipped roof.
 bldDesign('sc_church', {
-  area: 'southcity', role: 'big', w: 150, d: 110, h: 106, weight: 1,
+  area: 'southcity', role: 'big', w: 150, d: 110, h: 106, weight: 1, spacing: 4000,
   make: K => {
     const S = STL_BS, hw = K.hw, hd = K.hd, st = S.STONE;
     const cx = -hw + 38, nw = 32, zn = hd - 16, zb = -hd + 16, ey = 66, rh = 40;
@@ -29849,7 +29856,7 @@ bldDesign('nc_corner_tavern', { area: 'northcity', w: 66, d: 100, h: 40, role: '
 // The German Gothic parish church: red brick with stone trim, a tall square tower in the middle of the front
 // with a pointed portal, belfry openings and an eight-sided spire, a steep nave roof with a rose window in its
 // gable, lower aisles with lancet windows between buttresses.
-bldDesign('nc_church', { area: 'northcity', w: 150, d: 122, h: 118, role: 'big', weight: 1,
+bldDesign('nc_church', { area: 'northcity', w: 150, d: 122, h: 118, role: 'big', weight: 1, spacing: 6000,
   make: K => {
     const S = STL_BN, hw = K.hw, hd = K.hd, nw = 38, zf = hd - 24, zb = -hd + 2, ye = 74, ya = 44, f = S.face('f', zf);
     // the nave: tall brick walls, the clerestory's windows, a steep roof with its gable to the street
@@ -30617,7 +30624,7 @@ bldDesign('mt_corner_apts', { area: 'midtown', w: 140, d: 118, h: 126, role: 'co
 // The stone church of Lindell and Union: Gothic, in grey limestone, a square corner tower with pinnacles and a
 // battlemented top instead of a spire, a steep slate roof with a great traceried window in the front gable,
 // buttresses down the sides between tall pointed windows.
-bldDesign('mt_church', { area: 'midtown', w: 176, d: 120, h: 132, role: 'big', weight: 1,
+bldDesign('mt_church', { area: 'midtown', w: 176, d: 120, h: 132, role: 'big', weight: 1, spacing: 3500,
   palette: { wall: ['#b9b2a2', '#c4bba6', '#a9a08e', '#cfc6b0'], trim: ['#e2dac6', '#d6cfbd'], roof: ['#4a4a4f', '#5f6a6a', '#3f4044'] },
   make: K => {
     const S = STL_BN, hw = K.hw, hd = K.hd, nx0 = -hw + 44, nx1 = hw - 14, zf = hd - 10, zb = -hd + 2, ye = 80, rh = 52, f = S.face('f', zf), ncx = (nx0 + nx1) / 2;
@@ -31521,7 +31528,7 @@ bldDesign('ir_shop_block', {
 // pointed windows down its sides, a big window over the arched doors, and a square bell tower at the front corner
 // with a belfry and a tall spire.
 bldDesign('ir_church', {
-  area: 'innerring', role: 'big', w: 150, d: 148, h: 96,
+  area: 'innerring', role: 'big', w: 150, d: 148, h: 96, spacing: 3500,
   palette: { wall: ['#8d867a', '#a39a88', '#9c4a35', '#8e4430', '#b8a990', '#7d7466'], trim: ['#d8d0bc', '#c8c0b0', '#e8e0cc'], roof: ['#3c3c40', '#4a4a4f', '#55504b', '#4a5a5a'] },
   make: K => {
     const S = STL_BI, ez = 52, cx = 12, hw = 32, cz = -14, hd = 60;
@@ -32026,7 +32033,7 @@ bldDesign('nco_corner_shop', {
 // The post-war church (1955 to 1965): a steep A-frame nave whose roof comes almost to the ground, its front gable
 // all glass with a tall cross, a flat-roofed brick school wing beside it and a slender brick bell tower.
 bldDesign('nco_church', {
-  area: 'northcounty', role: 'big', w: 170, d: 120, h: 104,
+  area: 'northcounty', role: 'big', w: 170, d: 120, h: 104, spacing: 3500,
   palette: { wall: ['#9a4a33', '#b78a5c', '#a65a3e', '#c8b8a0', '#8c5a40'], trim: ['#f4f0e6', '#e8e4da'], roof: ['#3c3c40', '#4a4a4f', '#4a5a6a', '#2f4a5a'] },
   make: K => {
     const S = STL_BI, cx = -25, cz = -2, L = 56, D = 40;
@@ -32941,7 +32948,7 @@ bldDesign('sco_carport_ranch', {
 // front gable, a flat canopy over the doors, a separate brick bell tower with a cross, and the one-storey parish
 // school beside it joined by a covered walk
 bldDesign('sco_parish', {
-  area: 'southcounty', w: 300, d: 118, h: 84, role: 'big', weight: 1,
+  area: 'southcounty', w: 300, d: 118, h: 84, role: 'big', weight: 1, spacing: 3500,
   palette: { wall: ['#94452f', '#a5533a', '#8a5a44', '#b8916a', '#7d4a38'], trim: ['#e8e4da'], roof: ['#3a3a3c', '#4a4f58', '#55504b'] },
   make: K => {
     const Y = STL_BY, nx = 46, nz0 = -56, nz1 = 40, ye = 26, sx0 = -148, sx1 = -66, sz0 = -50, sz1 = 30;
@@ -33658,7 +33665,7 @@ bldDesign('wc_office', {
 // arched windows, a white portico of four columns under a pediment, a square tower stage, an open belfry and a
 // tall spire; a one-storey fellowship hall behind at the side
 bldDesign('wc_church', {
-  area: 'westcounty', w: 224, d: 176, h: 76, role: 'big', weight: 1, palette: STL_BY.P.wcEstate,
+  area: 'westcounty', w: 224, d: 176, h: 76, role: 'big', weight: 1, spacing: 3500, palette: STL_BY.P.wcEstate,
   make: K => {
     const Y = STL_BY, nx = 44, z0 = -84, z1 = 44, ye = 44, wt = '#f2efe6';
     K.ring(K.rect(nx, 64, 0, -20), 0, ye, 'wall', 0);
@@ -34310,7 +34317,7 @@ bldDesign('ww_silo_farm', { area: 'wildwood', w: 140, d: 116, h: 58, weight: 0.7
 
 // A country church (frame, white, as at the crossroads of west county): a tall nave with pointed windows down
 // both sides, a square tower in front with the door, a louvered belfry and an eight-sided spire with a cross
-bldDesign('ww_church', { area: 'wildwood', role: 'big', w: 110, d: 170, h: 80, palette: STL_BE.P.church,
+bldDesign('ww_church', { area: 'wildwood', role: 'big', w: 110, d: 170, h: 80, spacing: 3500, palette: STL_BE.P.church,
   make: K => {
     const S = STL_BE, nave = K.rect(38, 65, 0, -15), tw = K.rect(13, 13, 0, 63), bel = K.rect(11, 11, 0, 63);
     K.ring(nave, 0, 46, 'wall', 0); S.water(K, nave, 6, S.STONE); S.corners(K, -38, 38, -80, 50, 6, 46);
@@ -34898,7 +34905,7 @@ bldDesign('me_commerce', { area: 'metroeast', role: 'corner', w: 80, d: 120, h: 
 // A German Catholic brick church: a tall nave with buttresses between pointed windows, a square brick tower in
 // front with stone bands, a belfry, corner pinnacles and a tall slate spire, a rose window over the doors, and a
 // small apse at the back
-bldDesign('me_church', { area: 'metroeast', role: 'big', w: 104, d: 124, h: 88, palette: STL_BE.P.meChurch,
+bldDesign('me_church', { area: 'metroeast', role: 'big', w: 104, d: 124, h: 88, spacing: 3500, palette: STL_BE.P.meChurch,
   make: K => {
     const S = STL_BE, nave = K.rect(38, 45, 0, -11), tw = K.rect(16, 13, 0, 47), SL = '#4a4a50';
     K.ring(nave, 0, 54, 'wall', 0); S.water(K, nave, 6, S.STONE);

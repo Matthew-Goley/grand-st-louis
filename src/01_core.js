@@ -77,7 +77,7 @@ const SAVE_KEY = 'port-halcyon-save-v1';
 // Fists are slot 0; saves from before they were added (no `fists` field) are moved up one slot when loaded.
 const GUN_SLOTS = 10;
 // the map's version: raise it when a change to the roads moves the stunt jumps (a save from another version forgets them)
-const MAP_V = 17;
+const MAP_V = 18;
 // save.garage is your cars: model t, paint c and condition h (0 to 1). homeCar is the one on the driveway.
 const GARAGE_START = () => [{ t: 'rally', c: '#ff6a1f', h: 1 }];
 // badges: the badges earned (their places in BADGES.LIST, 09d_badges.js); stats: running counts some badges need

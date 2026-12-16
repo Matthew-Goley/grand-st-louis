@@ -972,7 +972,7 @@ bldDesign('nc_corner_tavern', { area: 'northcity', w: 66, d: 100, h: 40, role: '
 // The German Gothic parish church: red brick with stone trim, a tall square tower in the middle of the front
 // with a pointed portal, belfry openings and an eight-sided spire, a steep nave roof with a rose window in its
 // gable, lower aisles with lancet windows between buttresses.
-bldDesign('nc_church', { area: 'northcity', w: 150, d: 122, h: 118, role: 'big', weight: 1,
+bldDesign('nc_church', { area: 'northcity', w: 150, d: 122, h: 118, role: 'big', weight: 1, spacing: 6000,
   make: K => {
     const S = STL_BN, hw = K.hw, hd = K.hd, nw = 38, zf = hd - 24, zb = -hd + 2, ye = 74, ya = 44, f = S.face('f', zf);
     // the nave: tall brick walls, the clerestory's windows, a steep roof with its gable to the street
@@ -1740,7 +1740,7 @@ bldDesign('mt_corner_apts', { area: 'midtown', w: 140, d: 118, h: 126, role: 'co
 // The stone church of Lindell and Union: Gothic, in grey limestone, a square corner tower with pinnacles and a
 // battlemented top instead of a spire, a steep slate roof with a great traceried window in the front gable,
 // buttresses down the sides between tall pointed windows.
-bldDesign('mt_church', { area: 'midtown', w: 176, d: 120, h: 132, role: 'big', weight: 1,
+bldDesign('mt_church', { area: 'midtown', w: 176, d: 120, h: 132, role: 'big', weight: 1, spacing: 3500,
   palette: { wall: ['#b9b2a2', '#c4bba6', '#a9a08e', '#cfc6b0'], trim: ['#e2dac6', '#d6cfbd'], roof: ['#4a4a4f', '#5f6a6a', '#3f4044'] },
   make: K => {
     const S = STL_BN, hw = K.hw, hd = K.hd, nx0 = -hw + 44, nx1 = hw - 14, zf = hd - 10, zb = -hd + 2, ye = 80, rh = 52, f = S.face('f', zf), ncx = (nx0 + nx1) / 2;

@@ -838,7 +838,7 @@ bldDesign('sco_carport_ranch', {
 // front gable, a flat canopy over the doors, a separate brick bell tower with a cross, and the one-storey parish
 // school beside it joined by a covered walk
 bldDesign('sco_parish', {
-  area: 'southcounty', w: 300, d: 118, h: 84, role: 'big', weight: 1,
+  area: 'southcounty', w: 300, d: 118, h: 84, role: 'big', weight: 1, spacing: 3500,
   palette: { wall: ['#94452f', '#a5533a', '#8a5a44', '#b8916a', '#7d4a38'], trim: ['#e8e4da'], roof: ['#3a3a3c', '#4a4f58', '#55504b'] },
   make: K => {
     const Y = STL_BY, nx = 46, nz0 = -56, nz1 = 40, ye = 26, sx0 = -148, sx1 = -66, sz0 = -50, sz1 = 30;
@@ -1555,7 +1555,7 @@ bldDesign('wc_office', {
 // arched windows, a white portico of four columns under a pediment, a square tower stage, an open belfry and a
 // tall spire; a one-storey fellowship hall behind at the side
 bldDesign('wc_church', {
-  area: 'westcounty', w: 224, d: 176, h: 76, role: 'big', weight: 1, palette: STL_BY.P.wcEstate,
+  area: 'westcounty', w: 224, d: 176, h: 76, role: 'big', weight: 1, spacing: 3500, palette: STL_BY.P.wcEstate,
   make: K => {
     const Y = STL_BY, nx = 44, z0 = -84, z1 = 44, ye = 44, wt = '#f2efe6';
     K.ring(K.rect(nx, 64, 0, -20), 0, ye, 'wall', 0);

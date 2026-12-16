@@ -805,7 +805,7 @@ bldDesign('ir_shop_block', {
 // pointed windows down its sides, a big window over the arched doors, and a square bell tower at the front corner
 // with a belfry and a tall spire.
 bldDesign('ir_church', {
-  area: 'innerring', role: 'big', w: 150, d: 148, h: 96,
+  area: 'innerring', role: 'big', w: 150, d: 148, h: 96, spacing: 3500,
   palette: { wall: ['#8d867a', '#a39a88', '#9c4a35', '#8e4430', '#b8a990', '#7d7466'], trim: ['#d8d0bc', '#c8c0b0', '#e8e0cc'], roof: ['#3c3c40', '#4a4a4f', '#55504b', '#4a5a5a'] },
   make: K => {
     const S = STL_BI, ez = 52, cx = 12, hw = 32, cz = -14, hd = 60;
@@ -1310,7 +1310,7 @@ bldDesign('nco_corner_shop', {
 // The post-war church (1955 to 1965): a steep A-frame nave whose roof comes almost to the ground, its front gable
 // all glass with a tall cross, a flat-roofed brick school wing beside it and a slender brick bell tower.
 bldDesign('nco_church', {
-  area: 'northcounty', role: 'big', w: 170, d: 120, h: 104,
+  area: 'northcounty', role: 'big', w: 170, d: 120, h: 104, spacing: 3500,
   palette: { wall: ['#9a4a33', '#b78a5c', '#a65a3e', '#c8b8a0', '#8c5a40'], trim: ['#f4f0e6', '#e8e4da'], roof: ['#3c3c40', '#4a4a4f', '#4a5a6a', '#2f4a5a'] },
   make: K => {
     const S = STL_BI, cx = -25, cz = -2, L = 56, D = 40;

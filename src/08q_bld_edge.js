@@ -606,7 +606,7 @@ bldDesign('ww_silo_farm', { area: 'wildwood', w: 140, d: 116, h: 58, weight: 0.7
 
 // A country church (frame, white, as at the crossroads of west county): a tall nave with pointed windows down
 // both sides, a square tower in front with the door, a louvered belfry and an eight-sided spire with a cross
-bldDesign('ww_church', { area: 'wildwood', role: 'big', w: 110, d: 170, h: 80, palette: STL_BE.P.church,
+bldDesign('ww_church', { area: 'wildwood', role: 'big', w: 110, d: 170, h: 80, spacing: 3500, palette: STL_BE.P.church,
   make: K => {
     const S = STL_BE, nave = K.rect(38, 65, 0, -15), tw = K.rect(13, 13, 0, 63), bel = K.rect(11, 11, 0, 63);
     K.ring(nave, 0, 46, 'wall', 0); S.water(K, nave, 6, S.STONE); S.corners(K, -38, 38, -80, 50, 6, 46);
@@ -1194,7 +1194,7 @@ bldDesign('me_commerce', { area: 'metroeast', role: 'corner', w: 80, d: 120, h: 
 // A German Catholic brick church: a tall nave with buttresses between pointed windows, a square brick tower in
 // front with stone bands, a belfry, corner pinnacles and a tall slate spire, a rose window over the doors, and a
 // small apse at the back
-bldDesign('me_church', { area: 'metroeast', role: 'big', w: 104, d: 124, h: 88, palette: STL_BE.P.meChurch,
+bldDesign('me_church', { area: 'metroeast', role: 'big', w: 104, d: 124, h: 88, spacing: 3500, palette: STL_BE.P.meChurch,
   make: K => {
     const S = STL_BE, nave = K.rect(38, 45, 0, -11), tw = K.rect(16, 13, 0, 47), SL = '#4a4a50';
     K.ring(nave, 0, 54, 'wall', 0); S.water(K, nave, 6, S.STONE);

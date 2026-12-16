@@ -1763,6 +1763,7 @@ async function genWorld(seed) {
   const KIND_OF = { downtown: 'tower', clayton: 'tower', midtown: 'mid', southcity: 'row', northcity: 'row', hill: 'row', industrial: 'ind', strip: 'shop' };
   const RRng = r => Rr(r[0], r[1]);
   const garageJobs = [];
+  const spaced = {}; // (where each design with a spacing stands so far)
   const placeCity = (e, side, s) => {
     edgeSample(e, s, tmp);
     let area = W.areaAt(tmp[0], tmp[1]);
@@ -1787,7 +1788,10 @@ async function genWorld(seed) {
     let role = 'main', room = lot - gap;
     if (((nearA && side > 0) || (nearB && side < 0)) && R() < A.corner && bldPool(area, 'corner').length) role = 'corner';
     else if (R() < (A.big == null ? 0.035 : A.big) && bldPool(area, 'big').length) { role = 'big'; room = lot * 3; }
-    const D = bldPick(area, role, room, A.deep, R) || bldPick(area, 'main', room, A.deep, R);
+    // (a design with a spacing, a big church with its spire, keeps that far from its other copies: a city has a parish
+    // church every few neighbourhoods, not one on every other block)
+    const apart = Dq => !Dq.spacing || !(spaced[Dq.id] || []).some(p => Math.hypot(p[0] - tmp[0], p[1] - tmp[1]) < Dq.spacing);
+    const D = bldPick(area, role, room, A.deep, R, apart) || bldPick(area, 'main', room, A.deep, R);
     if (!D) return s + 30;
     const sx = clamp(room / D.w, 0.92, 1.08), w = D.w * sx, sy = Rr(0.94, 1.06);
     if (s + w > e.len - W.nodes[e.b].r - (DENSE[area] && area !== 'midtown' ? 8 : 34)) return e.len;
@@ -1806,6 +1810,7 @@ async function genWorld(seed) {
     const P = D.palette || A.palette, pick = L => L[Math.floor(R() * L.length)];
     const b = addB(q, { proto: D.id, area, H: Math.round(D.h * sy), wall: pick(P.wall), roof: pick(P.roof) });
     b.trimRGB = hex2rgb(pick(P.trim)); b.yard = A.yard;
+    if (D.spacing) (spaced[D.id] || (spaced[D.id] = [])).push([q.x, q.y]); // (only once it really stands)
     // its light at night on the ground in front (world.spills, painted into the night light map): a shopfront's
     // glow on the sidewalk, a strip's lit car park, a works' yard light, or a porch light by the front door
     {

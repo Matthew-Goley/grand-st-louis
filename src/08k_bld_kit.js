@@ -31,7 +31,8 @@ function bldDesign(id, D) { D.id = id; D.weight = D.weight == null ? 1 : D.weigh
 // a lot's yards, garage what stands behind ('alley' a garage at the back on the alley, 'detached' at the end of a
 // driveway, null nothing), pave whether the ground round it is paved, vacant how many lots are left empty,
 // corner how often a corner lot gets a corner design, big (optional, default 0.035) how often a lot is a church's
-// or a school's. palette: the colours copies are painted in.
+// or a school's. palette: the colours copies are painted in. A design's own spacing (optional) keeps its copies at
+// least that far apart (the big churches: one every few neighbourhoods).
 const BLD_AREA = {
   downtown: { lot: [140, 300], gap: [0, 4], set: [0, 4], deep: 300, yard: 0, garage: null, pave: true, vacant: 0.03, corner: 0.4,
     palette: { wall: ['#8a4a36', '#a65a3e', '#b8a48a', '#c9bda6', '#7b6a5a', '#9c8e80', '#6e7c86', '#d6cfc2', '#93503c'], trim: ['#d8d0bc', '#bfb6a2', '#5a5550', '#2f3234'], roof: ['#4a4744', '#5a5c60', '#3d3f42'] } },
@@ -70,8 +71,9 @@ const bldPool = (area, role) => {
   return A.pools[role];
 };
 // picks a design of an area for a lot `room` wide (the widest that fits first in its weighted draw), or null
-function bldPick(area, role, room, deepMax, rnd) {
-  const L = bldPool(area, role).filter(D => D.w * 0.9 <= room && D.d * 0.9 <= deepMax);
+// ok: an optional test a design must pass (a church kept apart from the last copy of it, its spacing)
+function bldPick(area, role, room, deepMax, rnd, ok) {
+  const L = bldPool(area, role).filter(D => D.w * 0.9 <= room && D.d * 0.9 <= deepMax && (!ok || ok(D)));
   if (!L.length) return null;
   let t = rnd() * L.reduce((a, D) => a + D.weight, 0);
   for (const D of L) { t -= D.weight; if (t <= 0) return D; }

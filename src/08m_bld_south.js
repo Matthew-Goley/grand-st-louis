@@ -948,7 +948,7 @@ bldDesign('sc_tavern', {
 // brick with buttresses between tall pointed windows, a steep slate roof, and a tower in the middle of the front
 // rising through a belfry to a tall slate spire; beside it the rectory, a brick house with a hipped roof.
 bldDesign('sc_church', {
-  area: 'southcity', role: 'big', w: 150, d: 110, h: 106, weight: 1,
+  area: 'southcity', role: 'big', w: 150, d: 110, h: 106, weight: 1, spacing: 4000,
   make: K => {
     const S = STL_BS, hw = K.hw, hd = K.hd, st = S.STONE;
     const cx = -hw + 38, nw = 32, zn = hd - 16, zb = -hd + 16, ey = 66, rh = 40;
