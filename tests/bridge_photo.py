@@ -61,7 +61,9 @@ with sync_playwright() as p:
         shot('from the water, upstream side', [x + nx * d1, wl + 18, y + ny * d1], [x, zd * 0.7, y], 62)
         shot('from the water, downstream side', [x - nx * d1, wl + 18, y - ny * d1], [x, zd * 0.7, y], 62)
         shot('from the air', [x + nx * L * 0.7 - tx * L * 0.5, L * 0.45 + 200, y + ny * L * 0.7 - ty * L * 0.5], [x, zd, y], 55)
-        shot('far across the river', [x + nx * L * 1.9 + tx * L * 0.6, 60, y + ny * L * 1.9 + ty * L * 0.6], [x, zd + 80, y], 45)
+        # (from over the water if a spot along the far line is over it, else from high enough to see over the trees)
+        far = ev("([x, y, nx, ny, tx, ty, L]) => { for (const k of [1.9, 1.5, 2.3, 1.2, 2.8]) for (const j of [0.6, 0, -0.6, 1]) { const px = x + nx * L * k + tx * L * j, py = y + ny * L * k + ty * L * j; if (__ph.bedAt(px, py) < -20) return [px, py, 60]; } return [x + nx * L * 1.9 + tx * L * 0.6, y + ny * L * 1.9 + ty * L * 0.6, 220]; }", [x, y, nx, ny, tx, ty, L])
+        shot('far across the river', [far[0], far[2], far[1]], [x, zd + 80, y], 45)
         # driving over it: in the right-hand carriageway's middle, eye a little over a car's roof
         off = 63 if B['narrow'] else 82
         e0 = [x - tx * L * 0.42 + nx * off, zd + 22, y - ty * L * 0.42 + ny * off]
