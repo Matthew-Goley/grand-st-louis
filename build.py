@@ -16,6 +16,7 @@ ORDER = [
     '00_head.html',   # page, styles, menus and help; opens the script and its wrapper function
     '01_core.js',     # constants, math helpers, keyboard input, saving
     '01a_logo.js',    # the title logo as a WebP string (made from gsl.png by tools/make_logo.py)
+    '01b_cards.js',   # the mode picker's two pictures, taken from the game (CARD_URI; made by tools/make_cards.py)
     '02_world.js',    # St. Louis geography, road graph helpers, districts
     '02b_city.js',    # the map generator: roads, buildings, trees, places
     '02c_river.js',        # the rivers below the land: the beds, the banks, the water's surface (RIVER, bedAt)

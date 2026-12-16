@@ -5,7 +5,7 @@
 const SUNSET_HOUR = 17.95, START_HOUR = 17.4, DAY_MINUTES = 24;
 const CYCLE = { run: true, speed: 1 };
 const game = {
-  state: 'title', time: 0, cars: [], peds: [], markers: [], decals: [], job: null,
+  state: 'title', mode: 'story', time: 0, cars: [], peds: [], markers: [], decals: [], job: null,
   heat: 0, lastSeen: -99, seen: false, seenNow: false, arrest: 0, boost: 1, clock: 17.95, sky: null,
   policeT: 0, mgrT: 0, flowT: 0, markerT: 0, saveT: 10, tipT: 2, shopArmed: false, fade: null, jump: null,
   attract: { car: null }, trafficTarget: 32, pedTarget: 52, fx: 0, fy: 0,
@@ -65,7 +65,7 @@ async function boot(data) {
   for (let k = 0; k < 44; k++) spawnPed(cam.x, cam.y, true);
   refillMarkers();
   if (window.claude && window.claude.hot && typeof window.claude.hot.snapshot === 'function') {
-    window.claude.hot.snapshot(() => ({ save: JSON.parse(JSON.stringify(save)), px: Math.round(PP.x), py: Math.round(PP.y) }));
+    window.claude.hot.snapshot(() => game.mode === 'sandbox' ? { px: Math.round(PP.x), py: Math.round(PP.y) } : { save: JSON.parse(JSON.stringify(save)), px: Math.round(PP.x), py: Math.round(PP.y) }); // (Sandbox's progress is its own)
   }
   requestAnimationFrame(frame);
   // ready: the loading screen fades away, the title screen's Play works, and the tests may begin (__phReady)
@@ -88,12 +88,21 @@ function titleSelect(i, focus) {
 }
 function startTitle() {
   $('logo').src = LOGO_URI; $('loadlogo').src = LOGO_URI;
+  $('mimgs').src = CARD_URI.story; $('mimgb').src = CARD_URI.sandbox; // (the mode picker's pictures, 01b_cards.js)
   const sh = $('tshine'); sh.style.webkitMaskImage = sh.style.maskImage = 'url(' + LOGO_URI + ')';
   TITLE_ITEMS.forEach((id, k) => $(id).addEventListener('mouseenter', () => titleSelect(k, true)));
   titleSelect(0);
   // up and down (or W and S) move through the menu; Enter or Space choose (a focused button clicks itself)
   addEventListener('keydown', e => {
     if (game.state !== 'title' || menuOpen || !$('title').classList.contains('on')) return;
+    if (modes.open) {
+      // (the mode picker: left and right, or A and D, move; Enter or Space choose; Esc goes back)
+      const d = e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : 0;
+      if (d) { e.preventDefault(); modeSelect(modes.sel + d, true); }
+      else if (e.code === 'Escape' || e.code === 'Backspace') { e.preventDefault(); closeModes(); }
+      else if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat && !(e.target && e.target.tagName === 'BUTTON')) { e.preventDefault(); $(MODE_ITEMS[modes.sel]).click(); }
+      return;
+    }
     const d = e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : 0;
     if (d) { e.preventDefault(); titleSelect(title.sel + d, true); }
     else if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat && !(e.target && e.target.tagName === 'BUTTON')) { e.preventDefault(); $(TITLE_ITEMS[title.sel]).click(); }
@@ -105,8 +114,56 @@ function updateTitle(dt) {
   title.t += dt;
   if (title.t > 2.2) $('title').classList.remove('loading');
 }
-function startGame() {
+// ---------- the mode picker ----------
+// Play opens two cards side by side over the title's live city: Story (the game as it always was, your progress)
+// and Sandbox (everything unlocked, a save of its own). Each card carries a picture taken from the game
+// (CARD_URI, 01b_cards.js); left and right (or A and D) move between them, Enter or Space or a click choose, Esc
+// goes back to the title's menu. (The tests skip it: window.__phQuickPlay starts Story at once, tests/common.py.)
+const MODE_ITEMS = ['mstory', 'msandbox'], MODE_OF = { mstory: 'story', msandbox: 'sandbox' };
+const modes = { open: false, sel: 0 };
+function modeSelect(i, focus) {
+  modes.sel = (i + MODE_ITEMS.length) % MODE_ITEMS.length;
+  MODE_ITEMS.forEach((id, k) => $(id).classList.toggle('sel', k === modes.sel));
+  if (focus) try { $(MODE_ITEMS[modes.sel]).focus({ preventScroll: true }); } catch (e) { /* optional */ }
+}
+function openModes() {
+  if (game.state !== 'title' || !game.ready || menuOpen) return; // (not until the loading screen is done)
+  if (window.__phQuickPlay) { startGame('story'); return; }
+  modes.open = true; $('title').classList.add('modes'); $('modes').hidden = false;
+  modeSelect(modes.sel, true);
+}
+function closeModes() {
+  modes.open = false; $('title').classList.remove('modes'); $('modes').hidden = true;
+  titleSelect(0, true);
+}
+// Sandbox: everything unlocked, on a save of its own (01_core.js, loadSlot): every gun but the cheat's with its
+// ammo full (kept full, sandboxFrame), the tune shop's upgrades at their best, at least SANDBOX.cash, and the first
+// time a garage of exotics with the Chiron waiting in the bay
+const SANDBOX = {
+  cash: 10000000,
+  garage: [{ t: 'rally', c: '#ff6a1f', h: 1 }, { t: 'chiron', c: '#1b3d8f', h: 1 }, { t: 'revuelto', c: '#7fd348', h: 1 }, { t: 'sf90', c: '#d01820', h: 1 }, { t: 'p918', c: '#eef1f4', h: 1 }, { t: 'huracan', c: '#ff8a00', h: 1 }, { t: 'muscle', c: '#202226', h: 1 }],
+  home: 1,
+};
+function sandboxUnlock(fresh) {
+  save.cash = Math.max(save.cash, SANDBOX.cash);
+  WEAPONS.forEach((w, i) => { if (!w.cheat) { save.guns |= 1 << i; if (w.max) save.ammo[i] = w.max; } });
+  save.eng = save.tire = save.armor = 3;
+  if (fresh) { save.garage = SANDBOX.garage.filter(r => CAR_TYPES[r.t]).map(r => ({ ...r })); save.homeCar = Math.min(SANDBOX.home, save.garage.length - 1); }
+  persist();
+}
+// every second in Sandbox the guns' ammo is filled again
+function sandboxFrame(dt) {
+  if ((game.sbT = (game.sbT || 0) - dt) > 0) return;
+  game.sbT = 1;
+  WEAPONS.forEach((w, i) => { if (w.max && (save.guns >> i) & 1) save.ammo[i] = w.max; });
+}
+function startGame(mode) {
   if (game.state !== 'title' || !game.ready) return; // (not until the loading screen is done)
+  // the mode: Story keeps the progress loaded at start; Sandbox swaps to its own save, everything unlocked, and its
+  // own car in the bay
+  game.mode = mode === 'sandbox' ? 'sandbox' : 'story';
+  if (game.mode === 'sandbox') { const had = loadSlot('-sandbox'); sandboxUnlock(!had); player.weapon = 0; parkHomeCar(); }
+  modes.open = false;
   initAudio();
   // the title fades out over half a second (it no longer takes clicks meanwhile)
   const T = $('title'); T.classList.add('out');
@@ -487,6 +544,7 @@ function update(dt) {
   game.time += dt;
   updatePP();
   if (game.state === 'play') {
+    if (game.mode === 'sandbox') sandboxFrame(dt);
     const c = player.car;
     if (c) {
       if (game.fade) { c.inThr = 0; c.inRev = 0; c.inSteer = 0; c.inHand = false; c.inBoost = false; c.inBrake = 0.5; }
@@ -826,7 +884,9 @@ addEventListener('keydown', e => {
 // ---------- page wiring ----------
 addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'play') pauseGame(); });
-$('play').addEventListener('click', startGame);
+$('play').addEventListener('click', openModes);
+MODE_ITEMS.forEach((id, k) => { $(id).addEventListener('click', () => startGame(MODE_OF[id])); $(id).addEventListener('mouseenter', () => modeSelect(k, true)); });
+$('mback').addEventListener('click', closeModes);
 $('resume').addEventListener('click', resumeGame);
 $('snd').addEventListener('click', () => { save.sound = save.sound ? 0 : 1; persist(); syncSettings(); });
 $('vol').addEventListener('input', () => { SETTINGS.vol = clamp(+$('vol').value || 0, 0, 100); saveSettings(); });
@@ -913,7 +973,8 @@ $('setback').addEventListener('click', closeMenu);
 $('ctlback').addEventListener('click', closeMenu);
 $('reset').addEventListener('click', () => {
   if (!resetArmed || performance.now() - resetArmed > 3000) { resetArmed = performance.now(); $('reset').textContent = 'Click again to reset'; return; }
-  Object.assign(save, { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0, badges: [], stats: {} }); player.weapon = 0;
+  Object.assign(save, SAVE_NEW()); player.weapon = 0;
+  if (game.mode === 'sandbox') sandboxUnlock(true); // (Sandbox starts again with everything unlocked)
   persist(); resetArmed = 0; $('reset').textContent = 'Progress reset';
 });
 $('camb').addEventListener('click', () => { setCamMode(); syncCamButton(); });
@@ -944,7 +1005,7 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { persist, SANDBOX, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

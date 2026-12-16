@@ -18,8 +18,11 @@ def launch(p, args=()):
     return p.chromium.launch(**options)
 
 
-def goto(page):
+def goto(page, quick=True):
     """Open the game and wait until it has finished loading (the loading screen sets window.__phReady once the
     city is built), so a test never starts on a half-built world."""
     page.goto(URL)
     page.wait_for_function('window.__phReady === true', timeout=180000)
+    # (Play goes straight into Story, as before the mode picker; tests/modes.py opens the picker itself)
+    if quick:
+        page.evaluate('window.__phQuickPlay = true')

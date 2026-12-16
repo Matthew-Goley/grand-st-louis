@@ -81,7 +81,12 @@ const MAP_V = 18;
 // save.garage is your cars: model t, paint c and condition h (0 to 1). homeCar is the one on the driveway.
 const GARAGE_START = () => [{ t: 'rally', c: '#ff6a1f', h: 1 }];
 // badges: the badges earned (their places in BADGES.LIST, 09d_badges.js); stats: running counts some badges need
-const save = { cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, sound: 1, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0, badges: [], stats: {} };
+// a new game's progress (also what Reset progress puts back)
+const SAVE_NEW = () => ({ cash: 300, eng: 0, tire: 0, armor: 0, jobs: 0, jumps: [], tips: 0, best: 0, ammo: new Array(GUN_SLOTS).fill(0), guns: 3, fists: 1, rings: 0, mapV: MAP_V, garage: GARAGE_START(), homeCar: 0, badges: [], stats: {} });
+const save = Object.assign({ sound: 1 }, SAVE_NEW());
+// each mode keeps its own progress (the mode picker, 10_main.js): Story under SAVE_KEY as it always was, so old saves
+// carry over, Sandbox under SAVE_KEY + '-sandbox'. saveSlot is the one being played, and what persist writes
+let saveSlot = '';
 function applySave(d) {
   if (!d || typeof d !== 'object') return;
   for (const k of Object.keys(save)) {
@@ -108,7 +113,16 @@ function loadSave(hot) {
   if (hot && hot.save) { applySave(hot.save); return; }
   try { applySave(JSON.parse(localStorage.getItem(SAVE_KEY))); } catch (e) { /* storage unavailable */ }
 }
-function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* storage unavailable */ } }
+function persist() { try { localStorage.setItem(SAVE_KEY + saveSlot, JSON.stringify(save)); } catch (e) { /* storage unavailable */ } }
+// switch to a mode's own progress (slot '' Story, '-sandbox' Sandbox): what is in memory now is replaced by that
+// slot's saved progress, or a new game's; the sound setting stays. Returns whether the slot had a save at all
+function loadSlot(slot) {
+  saveSlot = slot;
+  const sound = save.sound; Object.assign(save, SAVE_NEW(), { sound });
+  let d = null; try { d = JSON.parse(localStorage.getItem(SAVE_KEY + slot)); } catch (e) { /* storage unavailable */ }
+  applySave(d);
+  return !!d;
+}
 
 // ---------- loading: start-up runs in steps, handing the browser a moment between them (so the tab never
 // freezes and the loading screen can draw), each step moving the bar on the loading screen (#loading) ----------
