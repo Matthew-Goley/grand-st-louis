@@ -118,7 +118,9 @@ with sync_playwright() as p:
       };
       // (the ones inside are laid out away from the river to the east: with the buildings round ground zero vaporised,
       // nothing stops a wreck thrown from close in, and one that lands in the river is gone)
-      ins.forEach((d, i) => put(d, Math.PI + (i - 2) * 0.55, 'in')); outs.forEach((d, i) => put(d, 0.6 + i * 2.1, 'out'));
+      // (and the ones further out on dry land: a car put in the river now drowns, 02c_river.js)
+      ins.forEach((d, i) => put(d, Math.PI + (i - 2) * 0.55, 'in'));
+      outs.forEach((d, i) => { let a = 0.6 + i * 2.1; for (let k = 0; k < 20 && __ph.bedAt(h[0] + Math.cos(a) * d, h[1] + Math.sin(a) * d) < -0.5; k++) a += 0.25; put(d, a, 'out'); });
     }""", [hit, inside, outside])
     tick(page, 2)
     r = page.evaluate("""() => { const f = __ph.fighter(); __ph.keys.KeyJ = true; __ph.tick(1, 16.7); __ph.keys.KeyJ = false;
