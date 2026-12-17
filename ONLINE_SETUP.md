@@ -5,7 +5,7 @@ Online play is ready in the game. The only thing missing is a free Firebase proj
 You will:
 
 1. make a Firebase project,
-2. find its Web API Key,
+2. add a web app and copy its apiKey,
 3. turn on Anonymous sign-in,
 4. make a Realtime Database,
 5. paste two values into the game and rebuild it,
@@ -27,12 +27,27 @@ The game talks to Firebase directly over the web, with no Firebase library added
 
 You stay on the free **Spark** plan unless you choose to upgrade, so there is nothing to pay.
 
-## 2. Find the Web API Key
+## 2. Add a web app, and copy its apiKey
 
-1. Click the **gear icon** next to **Project Overview** (top left), then **Project settings**.
-2. On the **General** tab, under **Your project**, find **Web API Key**. It looks like `AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q`.
-   - If it says there is no key yet, do step 3 first (turning on sign-in creates it), then come back.
-3. Keep this tab open: you need the key in step 5.
+A new project has no key to show until you tell Firebase a web app will use it. Adding one takes a minute.
+
+1. On the project's home page (**Project Overview**, top left), find the row of round app buttons under *Get started by adding Firebase to your app*, and click the **`</>`** one (Web). If you do not see the row, click **+ Add app** and pick **`</>`**.
+2. Give it a nickname, for example `Grand St Louis`. Leave **Also set up Firebase Hosting** unticked (step 8 does that, if you want it). Click **Register app**.
+3. Firebase shows some code with a block like this:
+
+   ```js
+   const firebaseConfig = {
+     apiKey: "AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q",
+     authDomain: "grand-st-louis.firebaseapp.com",
+     projectId: "grand-st-louis",
+     ...
+   };
+   ```
+
+   Copy the **apiKey** value (the text between the quotes, starting `AIza`). That is the one you need. You do not need any of the rest of this code: the game talks to Firebase on its own, so skip the *npm install firebase* part and click **Continue to console**.
+4. Lost it? Click the **gear icon** next to **Project Overview**, then **Project settings**. Under **Your apps** at the bottom of the **General** tab, the same block is under **SDK setup and configuration** (choose **Config**). The same key is also shown near the top as **Web API Key**.
+
+The **projectId** is in that block too, and in the address bar (`console.firebase.google.com/project/<projectId>/...`). The game does not need it; you only need it if you set up Hosting (step 8).
 
 The key is not a password. Every website that uses Firebase sends it to the browser. What protects your database are the rules in step 6.
 
@@ -69,7 +84,7 @@ Every player gets a private ID without making an account, and the database rules
    };
    ```
 
-2. Paste your Web API Key between the quotes after `apiKey:`, and your database address after `databaseURL:`. Keep the quotes.
+2. Paste your apiKey (step 2) between the quotes after `apiKey:`, and your database address after `databaseURL:`. Keep the quotes.
 3. Rebuild the game from the repository folder:
 
    ```bash
@@ -171,7 +186,7 @@ The Online panel shows what Firebase said. In plain words:
 | - | - |
 | *Online play is not set up yet* | `src/01c_online.js` is still empty, or you did not run `python build.py` after filling it in (step 5). |
 | *Anonymous sign-in is not turned on* | Step 3. |
-| *The apiKey in 01c_online.js is not right* | Copy the Web API Key again (step 2). Make sure it is inside the quotes, with no spaces. |
+| *The apiKey in 01c_online.js is not right* | Copy the apiKey again (step 2). Make sure it is inside the quotes, with no spaces. |
 | *Firebase said no. Check that the database rules are published* | Step 6. Make sure you clicked **Publish**. |
 | *Could not reach Firebase* | Check your internet and the `databaseURL` (step 4). It must start with `https://`. |
 | *There is no lobby with the code ...* | Check the code. Lobbies end when their host leaves. |
@@ -179,7 +194,7 @@ The Online panel shows what Firebase said. In plain words:
 | *That lobby is full* | Raise `maxPlayers` in `src/01c_online.js` and rebuild (everyone needs the new file). |
 | *Lost the host* | The host closed the game or lost their connection. Make a new lobby. |
 
-If GitHub warns about a "Google API key" in `src/01c_online.js`, that is expected: as said in step 2, this key is meant to be public, and the rules protect the database. You can dismiss the alert.
+If GitHub warns about a "Google API key" in `src/01c_online.js`, that is expected: as step 2 says, this key is meant to be public, and the rules protect the database. You can dismiss the alert.
 
 ## Testing (for the tests in `tests/`)
 
