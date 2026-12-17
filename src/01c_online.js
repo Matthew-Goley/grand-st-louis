@@ -5,7 +5,7 @@
 // online play is not set up yet. (These values are not secret: every web game that uses Firebase ships them.
 // What keeps your database safe are the rules in database.rules.json, which ONLINE_SETUP.md has you publish.)
 const ONLINE = {
-  apiKey: '',        // like 'AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q'
-  databaseURL: '',   // like 'https://grand-st-louis-default-rtdb.firebaseio.com'
+  apiKey: 'AIzaSyBmcoYrx1ulcVMhs-NKUpIEGuSAsk1VlP8',
+  databaseURL: 'https://grand-st-louis-default-rtdb.firebaseio.com', // (project grand-st-louis)
   maxPlayers: 4,     // how many people can be in one lobby (more costs more of Firebase's free allowance)
 };

@@ -56,8 +56,8 @@ def player_page(browser, name, cfg=True):
     ctx = browser.new_context(viewport={'width': 1100, 'height': 680})
     pg = ctx.new_page()
     pg.on('pageerror', lambda e, n=name: errors.append(n + ' pageerror: ' + str(e)))
-    if cfg:
-        pg.add_init_script('window.__phNet = %s;' % json.dumps(CFG))
+    # (cfg False: as if src/01c_online.js were still empty, whatever is in it)
+    pg.add_init_script('window.__phNet = %s;' % json.dumps(CFG if cfg else {'apiKey': '', 'databaseURL': ''}))
     pg.add_init_script("if (!sessionStorage.getItem('seeded')) { localStorage.setItem('port-halcyon-save-v1', %s); localStorage.setItem('port-halcyon-save-v1-name', %s); sessionStorage.setItem('seeded', '1'); }" % (json.dumps(json.dumps(SAVE)), json.dumps(name)))
     goto(pg, quick=False)
     return pg
