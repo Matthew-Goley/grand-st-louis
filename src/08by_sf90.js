@@ -18,16 +18,14 @@ exoModel('sf90', {
   sh: [[-22, 0.7], [-10, 1.1], [0, 1.2], [10, 1.0], [22, 0.6]],
   edge: [[-22, 1.4], [-12, 1.8], [0, 1.5], [12, 1.7], [22, 1.4]],
   ym: [[-22, 5.2], [-12, 4.8], [0, 4.2], [12, 4.4], [22, 3.0]],
-  cab: { ws: [7.8, -1.4], rr: [-6.0, -15.8], roof: 10.8, roofR: 10.55, arc: 0.1, tum: 1.8, cr: 0.4, wsb: 0.35, rwb: 0.2,
-    inset: [[-16, 1.8], [-8, 1.2], [0, 0.7], [7, 1.0]], roofCol: EXK.cf },
+  cab: { ws: [8.9, 2.0], rr: [-6.0, -16.4], roof: 10.8, roofR: 10.55, arc: 0.12, tum: 1.5, cr: 0.3, wsb: 0.3, rwb: 0.2, railDrop: 0.35,
+    inset: [[-16, 1.6], [-8, 1.0], [0, 0.5], [7, 0.8]], roofCol: EXK.cf },
   roofTop: 11.15,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
     // the side glass ending in a point, and the dark intake high on the rear fender behind it
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 5.6) * 0.8);
+    K.win([[8.5, 7.1], [2.0, 11.2], [-2.6, 11.2], [-5.4, 8.4], [-4.8, 7.6]]);
     K.both(sd => {
-      K.side(-5.9, 7.6, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-5.6, 7.3, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
       K.poly('side', [[-5.8, 7.9], [-10.2, 8.4], [-10.0, 9.0], [-6.4, 8.85]], EXK.mesh, 0, 0.08, sd);
     });
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });

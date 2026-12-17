@@ -20,17 +20,13 @@ exoModel('mclaren', {
   edge: [[-21, 1.4], [-12, 1.8], [0, 1.5], [12, 1.7], [21, 1.4]],
   ym: [[-21, 5.4], [-12, 4.8], [0, 4.2], [12, 4.4], [21, 3.0]],
   scoop: [[0.6, 0], [-1.6, 0.7], [-6.0, 1.0], [-8.4, 0.5], [-9.4, 0]],
-  cab: { ws: [7.4, -1.8], rr: [-6.6, -15.6], roof: 10.95, roofR: 10.7, arc: 0.1, tum: 2.2, cr: 0.45, wsb: 0.4, rwb: 0.2,
-    inset: [[-16, 2.4], [-8, 1.4], [0, 0.8], [7, 1.0]], roofCol: EXK.cf },
-  roofTop: 11.25,
+  cab: { ws: [9.0, 1.8], rr: [-6.2, -16.0], roof: 10.85, roofR: 10.6, arc: 0.12, tum: 1.6, cr: 0.3, wsb: 0.3, rwb: 0.25, railDrop: 0.35,
+    inset: [[-16, 1.8], [-8, 1.0], [0, 0.5], [7, 0.8]], roofCol: EXK.cf },
+  roofTop: 11.21,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
-    // the side glass, its back curving round into the glazed buttress behind it
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 6.2) * 0.8);
-    K.both(sd => {
-      K.side(-6.5, 7.2, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-6.2, 6.9, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass: its front edge the A pillar behind the windscreen, its back the pillar or point it ends in
+    K.win([[8.6, 7.1], [1.8, 11.3], [-2.4, 11.3], [-4.6, 8.6], [-3.6, 7.4]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
     // the engine cover: a mesh vent over the engine, and the small rear window
     K.poly('top', [[-10.4, -2.6], [-14.4, -2.4], [-14.4, 2.4], [-10.4, 2.6]], EXK.mesh, 0, 0.08, 1, { tris: ct });

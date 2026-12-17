@@ -21,17 +21,13 @@ exoModel('chiron', {
   sh: [[-22, 0.9], [-12, 1.2], [0, 1.3], [12, 1.2], [22, 0.8]],
   edge: [[-22, 1.6], [-12, 1.9], [0, 1.6], [12, 1.9], [22, 1.6]],
   ym: [[-22, 5.2], [-12, 5.0], [0, 4.4], [12, 4.8], [22, 3.6]],
-  cab: { ws: [8.4, -1.0], rr: [-6.0, -18.5], roof: 11.0, roofR: 10.8, arc: 0.1, tum: 1.8, cr: 0.45, wsb: 0.35, rwb: 0.25,
-    inset: [[-18, 1.6], [-8, 1.0], [0, 0.6], [8, 1.0]] },
-  roofTop: 11.45,
+  cab: { ws: [9.6, 2.6], rr: [-6.2, -19.0], roof: 11.05, roofR: 10.85, arc: 0.12, tum: 1.5, cr: 0.32, wsb: 0.3, rwb: 0.25, railDrop: 0.35,
+    inset: [[-18, 1.4], [-8, 0.8], [0, 0.45], [8, 0.8]] },
+  roofTop: 11.39,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
-    // the side glass, its back edge curving down into the C
-    const dloTop = x => Math.min(railAt(x) - 0.3, base(x) + 0.3 + (x + 5.0) * 1.1);
-    K.both(sd => {
-      K.side(-5.3, 8.2, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-5.0, 7.9, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass: its front edge the A pillar behind the windscreen, its back the pillar or point it ends in
+    K.win([[9.0, 7.4], [2.6, 11.4], [-3.2, 11.4], [-3.9, 9.4], [-3.6, 7.6]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
     // the engine's windows either side of the fin, and vents in the long tail
     K.both(sd => {
@@ -57,7 +53,7 @@ exoModel('chiron', {
     K.both(sd => { for (let k = 0; k < 4; k++) { const z = 4.6 + k * 1.05, yy = 5.15 + k * 0.1; K.poly('front', carRound((u, v) => [u, v], z, yy + 0.15, 0.55, 0.38, 0.18, 2), EXK.drl, 5, 0.14, sd, { wrap: 0.5 }); } });
     // the C-line: a dark sweep from behind the side glass down and forward along the door, the engine's intake
     // inside its top, and a chrome edge inside it
-    const C = [[-4.6, 9.2], [-5.6, 8.0], [-6.3, 6.4], [-6.3, 4.8], [-5.6, 3.6], [-4.0, 2.9], [-1.0, 2.6], [3.0, 2.5], [7.0, 2.55]];
+    const C = [[-4.0, 10.4], [-4.9, 9.2], [-5.6, 8.0], [-6.3, 6.4], [-6.3, 4.8], [-5.6, 3.6], [-4.0, 2.9], [-1.0, 2.6], [3.0, 2.5], [7.0, 2.55]];
     K.both(sd => {
       K.poly('side', [[-5.2, 6.6], [-6.7, 6.4], [-7.5, 7.6], [-7.2, 8.6], [-5.6, 8.5]], EXK.mesh, 0, 0.07, sd);
       K.ribbon(C, t => lerp(1.3, 0.45, t), EXK.cf, 0, 0.09, sd);

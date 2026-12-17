@@ -18,12 +18,15 @@ exoModel('rs5', {
   sh: [[-22, 1.0], [-12, 1.4], [0, 1.4], [12, 1.4], [22, 1.0]],
   edge: [[-22, 1.4], [0, 1.5], [22, 1.4]],
   ym: [[-22, 6.2], [-12, 6.0], [0, 5.4], [12, 5.8], [22, 5.0]],
-  cab: { ws: [9.0, 0.6], rr: [-7.4, -15.4], roof: 12.4, roofR: 11.9, arc: 0.22, tum: 1.6, cr: 0.4, wsb: 0.3, rwb: 0.25,
+  cab: { ws: [8.6, 1.4], rr: [-8.8, -15.8], roof: 12.4, roofR: 11.9, arc: 0.22, tum: 1.6, railDrop: 0.45, cr: 0.4, wsb: 0.3, rwb: 0.25,
     inset: [[-15, 1.0], [0, 0.8], [9, 0.9]] },
   roofTop: 12.78,
   more(K) {
     const { P, ct, base, zb, W, YB, top } = K;
-    K.glass({ spans: [[8.6, -2.8], [-3.4, -8.0]], pw: 0.6, cw: 1.2, lift: 0.4, pz: 1.0, cz: 1.0 });
+    K.glass({ spans: [[0, 0]], noDlo: true, pz: 1.0, cz: 1.0 });
+    // the frameless door window and the quarter window behind the B pillar, its back edge running down to a point
+    K.win([[8.3, 8.6], [1.4, 12.8], [-3.2, 12.8], [-3.2, 8.8]], { lift: 0.32 });
+    K.win([[-3.9, 8.8], [-3.9, 12.8], [-6.4, 12.8], [-10.0, 9.2]], { lift: 0.32 });
     // the single-frame grille: black honeycomb under a dark frame, the four rings on it
     const grille = [[-4.0, 2.7], [4.0, 2.7], [5.4, 4.0], [5.1, 6.5], [-5.1, 6.5], [-5.4, 4.0]];
     K.poly('front', K.grow(grille, 0.22), [60, 62, 66], 0, 0.06, 1);

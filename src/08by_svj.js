@@ -22,18 +22,16 @@ exoModel('svj', {
   ym: [[-23, 5.6], [-12, 5.4], [0, 4.2], [12, 4.4], [23, 2.8]],
   scoop: [[-1.6, 0], [-3.2, 0.9], [-7.2, 1.3], [-8.4, 0.6], [-8.9, 0]],
   hard: [-2.6, 9.0],
-  cab: { ws: [8.8, -1.0], rr: [-4.6, -19.6], roof: 10.68, roofR: 10.42, arc: 0.04, tum: 1.4, cr: 0.35, wsb: 0.3, rwb: 0.1,
-    inset: [[-20, 1.0], [-8, 0.7], [0, 0.7], [9, 1.2]] },
-  roofTop: 11.0,
+  // (the glasshouse: a long, steeply raked windscreen from over the front wheel to the roof above the seats, a long
+  // roof, then the engine cover running gently down to the tail)
+  cab: { ws: [10.2, 3.6], rr: [-4.4, -20.0], roof: 10.38, roofR: 10.2, arc: 0.12, tum: 1.4, cr: 0.3, wsb: 0.25, rwb: 0.1, railDrop: 0.35,
+    inset: [[-20, 1.0], [-8, 0.7], [0, 0.6], [10, 1.0]] },
+  roofTop: 10.72,
   more(K) {
     const { mb, P, xF, xR, top, ct, base, railAt } = K;
-    // the side glass: from the A pillar back to a slanting rear edge (the narrow C pillar behind it), its top
-    // following the roof's rail
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.25 + (x + 6.8) * 0.6);
-    K.both(sd => {
-      K.side(-7.0, 8.6, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-6.7, 8.3, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass: a tall trapezoid, its front edge the A pillar behind the windscreen, its back edge near upright
+    // at the door's end, the body-colour sail behind it
+    K.win([[9.2, 6.7], [2.6, 10.6], [0.0, 10.6], [0.8, 6.9]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.9 });
     // the engine cover: a carbon panel of hexagonal windows between the hips, and the small upright rear window
     K.topd([[-6.4, -3.6], [-18.6, -3.0], [-18.6, 3.0], [-6.4, 3.6]], EXK.cf, 0, 0.06, ct);

@@ -18,14 +18,20 @@ exoModel('urus', {
   sh: [[-24, 0.9], [-12, 1.2], [0, 1.3], [12, 1.2], [24, 0.8]],
   edge: [[-24, 1.2], [-12, 1.4], [0, 1.3], [12, 1.4], [24, 1.2]],
   ym: [[-24, 6.4], [-12, 6.2], [0, 5.6], [12, 6.0], [24, 5.0]],
-  cab: { ws: [10.6, 1.6], rr: [-8.4, -22.2], roof: 14.85, roofR: 14.2, arc: 0.3, tum: 2.5, cr: 0.35, wsb: 0.35, rwb: 0.15,
+  cab: { ws: [10.4, 1.4], rr: [-9.0, -22.0], roof: 14.85, roofR: 14.3, arc: 0.3, tum: 2.2, railDrop: 0.45, cr: 0.35, wsb: 0.35, rwb: 1.5,
     inset: [[-21, 1.0], [-8, 0.7], [4, 0.6], [10, 0.8]], roofCol: EXK.cf },
   roofTop: 15.2,
   more(K) {
     const { P, ct, base, zb, W, YB, top } = K;
     // the windows: front and rear doors and the pointed quarter window, on a black surround; the windscreen and the
     // sloping rear window
-    K.glass({ spans: [[10.2, 0.8], [0.2, -8.6], [-9.1, -14.4]], pw: 0.6, cw: 1.2, lift: 0.4, pz: 1.0, cz: 1.0 });
+    K.glass({ spans: [[0, 0]], noDlo: true, pz: 1.0, cz: 1.0 });
+    // the front and rear doors' windows and the quarter window, with the B and C pillars between them
+    // (the pillars gloss black under the black roof: one black band right along the glasshouse, the glass on it)
+    K.win([[10.4, 8.9], [1.2, 15.0], [-11.0, 15.0], [-15.6, 9.6], [-15.0, 9.0]], { lift: 0.2, gap: 0.02, col: [16, 16, 18], frame: 0, off: 0.07 });
+    K.win([[10.0, 9.0], [1.4, 15.0], [0.1, 15.0], [0.1, 9.0]], { lift: 0.35, frame: 0.1 });
+    K.win([[-0.7, 9.0], [-0.7, 15.0], [-8.4, 15.0], [-8.4, 9.0]], { lift: 0.35, frame: 0.1 });
+    K.win([[-9.1, 9.1], [-9.1, 15.0], [-10.4, 15.0], [-14.6, 9.7]], { lift: 0.35, frame: 0.1 });
     // the carbon bonnet with a vent each side
     K.poly('top', [[21.8, -4.4], [12.4, -5.4], [11.0, -4.2], [11.0, 4.2], [12.4, 5.4], [21.8, 4.4]], EXK.cf, 0, 0.06);
     K.both(sd => K.poly('top', [[16.4, sd * 5.6], [12.8, sd * 6.6], [12.6, sd * 7.1], [16.4, sd * 6.2]], CK.dlo, 0, 0.09));

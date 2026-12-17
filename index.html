@@ -12249,10 +12249,11 @@ function buildCarMesh(type, raw) {
   const capped = C.end === 'cap', yEnd = capped ? C.capY : base(r1);
   for (const t of capped ? [0.4, 0.75, 1] : [0.3, 0.6, 1]) st.push({ x: lerp(r0, r1, t) - (C.rwb === undefined ? 0.2 : C.rwb) * Math.sin(t * Math.PI), y: lerp(yR - 0.25, yEnd, t), k: capped ? 1 : t === 1 ? 0 : 1 - t * 0.85 });
   st.sort((a, b) => a.x - b.x);
-  const crn = C.cr === undefined ? 0.4 : C.cr;
+  // (railDrop: how far below the roof's edge line the glasshouse's sides end and the roof's curve begins)
+  const crn = C.cr === undefined ? 0.4 : C.cr, rDrop = C.railDrop === undefined ? 0.6 : C.railDrop;
   const cabRing = ({ x, y, k }) => {
     const b = base(x), zB = zb(x), zR = zr(x), h = Math.max(0, y - b), q = Math.min(1, h / 2), c2 = crn * k;
-    const full = [[zB, b], [zB - C.tum * 0.32, b + h * 0.45], [zR + 0.3, y - 0.6 * q], [zR - 0.2, y - 0.08 * q], [zR * 0.55, y + c2 * 0.8], [0, y + c2]];
+    const full = [[zB, b], [zB - C.tum * 0.32, b + h * 0.45], [zR + 0.3, y - rDrop * q], [zR - 0.2, y - 0.08 * q], [zR * 0.55, y + c2 * 0.8], [0, y + c2]];
     const flat = [[zB, b], [zB - 0.05, b], [zB - 0.15, b], [zB - 0.45, b], [zB * 0.55, b], [0, b]];
     const S = full.map((p, i) => { const z = lerp(flat[i][0], p[0], k); return [z, D.follow ? p[1] + (1 - k) * (topY(x, z) - 0.2 - b) : p[1]]; });
     return [...S.map(([z, yy]) => [x, yy, z]), ...S.slice(0, 5).reverse().map(([z, yy]) => [x, yy, -z])];
@@ -12264,7 +12265,7 @@ function buildCarMesh(type, raw) {
     return [P, 4, D.facet ? 10 + m : m < 2 ? 0 : 1];
   }, { capA: capped ? [P, 4] : null, tris: ct });
   // the height of the top of the glasshouse's sides (where the side windows stop) along the car
-  const rail = st.map(q => [q.x, q.y - 0.6 * Math.min(1, Math.max(0, q.y - base(q.x)) / 2)]);
+  const rail = st.map(q => [q.x, q.y - rDrop * Math.min(1, Math.max(0, q.y - base(q.x)) / 2)]);
   const railAt = x => { if (x <= rail[0][0]) return rail[0][1]; for (let i = 1; i < rail.length; i++) if (x <= rail[i][0]) return lerp(rail[i - 1][1], rail[i][1], (x - rail[i - 1][0]) / (rail[i][0] - rail[i - 1][0])); return rail[rail.length - 1][1]; };
   // ---- the kit: helpers for laying decals and adding parts, used below and by each type's `more` ----
   const K = {
@@ -12356,7 +12357,11 @@ function buildCarMesh(type, raw) {
           if (Math.abs(b[0] - a[0]) < 1e-9) { lo = Math.min(lo, a[1], b[1]); hi = Math.max(hi, a[1], b[1]); continue; }
           const v = a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]); lo = Math.min(lo, v); hi = Math.max(hi, v);
         }
-        return lo > hi ? null : [lo, hi];
+        if (lo > hi) return null;
+        // (o.loF, o.hiF: limits that cut the outline off along a curve, a window's at the belt and the rail)
+        if (o.loF) lo = Math.max(lo, o.loF(u));
+        if (o.hiF) hi = Math.min(hi, o.hiF(u));
+        return [lo, Math.max(lo, hi)];
       };
       const cu = us.slice(); for (let u = u0 + st; u < u1 - st * 0.4; u += st) cu.push(u);
       const U = [...new Set(cu.map(u => Math.round(u * 1e4) / 1e4))].sort((a, b) => a - b).map(u => clamp(u, u0 + 1e-4, u1 - 1e-4));
@@ -12407,6 +12412,20 @@ function buildCarMesh(type, raw) {
         K.pod([[x - l, y + h * 0.08, y + h * 0.96, w * 0.5], [x - l * 0.55, y, y + h, w * 0.5], [x, y + h * 0.3, y + h * 0.72, w * 0.32]], zc, col, mat, 0.5, { smooth: true });
         carQuad(mb, [x - l - 0.02, y + h * 0.18, zc - w * 0.42], [x - l - 0.02, y + h * 0.18, zc + w * 0.42], [x - l - 0.02, y + h * 0.88, zc + w * 0.42], [x - l - 0.02, y + h * 0.88, zc - w * 0.42], [-1, 0, 0], [70, 84, 98], 3);
         const [sx, sy, sz] = o.stalk; carTube(mb, [[sx, sy, sd * sz], [x - l * 0.45, y + h * 0.4, zc - sd * w * 0.25]], o.sr || 0.2, o.stalkCol || col, o.stalkCol ? 0 : mat, 6);
+      });
+    },
+    // a side window: an outline [[x, y], ...] whose front and back edges are the pillars' slants, laid on the
+    // glasshouse's sides on a dark surround, cut off just under the glasshouse's rail (o.gap) and just over the belt
+    // (o.lift), so its top and bottom follow the roof's and the body's own lines; o.col, o.mat and o.off for a band
+    // under the glass (blacked-out pillars), o.frame 0 for no surround
+    win(pts, o) {
+      o = o || {};
+      const gap = o.gap === undefined ? 0.15 : o.gap, lift = o.lift === undefined ? 0.22 : o.lift, fr = o.frame === undefined ? 0.16 : o.frame;
+      const hiF = x => railAt(x) - gap, loF = x => base(x) + lift;
+      K.both(sd => {
+        // (a coarser grid than a lamp's: the glasshouse's sides are nearly flat)
+        if (fr > 0) K.poly('side', K.grow(pts, fr), o.frameCol || CK.dlo, 0, 0.05, sd, { tris: ct, hiF: x => hiF(x) + fr * 0.8, loF: x => loF(x) - fr * 0.8, step: 0.6, rowStep: 0.55 });
+        K.poly('side', pts, o.col || CK.gls, o.mat === undefined ? 3 : o.mat, o.off || 0.1, sd, { tris: ct, hiF, loF, step: 0.6, rowStep: 0.55 });
       });
     },
     // a lamp laid with poly: a dark bezel bez wider all round, then the lens (lit by mat), on both sides
@@ -14210,18 +14229,16 @@ exoModel('svj', {
   ym: [[-23, 5.6], [-12, 5.4], [0, 4.2], [12, 4.4], [23, 2.8]],
   scoop: [[-1.6, 0], [-3.2, 0.9], [-7.2, 1.3], [-8.4, 0.6], [-8.9, 0]],
   hard: [-2.6, 9.0],
-  cab: { ws: [8.8, -1.0], rr: [-4.6, -19.6], roof: 10.68, roofR: 10.42, arc: 0.04, tum: 1.4, cr: 0.35, wsb: 0.3, rwb: 0.1,
-    inset: [[-20, 1.0], [-8, 0.7], [0, 0.7], [9, 1.2]] },
-  roofTop: 11.0,
+  // (the glasshouse: a long, steeply raked windscreen from over the front wheel to the roof above the seats, a long
+  // roof, then the engine cover running gently down to the tail)
+  cab: { ws: [10.2, 3.6], rr: [-4.4, -20.0], roof: 10.38, roofR: 10.2, arc: 0.12, tum: 1.4, cr: 0.3, wsb: 0.25, rwb: 0.1, railDrop: 0.35,
+    inset: [[-20, 1.0], [-8, 0.7], [0, 0.6], [10, 1.0]] },
+  roofTop: 10.72,
   more(K) {
     const { mb, P, xF, xR, top, ct, base, railAt } = K;
-    // the side glass: from the A pillar back to a slanting rear edge (the narrow C pillar behind it), its top
-    // following the roof's rail
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.25 + (x + 6.8) * 0.6);
-    K.both(sd => {
-      K.side(-7.0, 8.6, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-6.7, 8.3, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass: a tall trapezoid, its front edge the A pillar behind the windscreen, its back edge near upright
+    // at the door's end, the body-colour sail behind it
+    K.win([[9.2, 6.7], [2.6, 10.6], [0.0, 10.6], [0.8, 6.9]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.9 });
     // the engine cover: a carbon panel of hexagonal windows between the hips, and the small upright rear window
     K.topd([[-6.4, -3.6], [-18.6, -3.0], [-18.6, 3.0], [-6.4, 3.6]], EXK.cf, 0, 0.06, ct);
@@ -14289,17 +14306,13 @@ exoModel('huracan', {
   ym: [[-21, 5.2], [-12, 4.8], [0, 4.0], [12, 4.4], [21, 3.2]],
   scoop: [[-5.4, 0], [-6.8, 0.6], [-8.2, 0.75], [-8.9, 0]],
   hard: [-5.4],
-  cab: { ws: [7.6, -1.2], rr: [-6.0, -17.0], roof: 11.3, roofR: 11.15, arc: 0.05, tum: 1.5, cr: 0.3, wsb: 0.3, rwb: 0,
-    inset: [[-17, 1.5], [-9, 0.9], [-2, 0.5], [6, 0.9]] },
-  roofTop: 11.5,
+  cab: { ws: [9.0, 2.0], rr: [-5.8, -18.6], roof: 11.05, roofR: 10.85, arc: 0.15, tum: 1.3, cr: 0.3, wsb: 0.25, rwb: 0, railDrop: 0.35,
+    inset: [[-17, 1.3], [-9, 0.8], [-2, 0.4], [8, 0.8]] },
+  roofTop: 11.47,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
-    // the side glass, from the A pillar back to a slanting rear edge
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 5.6) * 0.9);
-    K.both(sd => {
-      K.side(-5.9, 7.4, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-5.6, 7.1, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass: its front edge the A pillar behind the windscreen, its back the pillar or point it ends in
+    K.win([[8.6, 7.1], [2.0, 11.4], [-1.0, 11.4], [-5.4, 8.2], [-5.0, 7.6]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.9 });
     // the engine cover: louvres either side of the fin, and the small window behind the seats
     K.louvres(-8.6, -15.8, 1.0, 4.6, 7, CK.dlo, ct);
@@ -14363,17 +14376,13 @@ exoModel('revuelto', {
   ym: [[-23, 5.6], [-12, 5.4], [0, 4.2], [12, 4.4], [23, 2.8]],
   scoop: [[-0.8, 0], [-2.4, 0.9], [-7.6, 1.3], [-9.0, 0.5], [-9.4, 0]],
   hard: [-1.2, 9.4],
-  cab: { ws: [9.4, -1.2], rr: [-4.8, -18.8], roof: 10.6, roofR: 10.35, arc: 0.04, tum: 1.4, cr: 0.32, wsb: 0.3, rwb: 0.1,
-    inset: [[-20, 1.0], [-8, 0.7], [0, 0.7], [9, 1.2]] },
-  roofTop: 10.95,
+  cab: { ws: [10.4, 3.8], rr: [-4.2, -20.2], roof: 10.55, roofR: 10.35, arc: 0.12, tum: 1.4, cr: 0.3, wsb: 0.25, rwb: 0.1, railDrop: 0.35,
+    inset: [[-20, 1.0], [-8, 0.7], [0, 0.6], [10, 1.0]] },
+  roofTop: 10.9,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
-    // the side glass, ending in a point at the back
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.25 + (x + 7.2) * 0.65);
-    K.both(sd => {
-      K.side(-7.4, 9.1, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-7.1, 8.8, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass: its front edge the A pillar behind the windscreen, its back the pillar or point it ends in
+    K.win([[9.4, 6.9], [2.8, 10.9], [-2.0, 10.9], [1.6, 7.0]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.9 });
     // the engine left open: a black bay in the cover, the V12's dark intake plenum standing in it, and the small
     // upright rear window ahead of it
@@ -14433,14 +14442,20 @@ exoModel('urus', {
   sh: [[-24, 0.9], [-12, 1.2], [0, 1.3], [12, 1.2], [24, 0.8]],
   edge: [[-24, 1.2], [-12, 1.4], [0, 1.3], [12, 1.4], [24, 1.2]],
   ym: [[-24, 6.4], [-12, 6.2], [0, 5.6], [12, 6.0], [24, 5.0]],
-  cab: { ws: [10.6, 1.6], rr: [-8.4, -22.2], roof: 14.85, roofR: 14.2, arc: 0.3, tum: 2.5, cr: 0.35, wsb: 0.35, rwb: 0.15,
+  cab: { ws: [10.4, 1.4], rr: [-9.0, -22.0], roof: 14.85, roofR: 14.3, arc: 0.3, tum: 2.2, railDrop: 0.45, cr: 0.35, wsb: 0.35, rwb: 1.5,
     inset: [[-21, 1.0], [-8, 0.7], [4, 0.6], [10, 0.8]], roofCol: EXK.cf },
   roofTop: 15.2,
   more(K) {
     const { P, ct, base, zb, W, YB, top } = K;
     // the windows: front and rear doors and the pointed quarter window, on a black surround; the windscreen and the
     // sloping rear window
-    K.glass({ spans: [[10.2, 0.8], [0.2, -8.6], [-9.1, -14.4]], pw: 0.6, cw: 1.2, lift: 0.4, pz: 1.0, cz: 1.0 });
+    K.glass({ spans: [[0, 0]], noDlo: true, pz: 1.0, cz: 1.0 });
+    // the front and rear doors' windows and the quarter window, with the B and C pillars between them
+    // (the pillars gloss black under the black roof: one black band right along the glasshouse, the glass on it)
+    K.win([[10.4, 8.9], [1.2, 15.0], [-11.0, 15.0], [-15.6, 9.6], [-15.0, 9.0]], { lift: 0.2, gap: 0.02, col: [16, 16, 18], frame: 0, off: 0.07 });
+    K.win([[10.0, 9.0], [1.4, 15.0], [0.1, 15.0], [0.1, 9.0]], { lift: 0.35, frame: 0.1 });
+    K.win([[-0.7, 9.0], [-0.7, 15.0], [-8.4, 15.0], [-8.4, 9.0]], { lift: 0.35, frame: 0.1 });
+    K.win([[-9.1, 9.1], [-9.1, 15.0], [-10.4, 15.0], [-14.6, 9.7]], { lift: 0.35, frame: 0.1 });
     // the carbon bonnet with a vent each side
     K.poly('top', [[21.8, -4.4], [12.4, -5.4], [11.0, -4.2], [11.0, 4.2], [12.4, 5.4], [21.8, 4.4]], EXK.cf, 0, 0.06);
     K.both(sd => K.poly('top', [[16.4, sd * 5.6], [12.8, sd * 6.6], [12.6, sd * 7.1], [16.4, sd * 6.2]], CK.dlo, 0, 0.09));
@@ -14495,17 +14510,13 @@ exoModel('chiron', {
   sh: [[-22, 0.9], [-12, 1.2], [0, 1.3], [12, 1.2], [22, 0.8]],
   edge: [[-22, 1.6], [-12, 1.9], [0, 1.6], [12, 1.9], [22, 1.6]],
   ym: [[-22, 5.2], [-12, 5.0], [0, 4.4], [12, 4.8], [22, 3.6]],
-  cab: { ws: [8.4, -1.0], rr: [-6.0, -18.5], roof: 11.0, roofR: 10.8, arc: 0.1, tum: 1.8, cr: 0.45, wsb: 0.35, rwb: 0.25,
-    inset: [[-18, 1.6], [-8, 1.0], [0, 0.6], [8, 1.0]] },
-  roofTop: 11.45,
+  cab: { ws: [9.6, 2.6], rr: [-6.2, -19.0], roof: 11.05, roofR: 10.85, arc: 0.12, tum: 1.5, cr: 0.32, wsb: 0.3, rwb: 0.25, railDrop: 0.35,
+    inset: [[-18, 1.4], [-8, 0.8], [0, 0.45], [8, 0.8]] },
+  roofTop: 11.39,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
-    // the side glass, its back edge curving down into the C
-    const dloTop = x => Math.min(railAt(x) - 0.3, base(x) + 0.3 + (x + 5.0) * 1.1);
-    K.both(sd => {
-      K.side(-5.3, 8.2, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-5.0, 7.9, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass: its front edge the A pillar behind the windscreen, its back the pillar or point it ends in
+    K.win([[9.0, 7.4], [2.6, 11.4], [-3.2, 11.4], [-3.9, 9.4], [-3.6, 7.6]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
     // the engine's windows either side of the fin, and vents in the long tail
     K.both(sd => {
@@ -14531,7 +14542,7 @@ exoModel('chiron', {
     K.both(sd => { for (let k = 0; k < 4; k++) { const z = 4.6 + k * 1.05, yy = 5.15 + k * 0.1; K.poly('front', carRound((u, v) => [u, v], z, yy + 0.15, 0.55, 0.38, 0.18, 2), EXK.drl, 5, 0.14, sd, { wrap: 0.5 }); } });
     // the C-line: a dark sweep from behind the side glass down and forward along the door, the engine's intake
     // inside its top, and a chrome edge inside it
-    const C = [[-4.6, 9.2], [-5.6, 8.0], [-6.3, 6.4], [-6.3, 4.8], [-5.6, 3.6], [-4.0, 2.9], [-1.0, 2.6], [3.0, 2.5], [7.0, 2.55]];
+    const C = [[-4.0, 10.4], [-4.9, 9.2], [-5.6, 8.0], [-6.3, 6.4], [-6.3, 4.8], [-5.6, 3.6], [-4.0, 2.9], [-1.0, 2.6], [3.0, 2.5], [7.0, 2.55]];
     K.both(sd => {
       K.poly('side', [[-5.2, 6.6], [-6.7, 6.4], [-7.5, 7.6], [-7.2, 8.6], [-5.6, 8.5]], EXK.mesh, 0, 0.07, sd);
       K.ribbon(C, t => lerp(1.3, 0.45, t), EXK.cf, 0, 0.09, sd);
@@ -14575,17 +14586,13 @@ exoModel('mclaren', {
   edge: [[-21, 1.4], [-12, 1.8], [0, 1.5], [12, 1.7], [21, 1.4]],
   ym: [[-21, 5.4], [-12, 4.8], [0, 4.2], [12, 4.4], [21, 3.0]],
   scoop: [[0.6, 0], [-1.6, 0.7], [-6.0, 1.0], [-8.4, 0.5], [-9.4, 0]],
-  cab: { ws: [7.4, -1.8], rr: [-6.6, -15.6], roof: 10.95, roofR: 10.7, arc: 0.1, tum: 2.2, cr: 0.45, wsb: 0.4, rwb: 0.2,
-    inset: [[-16, 2.4], [-8, 1.4], [0, 0.8], [7, 1.0]], roofCol: EXK.cf },
-  roofTop: 11.25,
+  cab: { ws: [9.0, 1.8], rr: [-6.2, -16.0], roof: 10.85, roofR: 10.6, arc: 0.12, tum: 1.6, cr: 0.3, wsb: 0.3, rwb: 0.25, railDrop: 0.35,
+    inset: [[-16, 1.8], [-8, 1.0], [0, 0.5], [7, 0.8]], roofCol: EXK.cf },
+  roofTop: 11.21,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
-    // the side glass, its back curving round into the glazed buttress behind it
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 6.2) * 0.8);
-    K.both(sd => {
-      K.side(-6.5, 7.2, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-6.2, 6.9, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass: its front edge the A pillar behind the windscreen, its back the pillar or point it ends in
+    K.win([[8.6, 7.1], [1.8, 11.3], [-2.4, 11.3], [-4.6, 8.6], [-3.6, 7.4]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
     // the engine cover: a mesh vent over the engine, and the small rear window
     K.poly('top', [[-10.4, -2.6], [-14.4, -2.4], [-14.4, 2.4], [-10.4, 2.6]], EXK.mesh, 0, 0.08, 1, { tris: ct });
@@ -14641,16 +14648,14 @@ exoModel('sf90', {
   sh: [[-22, 0.7], [-10, 1.1], [0, 1.2], [10, 1.0], [22, 0.6]],
   edge: [[-22, 1.4], [-12, 1.8], [0, 1.5], [12, 1.7], [22, 1.4]],
   ym: [[-22, 5.2], [-12, 4.8], [0, 4.2], [12, 4.4], [22, 3.0]],
-  cab: { ws: [7.8, -1.4], rr: [-6.0, -15.8], roof: 10.8, roofR: 10.55, arc: 0.1, tum: 1.8, cr: 0.4, wsb: 0.35, rwb: 0.2,
-    inset: [[-16, 1.8], [-8, 1.2], [0, 0.7], [7, 1.0]], roofCol: EXK.cf },
+  cab: { ws: [8.9, 2.0], rr: [-6.0, -16.4], roof: 10.8, roofR: 10.55, arc: 0.12, tum: 1.5, cr: 0.3, wsb: 0.3, rwb: 0.2, railDrop: 0.35,
+    inset: [[-16, 1.6], [-8, 1.0], [0, 0.5], [7, 0.8]], roofCol: EXK.cf },
   roofTop: 11.15,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
     // the side glass ending in a point, and the dark intake high on the rear fender behind it
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 5.6) * 0.8);
+    K.win([[8.5, 7.1], [2.0, 11.2], [-2.6, 11.2], [-5.4, 8.4], [-4.8, 7.6]]);
     K.both(sd => {
-      K.side(-5.9, 7.6, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-5.6, 7.3, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
       K.poly('side', [[-5.8, 7.9], [-10.2, 8.4], [-10.0, 9.0], [-6.4, 8.85]], EXK.mesh, 0, 0.08, sd);
     });
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
@@ -14702,23 +14707,21 @@ exoModel('p918', {
   edge: [[-21, 1.5], [-12, 1.9], [0, 1.5], [12, 1.8], [21, 1.5]],
   ym: [[-21, 5.0], [-12, 4.8], [0, 4.2], [12, 4.4], [21, 3.2]],
   scoop: [[-4.6, 0], [-5.8, 0.6], [-8.4, 0.8], [-9.6, 0]],
-  cab: { ws: [7.8, -1.0], rr: [-5.4, -9.0], roof: 10.6, roofR: 10.45, arc: 0.06, tum: 1.8, cr: 0.35, wsb: 0.35, rwb: 0.1,
-    inset: [[-9, 1.6], [-4, 1.0], [0, 0.7], [7, 1.0]], roofCol: EXK.cf },
+  cab: { ws: [8.8, 1.8], rr: [-6.6, -9.6], roof: 10.55, roofR: 10.4, arc: 0.1, tum: 1.4, cr: 0.3, wsb: 0.3, rwb: 0.1, railDrop: 0.35,
+    inset: [[-9, 1.2], [-4, 0.7], [0, 0.5], [7, 0.8]], roofCol: EXK.cf },
   roofTop: 10.97,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
-    // the side glass
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 4.8) * 1.0);
-    K.both(sd => {
-      K.side(-5.1, 7.6, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-4.8, 7.3, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass, ending in a point at the back
+    K.win([[8.4, 7.2], [1.8, 11.0], [-4.0, 11.0], [-5.6, 8.6], [-4.8, 7.6]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
     // behind the seats: the two humps over the roll bars, running back to the tail, and the top pipes between them
     const y = (x, z) => K.yAt(x, z);
     K.both(sd => {
       const z = sd * 3.4;
-      K.pod([[-18.8, y(-18.8, z) - 0.3, y(-18.8, z) + 0.05, 1.2, 0.9], [-15, y(-15, z) - 0.3, y(-15, z) + 0.55, 1.45, 1.1], [-10.5, y(-10.5, z) - 0.3, y(-10.5, z) + 1.15, 1.5, 1.15], [-8.6, y(-8.6, z) - 0.3, y(-8.6, z) + 1.4, 1.4, 1.05], [-7.6, y(-7.6, z) - 0.3, y(-7.6, z) + 1.05, 1.2, 0.8]], z, P, 4, 0.5, { smooth: true });
+      // (their tops carry the roof's line back to the tail)
+      const b = x => K.ytop(x, z) - 0.3;
+      K.pod([[-19.2, b(-19.2), 9.05, 1.2, 0.9], [-15, b(-15), 9.6, 1.45, 1.1], [-10.5, b(-10.5), 10.0, 1.5, 1.15], [-8.0, b(-8.0), 10.25, 1.45, 1.1], [-6.4, b(-6.4), 10.35, 1.3, 0.95], [-5.6, b(-5.6), 10.1, 1.0, 0.7]], z, P, 4, 0.5, { smooth: true });
       K.poly('top', carRound((u, v) => [u, v], -11.6, sd * 1.35, 1.6, 1.6, 0.8, 3), [150, 150, 156], 3, 0.08);
       K.poly('top', carRound((u, v) => [u, v], -11.6, sd * 1.35, 1.1, 1.1, 0.55, 3), CK.dlo, 0, 0.12);
     });
@@ -14758,21 +14761,24 @@ exoModel('turbos', {
   ax: [11.91, -11.11], wr: 3.23, wrR: 3.40, tw: 2.4, twR: 2.96, track: [8.6, 8.95], gap: 0.5, follow: true, crease: true,
   rim: { k: 0.76, col: [62, 64, 68], n: 10, pairs: 0.06, thin: true, dish: 0.2, lock: [40, 40, 44], cal: [60, 62, 66] },
   bot: [[-21.31, 2.8], [-20.7, 1.9], [-19, 1.45], [-14, 1.35], [16, 1.3], [19.5, 1.4], [20.8, 1.8], [21.31, 2.6]],
-  top: [[-21.31, 7.9], [-20.4, 8.7], [-18, 8.9], [-15, 8.95], [-11, 8.9], [-8, 8.7], [-4, 8.4], [0, 8.15], [5, 8.0], [8, 7.95], [12, 7.85], [16, 7.5], [19, 7.0], [20.7, 6.4], [21.31, 5.6]],
+  top: [[-21.31, 7.9], [-20.4, 8.7], [-18, 8.9], [-15, 8.95], [-11, 8.9], [-8, 8.55], [-4, 8.15], [0, 7.9], [5, 7.8], [8, 7.85], [12, 7.85], [16, 7.5], [19, 7.0], [20.7, 6.4], [21.31, 5.6]],
   plan: [[-21.31, 7.6], [-20.6, 8.35], [-17, 8.65], [-12, 8.75], [-8, 8.6], [-4, 8.2], [2, 8.1], [7, 8.2], [11.9, 8.35], [16, 8.2], [19.4, 7.6], [20.8, 6.7], [21.31, 5.9]],
   rcF: 2.4, rcR: 1.6, flare: 0.25, sill: 1.8, bulge: 0.15, under: 1.0,
   crown: [[-21, -0.3], [-18, -0.45], [-14, -0.5], [-10, -0.2], [-5, 0.2], [5, 0.1], [9, -0.3], [13, -0.6], [17, -0.8], [21, -0.5]],
   sh: [[-21, 0.8], [-12, 1.2], [0, 1.2], [12, 1.0], [21, 0.7]],
   edge: [[-21, 1.6], [-12, 2.0], [0, 1.4], [12, 1.9], [21, 1.6]],
   ym: [[-21, 5.0], [-12, 5.2], [0, 4.6], [12, 4.8], [21, 3.8]],
-  cab: { ws: [6.4, -0.6], rr: [-5.4, -19.6], roof: 12.0, roofR: 11.7, arc: 0.25, tum: 1.8, cr: 0.4, wsb: 0.4, rwb: 0.3,
+  cab: { ws: [6.6, -0.8], rr: [-7.8, -19.6], roof: 11.95, roofR: 11.45, arc: 0.22, tum: 1.6, cr: 0.35, wsb: 0.35, rwb: 0.75, railDrop: 0.4,
     inset: [[-19.6, 2.2], [-12, 1.5], [-8, 1.2], [0, 0.8], [6, 1.2]] },
   roofTop: 12.25,
   more(K) {
     const { P, ct, base, zb, W, YB, top } = K;
     // the windows: the door's and the small quarter window, the windscreen and the rear window
-    K.glass({ spans: [[6.0, -2.6], [-3.1, -7.6]], pw: 0.6, cw: 1.4, lift: 0.4, pz: 1.0, rear: false });
-    const rw = [[-5.9, -3.7], [-12.8, -2.9], [-12.8, 2.9], [-5.9, 3.7]];
+    K.glass({ spans: [[0, 0]], noDlo: true, pz: 1.0, rear: false });
+    // the door's window, the B pillar, and the quarter window whose back edge sweeps down with the roof
+    K.win([[6.2, 7.9], [-0.6, 12.3], [-2.7, 12.3], [-2.7, 8.0]], { lift: 0.3 });
+    K.win([[-3.4, 8.0], [-3.4, 12.3], [-5.4, 12.3], [-9.4, 8.6]], { lift: 0.3 });
+    const rw = [[-8.2, -3.6], [-14.0, -2.8], [-14.0, 2.8], [-8.2, 3.6]];
     K.poly('top', K.grow(rw, 0.25), CK.dlo, 0, 0.05, 1, { tris: ct });
     K.poly('top', rw, CK.gls, 3, 0.1, 1, { tris: ct });
     // the round headlamps on the fronts of the front fenders, with the four points of their running lights, and the
@@ -14823,20 +14829,23 @@ exoModel('gt3rs', {
   ax: [11.53, -11.57], wr: 3.29, wrR: 3.45, tw: 2.59, twR: 3.15, track: [8.7, 9.0], gap: 0.5, follow: true, crease: true,
   rim: { k: 0.76, col: [176, 140, 74], n: 10, thin: true, dish: 0.25, lock: [40, 40, 44], cal: [230, 200, 40] },
   bot: [[-21.49, 2.7], [-20.8, 1.8], [-19, 1.35], [-14, 1.25], [16, 1.15], [19.6, 1.2], [20.9, 1.6], [21.49, 2.4]],
-  top: [[-21.49, 7.9], [-20.5, 8.7], [-18, 8.9], [-15, 8.95], [-11, 8.9], [-8, 8.7], [-4, 8.4], [0, 8.15], [5, 8.0], [8, 7.95], [11.5, 7.85], [16, 7.45], [19, 6.9], [20.8, 6.2], [21.49, 5.3]],
+  top: [[-21.49, 7.9], [-20.5, 8.7], [-18, 8.9], [-15, 8.95], [-11, 8.9], [-8, 8.55], [-4, 8.15], [0, 7.9], [5, 7.8], [8, 7.85], [11.5, 7.85], [16, 7.45], [19, 6.9], [20.8, 6.2], [21.49, 5.3]],
   plan: [[-21.49, 7.6], [-20.7, 8.4], [-17, 8.7], [-12, 8.75], [-8, 8.6], [-4, 8.2], [2, 8.1], [7, 8.25], [11.5, 8.45], [16, 8.3], [19.5, 7.6], [20.9, 6.6], [21.49, 5.7]],
   rcF: 2.4, rcR: 1.6, flare: 0.3, sill: 1.8, bulge: 0.15, under: 1.0,
   crown: [[-21, -0.3], [-18, -0.45], [-14, -0.5], [-10, -0.2], [-5, 0.2], [5, 0.1], [9, -0.3], [13, -0.6], [17, -0.8], [21, -0.5]],
   sh: [[-21, 0.8], [-12, 1.2], [0, 1.2], [12, 1.0], [21, 0.7]],
   edge: [[-21, 1.6], [-12, 2.0], [0, 1.4], [12, 1.9], [21, 1.6]],
   ym: [[-21, 5.0], [-12, 5.2], [0, 4.6], [12, 4.8], [21, 3.6]],
-  cab: { ws: [6.2, -0.8], rr: [-5.6, -19.6], roof: 11.95, roofR: 11.65, arc: 0.25, tum: 1.8, cr: 0.4, wsb: 0.4, rwb: 0.3,
+  cab: { ws: [6.4, -1.0], rr: [-7.8, -19.6], roof: 11.9, roofR: 11.4, arc: 0.22, tum: 1.6, cr: 0.35, wsb: 0.35, rwb: 0.75, railDrop: 0.4,
     inset: [[-19.6, 2.2], [-12, 1.5], [-8, 1.2], [0, 0.8], [6, 1.2]], roofCol: EXK.cf },
   roofTop: 12.3,
   more(K) {
     const { P, ct, base, zb, W, YB, top } = K;
-    K.glass({ spans: [[5.8, -2.8], [-3.3, -7.8]], pw: 0.6, cw: 1.4, lift: 0.4, pz: 1.0, rear: false });
-    const rw = [[-5.9, -3.7], [-12.8, -2.9], [-12.8, 2.9], [-5.9, 3.7]];
+    K.glass({ spans: [[0, 0]], noDlo: true, pz: 1.0, rear: false });
+    // the door's window, the B pillar, and the quarter window whose back edge sweeps down with the roof
+    K.win([[6.2, 7.9], [-0.6, 12.3], [-2.7, 12.3], [-2.7, 8.0]], { lift: 0.3 });
+    K.win([[-3.4, 8.0], [-3.4, 12.3], [-5.4, 12.3], [-9.4, 8.6]], { lift: 0.3 });
+    const rw = [[-8.2, -3.6], [-14.0, -2.8], [-14.0, 2.8], [-8.2, 3.6]];
     K.poly('top', K.grow(rw, 0.25), CK.dlo, 0, 0.05, 1, { tris: ct });
     K.poly('top', rw, CK.gls, 3, 0.1, 1, { tris: ct });
     // the headlamps, as on every 911
@@ -14896,12 +14905,15 @@ exoModel('rs5', {
   sh: [[-22, 1.0], [-12, 1.4], [0, 1.4], [12, 1.4], [22, 1.0]],
   edge: [[-22, 1.4], [0, 1.5], [22, 1.4]],
   ym: [[-22, 6.2], [-12, 6.0], [0, 5.4], [12, 5.8], [22, 5.0]],
-  cab: { ws: [9.0, 0.6], rr: [-7.4, -15.4], roof: 12.4, roofR: 11.9, arc: 0.22, tum: 1.6, cr: 0.4, wsb: 0.3, rwb: 0.25,
+  cab: { ws: [8.6, 1.4], rr: [-8.8, -15.8], roof: 12.4, roofR: 11.9, arc: 0.22, tum: 1.6, railDrop: 0.45, cr: 0.4, wsb: 0.3, rwb: 0.25,
     inset: [[-15, 1.0], [0, 0.8], [9, 0.9]] },
   roofTop: 12.78,
   more(K) {
     const { P, ct, base, zb, W, YB, top } = K;
-    K.glass({ spans: [[8.6, -2.8], [-3.4, -8.0]], pw: 0.6, cw: 1.2, lift: 0.4, pz: 1.0, cz: 1.0 });
+    K.glass({ spans: [[0, 0]], noDlo: true, pz: 1.0, cz: 1.0 });
+    // the frameless door window and the quarter window behind the B pillar, its back edge running down to a point
+    K.win([[8.3, 8.6], [1.4, 12.8], [-3.2, 12.8], [-3.2, 8.8]], { lift: 0.32 });
+    K.win([[-3.9, 8.8], [-3.9, 12.8], [-6.4, 12.8], [-10.0, 9.2]], { lift: 0.32 });
     // the single-frame grille: black honeycomb under a dark frame, the four rings on it
     const grille = [[-4.0, 2.7], [4.0, 2.7], [5.4, 4.0], [5.1, 6.5], [-5.1, 6.5], [-5.4, 4.0]];
     K.poly('front', K.grow(grille, 0.22), [60, 62, 66], 0, 0.06, 1);

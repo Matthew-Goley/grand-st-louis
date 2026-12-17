@@ -21,17 +21,13 @@ exoModel('huracan', {
   ym: [[-21, 5.2], [-12, 4.8], [0, 4.0], [12, 4.4], [21, 3.2]],
   scoop: [[-5.4, 0], [-6.8, 0.6], [-8.2, 0.75], [-8.9, 0]],
   hard: [-5.4],
-  cab: { ws: [7.6, -1.2], rr: [-6.0, -17.0], roof: 11.3, roofR: 11.15, arc: 0.05, tum: 1.5, cr: 0.3, wsb: 0.3, rwb: 0,
-    inset: [[-17, 1.5], [-9, 0.9], [-2, 0.5], [6, 0.9]] },
-  roofTop: 11.5,
+  cab: { ws: [9.0, 2.0], rr: [-5.8, -18.6], roof: 11.05, roofR: 10.85, arc: 0.15, tum: 1.3, cr: 0.3, wsb: 0.25, rwb: 0, railDrop: 0.35,
+    inset: [[-17, 1.3], [-9, 0.8], [-2, 0.4], [8, 0.8]] },
+  roofTop: 11.47,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
-    // the side glass, from the A pillar back to a slanting rear edge
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 5.6) * 0.9);
-    K.both(sd => {
-      K.side(-5.9, 7.4, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-5.6, 7.1, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass: its front edge the A pillar behind the windscreen, its back the pillar or point it ends in
+    K.win([[8.6, 7.1], [2.0, 11.4], [-1.0, 11.4], [-5.4, 8.2], [-5.0, 7.6]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.9 });
     // the engine cover: louvres either side of the fin, and the small window behind the seats
     K.louvres(-8.6, -15.8, 1.0, 4.6, 7, CK.dlo, ct);

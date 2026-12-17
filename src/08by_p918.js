@@ -19,23 +19,21 @@ exoModel('p918', {
   edge: [[-21, 1.5], [-12, 1.9], [0, 1.5], [12, 1.8], [21, 1.5]],
   ym: [[-21, 5.0], [-12, 4.8], [0, 4.2], [12, 4.4], [21, 3.2]],
   scoop: [[-4.6, 0], [-5.8, 0.6], [-8.4, 0.8], [-9.6, 0]],
-  cab: { ws: [7.8, -1.0], rr: [-5.4, -9.0], roof: 10.6, roofR: 10.45, arc: 0.06, tum: 1.8, cr: 0.35, wsb: 0.35, rwb: 0.1,
-    inset: [[-9, 1.6], [-4, 1.0], [0, 0.7], [7, 1.0]], roofCol: EXK.cf },
+  cab: { ws: [8.8, 1.8], rr: [-6.6, -9.6], roof: 10.55, roofR: 10.4, arc: 0.1, tum: 1.4, cr: 0.3, wsb: 0.3, rwb: 0.1, railDrop: 0.35,
+    inset: [[-9, 1.2], [-4, 0.7], [0, 0.5], [7, 0.8]], roofCol: EXK.cf },
   roofTop: 10.97,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
-    // the side glass
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 4.8) * 1.0);
-    K.both(sd => {
-      K.side(-5.1, 7.6, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-4.8, 7.3, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass, ending in a point at the back
+    K.win([[8.4, 7.2], [1.8, 11.0], [-4.0, 11.0], [-5.6, 8.6], [-4.8, 7.6]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
     // behind the seats: the two humps over the roll bars, running back to the tail, and the top pipes between them
     const y = (x, z) => K.yAt(x, z);
     K.both(sd => {
       const z = sd * 3.4;
-      K.pod([[-18.8, y(-18.8, z) - 0.3, y(-18.8, z) + 0.05, 1.2, 0.9], [-15, y(-15, z) - 0.3, y(-15, z) + 0.55, 1.45, 1.1], [-10.5, y(-10.5, z) - 0.3, y(-10.5, z) + 1.15, 1.5, 1.15], [-8.6, y(-8.6, z) - 0.3, y(-8.6, z) + 1.4, 1.4, 1.05], [-7.6, y(-7.6, z) - 0.3, y(-7.6, z) + 1.05, 1.2, 0.8]], z, P, 4, 0.5, { smooth: true });
+      // (their tops carry the roof's line back to the tail)
+      const b = x => K.ytop(x, z) - 0.3;
+      K.pod([[-19.2, b(-19.2), 9.05, 1.2, 0.9], [-15, b(-15), 9.6, 1.45, 1.1], [-10.5, b(-10.5), 10.0, 1.5, 1.15], [-8.0, b(-8.0), 10.25, 1.45, 1.1], [-6.4, b(-6.4), 10.35, 1.3, 0.95], [-5.6, b(-5.6), 10.1, 1.0, 0.7]], z, P, 4, 0.5, { smooth: true });
       K.poly('top', carRound((u, v) => [u, v], -11.6, sd * 1.35, 1.6, 1.6, 0.8, 3), [150, 150, 156], 3, 0.08);
       K.poly('top', carRound((u, v) => [u, v], -11.6, sd * 1.35, 1.1, 1.1, 0.55, 3), CK.dlo, 0, 0.12);
     });

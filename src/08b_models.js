@@ -913,10 +913,11 @@ function buildCarMesh(type, raw) {
   const capped = C.end === 'cap', yEnd = capped ? C.capY : base(r1);
   for (const t of capped ? [0.4, 0.75, 1] : [0.3, 0.6, 1]) st.push({ x: lerp(r0, r1, t) - (C.rwb === undefined ? 0.2 : C.rwb) * Math.sin(t * Math.PI), y: lerp(yR - 0.25, yEnd, t), k: capped ? 1 : t === 1 ? 0 : 1 - t * 0.85 });
   st.sort((a, b) => a.x - b.x);
-  const crn = C.cr === undefined ? 0.4 : C.cr;
+  // (railDrop: how far below the roof's edge line the glasshouse's sides end and the roof's curve begins)
+  const crn = C.cr === undefined ? 0.4 : C.cr, rDrop = C.railDrop === undefined ? 0.6 : C.railDrop;
   const cabRing = ({ x, y, k }) => {
     const b = base(x), zB = zb(x), zR = zr(x), h = Math.max(0, y - b), q = Math.min(1, h / 2), c2 = crn * k;
-    const full = [[zB, b], [zB - C.tum * 0.32, b + h * 0.45], [zR + 0.3, y - 0.6 * q], [zR - 0.2, y - 0.08 * q], [zR * 0.55, y + c2 * 0.8], [0, y + c2]];
+    const full = [[zB, b], [zB - C.tum * 0.32, b + h * 0.45], [zR + 0.3, y - rDrop * q], [zR - 0.2, y - 0.08 * q], [zR * 0.55, y + c2 * 0.8], [0, y + c2]];
     const flat = [[zB, b], [zB - 0.05, b], [zB - 0.15, b], [zB - 0.45, b], [zB * 0.55, b], [0, b]];
     const S = full.map((p, i) => { const z = lerp(flat[i][0], p[0], k); return [z, D.follow ? p[1] + (1 - k) * (topY(x, z) - 0.2 - b) : p[1]]; });
     return [...S.map(([z, yy]) => [x, yy, z]), ...S.slice(0, 5).reverse().map(([z, yy]) => [x, yy, -z])];
@@ -928,7 +929,7 @@ function buildCarMesh(type, raw) {
     return [P, 4, D.facet ? 10 + m : m < 2 ? 0 : 1];
   }, { capA: capped ? [P, 4] : null, tris: ct });
   // the height of the top of the glasshouse's sides (where the side windows stop) along the car
-  const rail = st.map(q => [q.x, q.y - 0.6 * Math.min(1, Math.max(0, q.y - base(q.x)) / 2)]);
+  const rail = st.map(q => [q.x, q.y - rDrop * Math.min(1, Math.max(0, q.y - base(q.x)) / 2)]);
   const railAt = x => { if (x <= rail[0][0]) return rail[0][1]; for (let i = 1; i < rail.length; i++) if (x <= rail[i][0]) return lerp(rail[i - 1][1], rail[i][1], (x - rail[i - 1][0]) / (rail[i][0] - rail[i - 1][0])); return rail[rail.length - 1][1]; };
   // ---- the kit: helpers for laying decals and adding parts, used below and by each type's `more` ----
   const K = {
@@ -1020,7 +1021,11 @@ function buildCarMesh(type, raw) {
           if (Math.abs(b[0] - a[0]) < 1e-9) { lo = Math.min(lo, a[1], b[1]); hi = Math.max(hi, a[1], b[1]); continue; }
           const v = a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]); lo = Math.min(lo, v); hi = Math.max(hi, v);
         }
-        return lo > hi ? null : [lo, hi];
+        if (lo > hi) return null;
+        // (o.loF, o.hiF: limits that cut the outline off along a curve, a window's at the belt and the rail)
+        if (o.loF) lo = Math.max(lo, o.loF(u));
+        if (o.hiF) hi = Math.min(hi, o.hiF(u));
+        return [lo, Math.max(lo, hi)];
       };
       const cu = us.slice(); for (let u = u0 + st; u < u1 - st * 0.4; u += st) cu.push(u);
       const U = [...new Set(cu.map(u => Math.round(u * 1e4) / 1e4))].sort((a, b) => a - b).map(u => clamp(u, u0 + 1e-4, u1 - 1e-4));
@@ -1071,6 +1076,20 @@ function buildCarMesh(type, raw) {
         K.pod([[x - l, y + h * 0.08, y + h * 0.96, w * 0.5], [x - l * 0.55, y, y + h, w * 0.5], [x, y + h * 0.3, y + h * 0.72, w * 0.32]], zc, col, mat, 0.5, { smooth: true });
         carQuad(mb, [x - l - 0.02, y + h * 0.18, zc - w * 0.42], [x - l - 0.02, y + h * 0.18, zc + w * 0.42], [x - l - 0.02, y + h * 0.88, zc + w * 0.42], [x - l - 0.02, y + h * 0.88, zc - w * 0.42], [-1, 0, 0], [70, 84, 98], 3);
         const [sx, sy, sz] = o.stalk; carTube(mb, [[sx, sy, sd * sz], [x - l * 0.45, y + h * 0.4, zc - sd * w * 0.25]], o.sr || 0.2, o.stalkCol || col, o.stalkCol ? 0 : mat, 6);
+      });
+    },
+    // a side window: an outline [[x, y], ...] whose front and back edges are the pillars' slants, laid on the
+    // glasshouse's sides on a dark surround, cut off just under the glasshouse's rail (o.gap) and just over the belt
+    // (o.lift), so its top and bottom follow the roof's and the body's own lines; o.col, o.mat and o.off for a band
+    // under the glass (blacked-out pillars), o.frame 0 for no surround
+    win(pts, o) {
+      o = o || {};
+      const gap = o.gap === undefined ? 0.15 : o.gap, lift = o.lift === undefined ? 0.22 : o.lift, fr = o.frame === undefined ? 0.16 : o.frame;
+      const hiF = x => railAt(x) - gap, loF = x => base(x) + lift;
+      K.both(sd => {
+        // (a coarser grid than a lamp's: the glasshouse's sides are nearly flat)
+        if (fr > 0) K.poly('side', K.grow(pts, fr), o.frameCol || CK.dlo, 0, 0.05, sd, { tris: ct, hiF: x => hiF(x) + fr * 0.8, loF: x => loF(x) - fr * 0.8, step: 0.6, rowStep: 0.55 });
+        K.poly('side', pts, o.col || CK.gls, o.mat === undefined ? 3 : o.mat, o.off || 0.1, sd, { tris: ct, hiF, loF, step: 0.6, rowStep: 0.55 });
       });
     },
     // a lamp laid with poly: a dark bezel bez wider all round, then the lens (lit by mat), on both sides

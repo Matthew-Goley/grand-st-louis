@@ -21,17 +21,13 @@ exoModel('revuelto', {
   ym: [[-23, 5.6], [-12, 5.4], [0, 4.2], [12, 4.4], [23, 2.8]],
   scoop: [[-0.8, 0], [-2.4, 0.9], [-7.6, 1.3], [-9.0, 0.5], [-9.4, 0]],
   hard: [-1.2, 9.4],
-  cab: { ws: [9.4, -1.2], rr: [-4.8, -18.8], roof: 10.6, roofR: 10.35, arc: 0.04, tum: 1.4, cr: 0.32, wsb: 0.3, rwb: 0.1,
-    inset: [[-20, 1.0], [-8, 0.7], [0, 0.7], [9, 1.2]] },
-  roofTop: 10.95,
+  cab: { ws: [10.4, 3.8], rr: [-4.2, -20.2], roof: 10.55, roofR: 10.35, arc: 0.12, tum: 1.4, cr: 0.3, wsb: 0.25, rwb: 0.1, railDrop: 0.35,
+    inset: [[-20, 1.0], [-8, 0.7], [0, 0.6], [10, 1.0]] },
+  roofTop: 10.9,
   more(K) {
     const { P, ct, base, railAt, zb, W } = K;
-    // the side glass, ending in a point at the back
-    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.25 + (x + 7.2) * 0.65);
-    K.both(sd => {
-      K.side(-7.4, 9.1, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
-      K.side(-7.1, 8.8, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
-    });
+    // the side glass: its front edge the A pillar behind the windscreen, its back the pillar or point it ends in
+    K.win([[9.4, 6.9], [2.8, 10.9], [-2.0, 10.9], [1.6, 7.0]]);
     K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.9 });
     // the engine left open: a black bay in the cover, the V12's dark intake plenum standing in it, and the small
     // upright rear window ahead of it

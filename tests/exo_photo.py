@@ -4,6 +4,7 @@
     python tests/exo_photo.py svj chiron      only these
     python tests/exo_photo.py --paint '#9aa4b0' svj   in another paint (default: each car's own show colour)
     python tests/exo_photo.py --noon svj      flat midday light (default), --dusk for the game's sunset light
+    python tests/exo_photo.py --side svj      only the long-lens side view (a little larger), for tests/ref_overlay.py
 
 Each type gets tests/out/exo/<type>.png: front and rear three-quarter views and, through a long lens (near
 orthographic, for judging proportions and finding anything poking through), the side, front, rear and top. The
@@ -28,6 +29,7 @@ PAINT = None
 if '--paint' in argv:
     i = argv.index('--paint'); PAINT = argv[i + 1]; del argv[i:i + 2]
 HOUR = 17.9 if '--dusk' in argv else 12.5
+SIDE_ONLY = '--side' in argv
 args = [a for a in argv if not a.startswith('--')]
 VW, VH = 960, 600
 
@@ -71,13 +73,30 @@ with sync_playwright() as p:
           window.__photo = specs.map(([t, x, y, a, st]) => { const c = new __ph.Car(t, x, y, a, paint || (__ph.TYPE_COLORS[t] || ['#b8322c'])[0]);
             c.parked = true; c.sleep = true; c.steer = st || 0; c.story = true; c.touched = true; g.cars.push(c); return c; });
           return specs.map(([t]) => { const m = __ph.MESH.cars[t], D = __ph.CAR_DEF[t] || {}; return { verts: m.verts || 0, len: __ph.CAR_TYPES[t].len, wid: __ph.CAR_TYPES[t].wid,
-            roof: __ph.C3[t][1], ax: D.ax || null, wr: D.wr || __ph.C3[t][3], name: __ph.CAR_TYPES[t].name }; }); }""", [specs, PAINT])
+            roof: __ph.C3[t][1], ax: D.ax || null, wr: D.wr || __ph.C3[t][3], wrR: D.wrR || D.wr || __ph.C3[t][3], name: __ph.CAR_TYPES[t].name }; }); }""", [specs, PAINT])
 
     line = []
     for t in types:
         info = place([[t, x0, y0, HA, 0.3]])[0]
         L, H = info['len'], info['roof']
         mid = H * 0.45
+        if SIDE_ONLY:
+            far, fov = 450.0, 6.0
+            side = shoot(page, W(0, mid, far), W(0, mid, 0), fov)
+            ppu = VH / (2 * far * math.tan(math.radians(fov) / 2))
+            ax = info['ax'] or [L * 0.3, -L * 0.3]
+            meta = {'ppu': ppu, 'cx': VW / 2, 'cy': VH / 2, 'mid': mid, 'ground': VH / 2 + mid * ppu, 'ax': ax, 'wr': info['wr'], 'wrR': info['wrR'],
+                    'front': [VW / 2 + ax[0] * ppu, VH / 2 + (mid - info['wr']) * ppu], 'rear': [VW / 2 + ax[1] * ppu, VH / 2 + (mid - info['wrR']) * ppu], 'len': L}
+            side.save(D + t + '_side.png'); json.dump(meta, open(D + t + '_side.json', 'w'))
+            # (and the glasshouse close up from the side and from the front three-quarter, for the pillars and windows)
+            cab = shoot(page, W(0, H * 0.75, far), W(0, H * 0.75, 0), 3.4)
+            q = shoot(page, W(L * 0.55, H * 1.1, L * 0.62), W(0, H * 0.72, 0), 26)
+            pair = Image.new('RGB', (VW, VH), (0, 0, 0))
+            pair.paste(cab.crop((0, VH // 4, VW, VH * 3 // 4)), (0, 0)); pair.paste(q.crop((0, VH // 4, VW, VH * 3 // 4)), (0, VH // 2))
+            pair.save(D + t + '_cab.png')
+            line.append(side.crop((int(VW / 2 - L / 2 * ppu) - 10, int(VH / 2 - (H - mid) * ppu) - 10, int(VW / 2 + L / 2 * ppu) + 10, int(meta['ground']) + 6)))
+            print(t, 'side view')
+            continue
         d = L * 0.95 + 18
         C0 = W(0, mid * 0.8, 0)
         shots = [shoot(page, W(math.cos(0.6) * d, mid + d * 0.32, math.sin(0.6) * d), C0),
@@ -92,8 +111,8 @@ with sync_playwright() as p:
         ppu = VH / (2 * far * math.tan(math.radians(fov) / 2))
         # (where the wheel centres and the ground fall in the side view: the nose is to the right)
         ax = info['ax'] or [L * 0.3, -L * 0.3]
-        meta = {'ppu': ppu, 'cx': VW / 2, 'cy': VH / 2, 'mid': mid, 'ground': VH / 2 + mid * ppu,
-                'front': [VW / 2 + ax[0] * ppu, VH / 2 + (mid - info['wr']) * ppu], 'rear': [VW / 2 + ax[1] * ppu, VH / 2 + (mid - info['wr']) * ppu], 'len': L}
+        meta = {'ppu': ppu, 'cx': VW / 2, 'cy': VH / 2, 'mid': mid, 'ground': VH / 2 + mid * ppu, 'ax': ax, 'wr': info['wr'], 'wrR': info['wrR'],
+                'front': [VW / 2 + ax[0] * ppu, VH / 2 + (mid - info['wr']) * ppu], 'rear': [VW / 2 + ax[1] * ppu, VH / 2 + (mid - info['wrR']) * ppu], 'len': L}
         side.save(D + t + '_side.png'); json.dump(meta, open(D + t + '_side.json', 'w'))
         shots.append(side)
         shots.append(shoot(page, W(far, mid, 0), W(0, mid, 0), fov * 0.62))
