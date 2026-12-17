@@ -11558,13 +11558,19 @@ function carWheel(mb, x, zc, r, w, side, steer, rim) {
     carDisc(mb, P(0, 0, face + dome), ringAt(cr, face, 10), out, rim.style === 'cap' ? CK.chr : rim.col, rim.style === 'cap' ? 3 : 0, A, rk);
     return;
   }
-  // spokes: each a tapering bar from the hub out to the lip, a little proud of the dark disc
-  const n = rim.n || 5;
+  // spokes: each a tapering bar from the hub out to the lip, a little proud of the dark disc (pairs: each a twin
+  // spoke splitting toward the lip; dish: the hub sunk that much deeper than the lip, a concave wheel)
+  const n = rim.n || 5, dish = rim.dish || 0;
   for (let k = 0; k < n; k++) {
     const an = k / n * TAU + 0.2, wi = rim.thin ? 0.12 : 0.24, wo = rim.thin ? 0.07 : 0.15;
-    carQuad(mb, P(hub, an - wi * 1.6, face), P(rr * 0.94, an - wo, face - 0.3), P(rr * 0.94, an + wo, face - 0.3), P(hub, an + wi * 1.6, face), out, rim.col, 0, A, rk);
+    for (const sp of rim.pairs ? [-rim.pairs, rim.pairs] : [0]) {
+      const ao = an + sp, ai = an + sp * 0.25;
+      carQuad(mb, P(hub, ai - wi * (rim.pairs ? 0.8 : 1.6), face - dish), P(rr * 0.94, ao - wo, face - 0.3), P(rr * 0.94, ao + wo, face - 0.3), P(hub, ai + wi * (rim.pairs ? 0.8 : 1.6), face - dish), out, rim.col, 0, A, rk);
+    }
   }
-  carDisc(mb, P(0, 0, face + 0.15), ringAt(hub * 1.25, face, 8), out, rim.col, 0, A, rk);
+  // (the hub: a plain cap, or a centre-lock nut in its own colour)
+  if (rim.lock) carDisc(mb, P(0, 0, face - dish + 0.35), ringAt(hub * 1.1, face - dish, 6), out, rim.lock, 0, A, rk);
+  else carDisc(mb, P(0, 0, face + 0.15 - dish), ringAt(hub * 1.25, face - dish, 8), out, rim.col, 0, A, rk);
 }
 // a box with its edges chamfered by ch (smooth: rounded instead of faceted)
 function carBox(mb, x0, y0, z0, x1, y1, z1, ch, col, mat, smooth) {
@@ -11759,9 +11765,9 @@ const CAR_DEF = {
   sports: {
     ax: [13.2, -13.6], wr: 3.2, tw: 2.9, rim: { k: 0.76, col: [60, 62, 66], n: 10, thin: true, cal: [230, 180, 30] },
     bot: [[-22, 2.6], [-19, 1.6], [-16, 1.3], [17, 1.3], [20, 1.6], [22, 2.2]],
-    top: [[-22, 7.7], [-21.4, 8.3], [-17, 8.25], [-12, 7.8], [-5, 7.2], [2.4, 6.65], [9, 6.2], [14, 5.85], [19, 5.2], [21.2, 4.6], [22, 3.9]],
+    top: [[-22, 7.7], [-21.4, 8.3], [-17, 8.25], [-12, 7.8], [-5, 7.2], [2.4, 6.65], [8, 6.75], [13.2, 7.0], [16.6, 6.5], [19, 5.5], [21.2, 4.6], [22, 3.9]],
     plan: [[-22, 9.0], [-17, 9.6], [-8, 9.4], [4, 9.3], [14, 9.4], [22, 8.6]],
-    rcF: 4.2, rcR: 3.0, crown: 0.6, sh: 0.7, bulge: 0.08, sill: 1.3, flare: 0.45, crease: true, gap: 0.45,
+    rcF: 4.2, rcR: 3.0, crown: [[-22, 0.6], [2, 0.6], [6, 0.2], [10, -0.4], [14, -0.6], [18, -0.3], [22, 0.2]], sh: 0.7, lip: true, bulge: 0.08, sill: 1.3, flare: 0.45, crease: true, gap: 0.45,
     cab: { ws: [2.6, -5.0], rr: [-8.4, -17.6], roof: 11.0, roofR: 10.8, arc: 0.08, tum: 2.4, cr: 0.4, wsb: 0.25, rwb: 0.05 },
     more(K) {
       const T = K.top, { mb } = K;
@@ -12090,7 +12096,7 @@ const CAR_DEF = {
     bot: [[-26, 3.6], [-23, 2.4], [-19, 2.0], [19.5, 2.0], [23, 2.6], [26, 3.6]],
     top: [[-26, 8.6], [-25.2, 9.6], [-21, 9.45], [-14, 8.95], [-6, 8.6], [4, 8.3], [7.4, 8.25], [14, 8.1], [21, 7.9], [24.8, 7.6], [26, 6.8]],
     plan: [[-26, 9.2], [-20, 9.7], [0, 9.8], [16, 9.7], [26, 9.3]],
-    rcF: 2.8, rcR: 2.4, crown: 0.4, sh: 0.6, bulge: 0.2, sill: 2.0, crease: true, gap: 0.3,
+    rcF: 2.8, rcR: 2.4, crown: 0.4, sh: 0.6, bulge: 0.2, sill: 2.0, crease: true, gap: 0.45,
     cab: { ws: [7.4, 1.2], rr: [-7.6, -12.8], roof: 12.9, roofR: 12.8, arc: 0.05, tum: 1.9, cr: 0.45, wsb: 0.45, rwb: 0.3, roofCol: [238, 228, 200] },
     more(K) {
       const T = K.top, { mb, xF, xR } = K;
@@ -12157,7 +12163,18 @@ for (const t of Object.keys(CAR_DEF)) { const D = CAR_DEF[t], c = D.cab; C3[t] =
 // the cars standing in the car stores, 08de_dealer_*.js)
 function buildCarMesh(type, raw) {
   const s = CAR_TYPES[type], D = CAR_DEF[type], hx = s.len / 2, mb = new MeshB(3200), P = [128, 128, 128];
-  const top = carCurve(D.top), bot = carCurve(D.bot), plan = carCurve(D.plan), wr = D.wr, R = wr + (D.gap || 0.6), sh = D.sh || 1, cr = D.crown || 0.4;
+  const top = carCurve(D.top), bot = carCurve(D.bot), plan = carCurve(D.plan), wr = D.wr, R = wr + (D.gap || 0.6);
+  // (wrR: a rear wheel bigger than the front, as on most of the exotics; each axle's arch fits its own wheel)
+  const wrA = ax => ax === D.ax[0] || !D.wrR ? wr : D.wrR, RA = ax => wrA(ax) + (D.gap || 0.6);
+  // the body's cross-section: each of these is a number, or (the exotics, whose bodies change shape along their
+  // length) a curve along the car [[x, value], ...]: sh the shoulder's drop below the top edge, crown how much the
+  // top rises in the middle (below 0, a hood or engine cover lower than the fender crests either side), bulge how
+  // far the side swells out at ym, edge how far in from the widest point the top edge is (how round the shoulder),
+  // under how far the floor's edge tucks in, scoop how deep the side is sucked in between the sill and the
+  // shoulder (the side intakes of a mid-engined car)
+  const cv = (v, d) => Array.isArray(v) ? carCurve(v) : () => v || d;
+  const shF = cv(D.sh, 1), crF = cv(D.crown, 0.4), bulgeF = cv(D.bulge, 0.15), edgeF = cv(D.edge, 1.4), underF = cv(D.under, 1.1), scoopF = D.scoop ? carCurve(D.scoop) : () => 0;
+  const ymF = Array.isArray(D.ym) ? carCurve(D.ym) : null;
   // the body runs from xR to xF (the whole car, except a pickup's, whose body stops at the cab)
   const xF = D.xF === undefined ? hx : D.xF, xR = D.xR === undefined ? -hx : D.xR, rcF = D.rcF, rcR = D.rcR;
   // the plan's rounded corners: how far in from the side the body is near each end
@@ -12168,38 +12185,59 @@ function buildCarMesh(type, raw) {
     return o;
   };
   // fenders flare out over the wheels (flare), smoothly
-  const bump = x => { let f = 0; for (const ax of D.ax) { const d = Math.abs(x - ax); f = Math.max(f, d < R ? 1 : d < R + 3 ? 0.5 + 0.5 * Math.cos((d - R) / 3 * Math.PI) : 0); } return f; };
+  const bump = x => { let f = 0; for (const ax of D.ax) { const d = Math.abs(x - ax), R = RA(ax); f = Math.max(f, d < R ? 1 : d < R + 3 ? 0.5 + 0.5 * Math.cos((d - R) / 3 * Math.PI) : 0); } return f; };
   const W = x => plan(x) - endOff(x) + (D.flare || 0) * bump(x);
   // the bottom edge: the sill and bumpers, rising round each wheel in an arch a little bigger than the tyre
-  const archY = x => { let y = -1e9; for (const ax of D.ax) { const d = Math.abs(x - ax); if (d <= R + 1e-6) y = Math.max(y, wr - 0.3 + Math.sqrt(Math.max(0, R * R - d * d))); } return y; };
-  const YB = x => Math.min(Math.max(bot(x), archY(x)), top(x) - sh - 0.5);
+  const archY = x => { let y = -1e9; for (const ax of D.ax) { const d = Math.abs(x - ax), R = RA(ax); if (d <= R + 1e-6) y = Math.max(y, wrA(ax) - 0.3 + Math.sqrt(Math.max(0, R * R - d * d))); } return y; };
+  // (lip: the fenders sit close over the wheels, as on the exotics and the Vireo GT: their arches may rise to just
+  // under the top edge, the body there thinning to a lip, instead of stopping below the shoulder, where the tyre
+  // would show through the fender)
+  const lip = D.follow || D.lip;
+  const YB = x => Math.min(Math.max(bot(x), archY(x)), lip ? top(x) - 0.4 : top(x) - shF(x) - 0.5);
   // stations: closer together round the corners and the arches, every 2 units elsewhere
   const xs = [];
   for (let k = 0; k <= 4; k++) { const ph = k / 4 * Math.PI / 2; xs.push(xF - rcF + rcF * Math.sin(ph), xR + rcR - rcR * Math.sin(ph)); }
-  for (const ax of D.ax) { for (let k = 0; k <= 6; k++) xs.push(ax + R * Math.cos(k / 6 * Math.PI)); xs.push(ax + R + 0.06, ax - R - 0.06); }
+  for (const ax of D.ax) { const R = RA(ax); for (let k = 0; k <= 6; k++) xs.push(ax + R * Math.cos(k / 6 * Math.PI)); xs.push(ax + R + 0.06, ax - R - 0.06); }
   for (const x of D.xk || []) xs.push(x);
+  for (const x of D.hard || []) xs.push(x);
   for (let x = xR + rcR + 1; x < xF - rcF - 0.5; x += 2.4) if (!xs.some(q => Math.abs(q - x) < 1)) xs.push(x);
   const X = [...new Set(xs.filter(x => x >= xR - 1e-6 && x <= xF + 1e-6).map(x => Math.round(x * 1000) / 1000))].sort((a, b) => a - b);
   // each ring goes round the body: the floor, up the side (rocker, the door's bulge, the shoulder), the rounded
   // top edge and the crowned top (hood, roof of the body under the glasshouse, trunk lid), and down the far side
   const bodyRing = x => {
-    const w = W(x), yt = top(x), yb = YB(x), y5 = yt - sh;
-    const y2 = Math.min(yb + 0.35, y5 - 0.3), y3 = Math.min(yb + 0.9, y5 - 0.2), ym = Math.min(Math.max(D.ym || (y5 + D.sill) / 2, y3 + 0.1), y5 - 0.1);
-    const S = [[w - 1.1, yb], [w - 0.3, y2], [w - 0.1, y3], [w + (D.bulge || 0.15), ym], [w + 0.08, y5], [w - 0.5, yt - 0.32], [w - 1.4, yt], [(w - 1.4) * 0.5, yt + cr * 0.75]];
+    const w = W(x), yt = top(x), yb = YB(x), y5 = lip ? Math.max(yt - shF(x), Math.min(yt - 0.2, yb + 0.4)) : yt - shF(x), cr = crF(x), ed = edgeF(x), sc = scoopF(x);
+    const y2 = Math.min(yb + 0.35, y5 - 0.3), y3 = Math.min(yb + 0.9, y5 - 0.2), ym = Math.min(Math.max(ymF ? ymF(x) : D.ym || (y5 + D.sill) / 2, y3 + 0.1), y5 - 0.1);
+    const S = [[w - underF(x), yb], [w - 0.3, y2], [w - 0.1 - sc * 0.55, y3], [w + bulgeF(x) - sc, ym], [w + 0.08 - sc * 0.15, y5], [w - 0.5 * ed / 1.4, yt - 0.32], [w - ed, yt], [(w - ed) * 0.5, yt + cr * 0.75]];
     return [[x, yb, 0], ...S.map(([z, y]) => [x, y, z]), [x, yt + cr, 0], ...S.slice().reverse().map(([z, y]) => [x, y, -z])];
   };
+  // the height of the body's top surface at x and z across (the same straight pieces the rings are made of)
+  const topY = (x, z) => {
+    const w = W(x), yt = top(x), cr = crF(x), ed = edgeF(x), a = Math.abs(z), zE = Math.max(0.01, w - ed), zO = w - 0.5 * ed / 1.4;
+    if (a <= zE * 0.5) return lerp(yt + cr, yt + cr * 0.75, a / (zE * 0.5));
+    if (a <= zE) return lerp(yt + cr * 0.75, yt, (a - zE * 0.5) / (zE * 0.5));
+    if (a <= zO) return lerp(yt, yt - 0.32, (a - zE) / Math.max(0.01, zO - zE));
+    return yt - 0.32;
+  };
+  // (hard: stations where the shading breaks into a crisp edge right round the body)
+  const hard = {}; for (const h of D.hard || []) { const j = X.findIndex(q => Math.abs(q - h) < 0.002); if (j > 0) hard[j] = true; }
   const bt = [], segM = i => i <= 8 ? i : 17 - i;
   carLoft(mb, X.map(bodyRing), (j, i) => {
     const m = segM(i);
     if (m === 0) return [CK.dlo, 0, 9];
     if (m <= 2 && D.clad) return [CK.blk, 0, 8];
     return [P, 4, D.facet ? 10 + m : D.crease && m >= 5 ? 1 : 0];
-  }, { closed: true, capA: [P, 4], capB: [P, 4], tris: bt });
+  }, { closed: true, capA: [P, 4], capB: [P, 4], tris: bt, hard });
   // the wheel wells: dark boxes behind the tyres, so nothing shows through the arches
-  const tw = D.tw, zW = (D.track || W(D.ax[0]) - 0.35) - tw / 2;
-  for (const ax of D.ax) mb.box(ax - R + 0.2, 0.9, -(zW - tw / 2 - 0.15), ax + R - 0.2, Math.min(archY(ax), top(ax) - sh - 0.5) + 0.05, zW - tw / 2 - 0.15, CK.dlo, 0, 'b');
+  // (track: where the tyres stand, from the middle to their middle; one number, or [front, rear])
+  const tw = D.tw, trk = Array.isArray(D.track) ? D.track : [D.track, D.track];
+  const twA = ax => ax === D.ax[0] || !D.twR ? tw : D.twR, zWA = ax => ((ax === D.ax[0] ? trk[0] : trk[1]) || W(D.ax[0]) - 0.35) - twA(ax) / 2;
+  for (const ax of D.ax) { const zW = zWA(ax), t2 = twA(ax) / 2, R = RA(ax); mb.box(ax - R + 0.2, 0.9, -(zW - t2 - 0.15), ax + R - 0.2, (lip ? YB(ax) : Math.min(archY(ax), top(ax) - shF(ax) - 0.5)) + 0.05, zW - t2 - 0.15, CK.dlo, 0, 'b'); }
   // the glasshouse: windscreen, roof, rear window, and the sides the side windows are laid on
-  const C = D.cab, base = x => top(x) - 0.2, zb = x => W(x) - 1.3 - (C.inset || 0), zr = x => zb(x) - C.tum;
+  // (follow: the exotics' glasshouse stands on the body's top surface wherever it is, its foot following a hood that
+  // dips between the fenders, its sides set in from the top edge by inset, which may be a curve along the car)
+  const C = D.cab, insF = cv(C.inset, 0);
+  const zb = D.follow ? x => W(x) - edgeF(x) + 0.1 - insF(x) : x => W(x) - 1.3 - (C.inset || 0), zr = x => zb(x) - C.tum;
+  const base = D.follow ? x => topY(x, zb(x)) - 0.2 : x => top(x) - 0.2;
   const [w0, w1] = C.ws, [r0, r1] = C.rr, yF = C.roof, yR = C.roofR === undefined ? yF : C.roofR;
   const roofY = x => { const t = clamp((x - r0) / (w1 - r0), 0, 1); return lerp(yR, yF, t) + (C.arc || 0) * 4 * t * (1 - t); };
   const st = [{ x: w0, y: base(w0), k: 0 }];
@@ -12216,7 +12254,7 @@ function buildCarMesh(type, raw) {
     const b = base(x), zB = zb(x), zR = zr(x), h = Math.max(0, y - b), q = Math.min(1, h / 2), c2 = crn * k;
     const full = [[zB, b], [zB - C.tum * 0.32, b + h * 0.45], [zR + 0.3, y - 0.6 * q], [zR - 0.2, y - 0.08 * q], [zR * 0.55, y + c2 * 0.8], [0, y + c2]];
     const flat = [[zB, b], [zB - 0.05, b], [zB - 0.15, b], [zB - 0.45, b], [zB * 0.55, b], [0, b]];
-    const S = full.map((p, i) => [lerp(flat[i][0], p[0], k), p[1]]);
+    const S = full.map((p, i) => { const z = lerp(flat[i][0], p[0], k); return [z, D.follow ? p[1] + (1 - k) * (topY(x, z) - 0.2 - b) : p[1]]; });
     return [...S.map(([z, yy]) => [x, yy, z]), ...S.slice(0, 5).reverse().map(([z, yy]) => [x, yy, -z])];
   };
   const ct = [], roofCol = C.roofCol;
@@ -12230,7 +12268,7 @@ function buildCarMesh(type, raw) {
   const railAt = x => { if (x <= rail[0][0]) return rail[0][1]; for (let i = 1; i < rail.length; i++) if (x <= rail[i][0]) return lerp(rail[i - 1][1], rail[i][1], (x - rail[i - 1][0]) / (rail[i][0] - rail[i - 1][0])); return rail[rail.length - 1][1]; };
   // ---- the kit: helpers for laying decals and adding parts, used below and by each type's `more` ----
   const K = {
-    mb, D, hx, P, W, top, YB, base, zb, zr, bt, ct, xF, xR, railAt, roofY, R, s, lamps: {},
+    mb, D, hx, P, W, top, YB, base, archGap: () => D.ax.map(ax => { const r = wrA(ax); let g = 1e9; for (let k = -10; k <= 10; k++) { const d = k / 10 * r * 0.98; g = Math.min(g, YB(ax + d) - (r + Math.sqrt(r * r - d * d))); } return Math.round(g * 100) / 100; }), zb, zr, bt, ct, xF, xR, railAt, roofY, R, s, lamps: {}, ytop: topY, zW: zWA, archY, RA, wrA,
     roofTop: x => roofY(x) + crn,
     both: f => { f(1); f(-1); },
     // a strip decal along a side, between the heights y0(x) and y1(x), from x0 to x1
@@ -12288,7 +12326,8 @@ function buildCarMesh(type, raw) {
       // the windscreen and the rear window, seen from the front and the back
       const wz = (y, z) => [0, y, z], pz = o.pz || 0.85, yb0 = base(w0) + 0.35, yt0 = yF - 0.45;
       const za = zb(w0) - 0.15 - pz, zt = zr(w1) + 0.3 - pz * 0.9, n = 6;
-      const ws = (d, col, off) => { const bo = [], tp = []; for (let k = 0; k <= n; k++) { const f = -1 + 2 * k / n; bo.push(wz(yb0 - d, f * (za + d))); tp.push(wz(yt0 + d, f * (zt + d))); } carDecal(mb, ct, bo, tp, [-1, 0, 0], 4, col, col === CK.gls ? 3 : 0, off); };
+      const ybz = z => D.follow ? topY(w0 + 0.4, z) + 0.15 : yb0;
+      const ws = (d, col, off) => { const bo = [], tp = []; for (let k = 0; k <= n; k++) { const f = -1 + 2 * k / n, z = f * (za + d); bo.push(wz(ybz(z) - d, z)); tp.push(wz(yt0 + d, f * (zt + d))); } carDecal(mb, ct, bo, tp, [-1, 0, 0], 4, col, col === CK.gls ? 3 : 0, off); };
       ws(0.22, CK.dlo, 0.05); ws(0, CK.gls, 0.1);
       if (o.rear !== false) {
         const yb1 = capped ? C.rwY : base(r1) + 0.35, yt1 = yR - 0.45, cz = o.cz || 0.9;
@@ -12299,15 +12338,153 @@ function buildCarMesh(type, raw) {
     },
     // a black strip low along each side (the sill) and round the arches, for cars with plastic cladding
     sill(y1, x0, x1) { K.both(sd => K.side(x0 === undefined ? xR + 2 : x0, x1 === undefined ? xF - 2 : x1, q => YB(q) + 0.2, y1, CK.blk, 0, 0.04, sd, null, 1.2, 2)); },
+    // ---- parts for the exotics ----
+    // an outline laid on one face of the car as a grid of rows and columns, so it bends with the surface however
+    // big it is and keeps crisp corners (a column at every corner). where: 'front' or 'rear' (pts [z, y], the +
+    // side's, mirrored by sd), 'side' ([x, y] on side sd) or 'top' ([x, z] seen from above). The outline must
+    // cross each upright line (each u) only once: any convex shape, or one bent along u like a swoosh.
+    // o: { wrap (tilts the rays outward round the corner), tilt (down onto a sloping nose or tail, the outline then
+    // drawn as seen from in front and above), step (column spacing), tris }
+    poly(where, pts, col, mat, off, sd, o) {
+      o = o || {}; sd = sd || 1;
+      const us = pts.map(p => p[0]), u0 = Math.min(...us), u1 = Math.max(...us), st = o.step || 0.3;
+      const span = u => {
+        let lo = 1e9, hi = -1e9;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length];
+          if ((u - a[0]) * (u - b[0]) > 1e-9) continue;
+          if (Math.abs(b[0] - a[0]) < 1e-9) { lo = Math.min(lo, a[1], b[1]); hi = Math.max(hi, a[1], b[1]); continue; }
+          const v = a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]); lo = Math.min(lo, v); hi = Math.max(hi, v);
+        }
+        return lo > hi ? null : [lo, hi];
+      };
+      const cu = us.slice(); for (let u = u0 + st; u < u1 - st * 0.4; u += st) cu.push(u);
+      const U = [...new Set(cu.map(u => Math.round(u * 1e4) / 1e4))].sort((a, b) => a - b).map(u => clamp(u, u0 + 1e-4, u1 - 1e-4));
+      let h = 0; const S = U.map(u => { const s = span(u) || [0, 0]; h = Math.max(h, s[1] - s[0]); return s; });
+      const w = o.wrap || 0, put = {
+        front: (u, v) => [xF, v, sd * u], rear: (u, v) => [xR, v, sd * u], side: (u, v) => [u, v, 0], top: (u, v) => [u, 0, v],
+      }[where], tl = o.tilt || 0, dir = { front: [-1, -tl, -sd * w], rear: [1, -tl, -sd * w], side: [0, 0, -sd], top: [0, -1, 0] }[where];
+      carDecal(mb, o.tris || (where === 'top' && o.cab ? ct : bt), U.map((u, i) => put(u, S[i][0])), U.map((u, i) => put(u, S[i][1])), dir, clamp(Math.ceil(h / (o.rowStep || 0.3)), 1, 24), col, mat, off === undefined ? 0.07 : off);
+    },
+    // (a tip is a tube 1.8 long into the tail: it must end inside the body, or its far end would show)
+    tipCheck(y, z) { const h = carHit(bt, [xR - 5, y, z], [1, 0, 0]); if (!h || h[0][0] > xR + 1.4) console.warn('car ' + type + ': exhaust at y ' + y + ', z ' + z + ' is not inside the tail'); },
+    // an exhaust tip shaped as a hexagon w across and h tall (or with sq, a rounded square), its middle at y and z
+    hexTip(y, z, w, h, col, sq) {
+      K.tipCheck(y, z);
+      const S = sq ? [[0.42, -0.5], [0.5, -0.4], [0.5, 0.4], [0.42, 0.5], [-0.42, 0.5], [-0.5, 0.4], [-0.5, -0.4], [-0.42, -0.5]] : [[0.3, -0.5], [0.5, 0], [0.3, 0.5], [-0.3, 0.5], [-0.5, 0], [-0.3, -0.5]];
+      const ring = (dx, s) => S.map(([a, b]) => [xR - 0.3 + dx, y + b * h * s, z + a * w * s]);
+      carLoft(mb, [ring(1.8, 1), ring(0, 1), ring(-0.02, 0.84), ring(1.0, 0.8)], j => j === 0 ? [col || [150, 150, 156], 3, 0] : j === 1 ? [col || [150, 150, 156], 3, 1] : [CK.dlo, 0, 2], { closed: true, flip: true, capB: [CK.dlo, 0] });
+    },
+    // a band of width w (a number, or a function of how far along it is, 0 to 1) along a line of points [[x, y], ...]
+    // on side sd (the Chiron's C), laid as one decal so it bends round the body
+    ribbon(pts, w, col, mat, off, sd) {
+      const n = pts.length, bo = [], tp = [];
+      for (let i = 0; i < n; i++) {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1;
+        const h = (typeof w === 'function' ? w(i / (n - 1)) : w) / 2, nx = -ty / l * h, ny = tx / l * h;
+        bo.push([pts[i][0] - nx, pts[i][1] - ny, 0]); tp.push([pts[i][0] + nx, pts[i][1] + ny, 0]);
+      }
+      carDecal(mb, bt, bo, tp, [0, 0, -sd], 2, col, mat, off === undefined ? 0.08 : off);
+    },
+    // the height of the car's top (the body or the glasshouse, whichever is higher) at x and z, for standing parts on it
+    yAt(x, z) { let y = -1e9; for (const T of [bt, ct]) { const h = carHit(T, [x, 60, z || 0], [0, -1, 0]); if (h) y = Math.max(y, h[0][1]); } return y > -1e8 ? y : top(x); },
+    // a part lofted along the car: stations [[x, bottom, top, half width, half width at the top], ...] in order
+    // along +x, centred z across; its corners chamfered by r (a share of its smaller size); o.smooth shades it round
+    pod(st, z, col, mat, r, o) {
+      o = o || {}; r = r === undefined ? 0.3 : r;
+      const ring = ([x, y0, y1, hw, ht]) => {
+        ht = ht === undefined ? hw : ht; const c = Math.min(hw, ht, (y1 - y0) / 2) * r;
+        return [[x, y0, z + hw - c], [x, y0 + c, z + hw], [x, y1 - c, z + ht], [x, y1, z + ht - c], [x, y1, z - ht + c], [x, y1 - c, z - ht], [x, y0 + c, z - hw], [x, y0, z - hw + c]];
+      };
+      carLoft(mb, st.map(ring), (j, i) => [col, mat === undefined ? 4 : mat, o.smooth ? 0 : i], { closed: true, capA: [col, mat === undefined ? 4 : mat], capB: [col, mat === undefined ? 4 : mat], tris: o.tris });
+    },
+    // a slim side mirror: a housing l long, h tall and w across, its outer edge at zo, its glass facing back, on a
+    // stalk from the point stalk [x, y, z] (the + side's)
+    mirrorX(o) {
+      const { x, y, l, h, w } = o, col = o.col || P, mat = o.mat === undefined ? 4 : o.mat;
+      K.both(sd => {
+        const zc = sd * (o.zo - w / 2);
+        K.pod([[x - l, y + h * 0.08, y + h * 0.96, w * 0.5], [x - l * 0.55, y, y + h, w * 0.5], [x, y + h * 0.3, y + h * 0.72, w * 0.32]], zc, col, mat, 0.5, { smooth: true });
+        carQuad(mb, [x - l - 0.02, y + h * 0.18, zc - w * 0.42], [x - l - 0.02, y + h * 0.18, zc + w * 0.42], [x - l - 0.02, y + h * 0.88, zc + w * 0.42], [x - l - 0.02, y + h * 0.88, zc - w * 0.42], [-1, 0, 0], [70, 84, 98], 3);
+        const [sx, sy, sz] = o.stalk; carTube(mb, [[sx, sy, sd * sz], [x - l * 0.45, y + h * 0.4, zc - sd * w * 0.25]], o.sr || 0.2, o.stalkCol || col, o.stalkCol ? 0 : mat, 6);
+      });
+    },
+    // a lamp laid with poly: a dark bezel bez wider all round, then the lens (lit by mat), on both sides
+    lampP(where, pts, mat, col, o) {
+      o = o || {};
+      if ((mat === 5 && where === 'front') || (mat === 6 && where === 'rear')) K.lamps[where] = K.lamps[where] || (where === 'top' ? null : [0, 1].map(k => pts.reduce((a, p) => a + p[k], 0) / pts.length));
+      K.both(sd => { if (o.bez !== 0) K.poly(where, K.grow(pts, o.bez || 0.2), o.bezCol || CK.dlo, 0, 0.05, sd, o); K.poly(where, pts, col || [255, 240, 210], mat, 0.1, sd, o); });
+    },
+    // a wing: an airfoil c long (its leading edge at x, its underside at y), t thick, across z from -span to span,
+    // tilted nose-down by aoa; end plates (plate: [height below, height above, length]); stands up from the body's
+    // surface at each z in o.posts (swan: they hang it from its top, as on the GT3 RS); col and mat its paint
+    wing(o) {
+      const { x, y, c, span } = o, t = o.t || c * 0.12, aoa = o.aoa === undefined ? 0.1 : o.aoa, col = o.col || P, mat = o.mat === undefined ? 4 : o.mat;
+      const ca = Math.cos(aoa), sa = Math.sin(aoa);
+      // (the section, u back along the chord from the leading edge, v up through its thickness: a flat-bottomed
+      // airfoil, round at the front and thin at the back, its trailing edge raised by aoa)
+      const sec = [[0, 0.5], [0.04, 0.95], [0.18, 1.0], [0.5, 0.78], [0.86, 0.32], [1, 0.08], [1, 0], [0.86, 0], [0.5, 0], [0.18, 0], [0.04, 0.08]];
+      const pt = (u, v, z) => [x - u * c * ca, y + v * t + u * c * sa, z], N = sec.length, mid = z => pt(0.5, 0.45, z);
+      const rings = [-span, span].map(z => sec.map(([u, v]) => pt(u, v, z)));
+      for (let i = 0; i < N; i++) {
+        const a = rings[0][i], b2 = rings[0][(i + 1) % N], c2 = rings[1][(i + 1) % N], d = rings[1][i], m = mid(0);
+        carQuad(mb, a, b2, c2, d, [(a[0] + b2[0]) / 2 - m[0], (a[1] + b2[1]) / 2 - m[1], 0], col, mat, [0, 0, 0, 0], 0);
+      }
+      rings.forEach((r, k) => carDisc(mb, mid(k ? span : -span), r, [0, 0, k ? 1 : -1], col, mat, [0, 0, 0, 0], 0));
+      if (o.plate) { const [lo, hi, len] = o.plate; for (const sd of [-1, 1]) carBox(mb, x - c * ca - 0.25, y - lo, sd * span - 0.12, x - c * ca + len, y + t + hi, sd * span + 0.12, 0.08, o.plateCol || CK.blk, o.plateMat || 0); }
+      for (const z of o.posts || []) {
+        const px = x - c * (o.postAt || 0.45), yb = topY(px, z) - 0.3, yw = o.swan ? y + t + c * sa + 0.8 : y + 0.2, pw = o.postW || 0.35, pl = (o.postL || 1.4) / 2;
+        carBox(mb, px - pl, yb, z - pw, px + pl, yw, z + pw, 0.1, o.postCol || CK.blk, o.postMat || 0);
+      }
+    },
+    // a diffuser under the tail: a dark floor from x0 back past the tail by out, w each side but never wider than
+    // the body above it (its rounded corners), with fins standing in it, and a dark band across the tail's foot
+    diffuser(o) {
+      const x0 = o.x0, out = o.out === undefined ? 0.4 : o.out, y0 = o.y0 || 0.9, y1 = Math.min(o.y1 || 2.4, YB(xR + 0.5) - 0.05), col = o.col || CK.blk;
+      const hw = x => Math.min(o.w, W(clamp(x, xR + 0.02, xF)) - 0.25), xs = [xR - out];
+      for (let x = xR + 0.25; x < x0; x += 0.6) xs.push(x);
+      xs.push(x0);
+      K.pod(xs.map(x => [x, y0, y0 + 0.3, hw(x)]), 0, col, 0, 0.2);
+      const wb = hw(xR + 0.5);
+      for (const z of o.fins || []) if (Math.abs(z) < wb - 0.35) mb.box(xR - out, y0 + 0.3, z - 0.12, x0 - 1, y1, z + 0.12, col, 0);
+      K.rear(carRound((u, v) => [u, v], 0, (y0 + 0.3 + y1) / 2 + 0.15, wb * 2, Math.max(0.5, y1 - y0 - 0.2), 0.2, 1), CK.dlo, 0, 0.06, 0, 1);
+    },
+    // a splitter under the nose: a thin dark blade from x0 forward past the bumper by out, as wide as the body above
+    // it (never wider than w) and following the nose's rounded corners
+    splitter(o) {
+      const out = o.out === undefined ? 0.6 : o.out, y = o.y || 1.0, t = o.t || 0.28, xs = [];
+      for (let x = o.x0; x < xF - 0.3; x += 0.6) xs.push(x);
+      xs.push(xF - 0.3, xF, xF + out * 0.6, xF + out);
+      const hw = x => x <= xF ? Math.min(o.w, W(Math.min(x, xF - 0.02)) + out * 0.4) : Math.min(o.w, W(xF - 0.02) + out * 0.4) * (1 - 0.25 * (x - xF) / Math.max(0.01, out));
+      K.pod(xs.map(x => [x, y, y + t, hw(x)]), 0, o.col || CK.blk, o.mat || 0, 0.25);
+    },
+    // a side skirt: a dark strip low along each side, standing out a little
+    skirt(o) { K.both(sd => K.side(o.x0, o.x1, q => YB(q) + 0.05, q => YB(q) + (o.h || 0.8), o.col || CK.blk, o.mat || 0, o.out || 0.12, sd, null, 1.2, 2)); },
+    // louvres across the top between x0 and x1 (n slots, z from -z1 to z1, or z0 to z1 each side)
+    louvres(x0, x1, z0, z1, n, col, tris) {
+      for (let k = 0; k < n; k++) {
+        const xa = lerp(x0, x1, (k + 0.18) / n), xb = lerp(x0, x1, (k + 0.62) / n);
+        if (z0 <= 0) K.topd([[xa, -z1], [xb, -z1], [xb, z1], [xa, z1]], col || CK.dlo, 0, 0.06, tris);
+        else for (const sd of [-1, 1]) K.topd([[xa, sd * z0], [xb, sd * z0], [xb, sd * z1], [xa, sd * z1]], col || CK.dlo, 0, 0.06, tris);
+      }
+    },
+    // an exhaust tip through the tail at height y, z across, radius r (oval: wider than tall by k)
+    tip(y, z, r, k, col) {
+      K.tipCheck(y, z);
+      const pts = []; for (let i = 0; i < 12; i++) { const an = i / 12 * TAU; pts.push([xR - 0.3, y + Math.sin(an) * r, z + Math.cos(an) * r * (k || 1)]); }
+      const ring = (dx, s) => pts.map(p => [p[0] + dx, y + (p[1] - y) * s, z + (p[2] - z) * s]);
+      carLoft(mb, [ring(1.8, 1), ring(0, 1), ring(-0.02, 0.82), ring(1.0, 0.8)], j => j === 0 ? [col || [150, 150, 156], 3, 0] : j === 1 ? [col || [150, 150, 156], 3, 1] : [CK.dlo, 0, 2], { closed: true, flip: true, capB: [CK.dlo, 0] });
+    },
   };
   // the wheels: front ones steer
   const rim = D.rim;
   for (const ax of D.ax) for (const sd of [1, -1]) {
-    const front = ax === D.ax[0];
-    carWheel(mb, ax, sd * zW, wr, tw, sd, front, rim);
+    const front = ax === D.ax[0], zW = zWA(ax), rimA = front || !D.rimR ? rim : D.rimR;
+    carWheel(mb, ax, sd * zW, wrA(ax), twA(ax), sd, front, rimA);
     if (!front && D.dual) carWheel(mb, ax, sd * (zW - tw - 0.15), wr, tw, sd, false, { ...rim, style: 'steel' });
   }
   if (D.more) D.more(K);
+  if (raw) mb.archGap = K.archGap();
   const lf = K.lamps.front || [W(xF - 2) - 3, top(xF - 2) - 1.2], lr = K.lamps.rear || [W(xR + 2) - 2.5, top(xR + 2) - 1.2];
   CAR_LAMP[type] = D.lamps || [xF - 0.3, lf[1], lf[0], (D.xT === undefined ? xR : D.xT) + 0.3, lr[1], lr[0]];
   if (raw) return mb;
@@ -13892,6 +14069,21 @@ const EXO_COLORS = { rs5: '#1a3d6b', turbos: '#9ea4aa', gt3rs: '#2fae5f', urus: 
 for (const t of Object.keys(EXO)) TYPE_COLORS[t] = [EXO_COLORS[t]];
 // (a car's heights for its marker and siren glow: belt line, roof top, clearance, wheel radius)
 for (const [t, S] of Object.entries(EXO)) C3[t] = [carCurve(S.top)(0), S.cab.open ? S.cab.roof - 1 : Math.max(S.cab.roof, S.cab.roofR) + 0.4, 1.6, S.wr];
+// ---- the modelled exotics ----
+// Each exotic modelled properly lives in its own file (08by_<type>.js, after this one): its real size on the game's
+// scale, EXO_SCALE units to a metre (length and width with the mirrors for its collisions), and its CAR_DEF entry,
+// built by buildCarMesh like every other car. exoModel puts it in place of the blocky stand-in.
+const EXO_SCALE = 9.4;
+// real size in mm: length, width (body), height, wheelbase, front overhang; gives CAR_TYPES' len and wid
+function exoModel(t, def, mm) {
+  const [L, Wd] = mm, k = EXO_SCALE / 1000;
+  CAR_TYPES[t].len = Math.round(L * k * 100) / 100; CAR_TYPES[t].wid = Math.round((Wd * k + 1.2) * 100) / 100;
+  CAR_DEF[t] = def; delete EXO[t];
+  const c = def.cab; C3[t] = [carCurve(def.top)(0), def.roofTop || Math.max(c.roof, c.roofR === undefined ? c.roof : c.roofR) + (c.cr === undefined ? 0.4 : c.cr), 1.6, def.wr];
+}
+// the exotics' shared parts and colours: carbon fibre, satin black, a dark grille mesh, the clear lamp glass
+const EXK = { cf: [34, 35, 38], cf2: [48, 49, 53], sat: [24, 24, 27], mesh: [12, 12, 14], drl: [250, 250, 255], amber: [255, 170, 60],
+  mm: v => v * EXO_SCALE / 1000 };
 
 // (raw: hand back the mesh builder itself instead of uploading it, as buildCarMesh)
 function buildBlockyCar(type, raw) {
@@ -13994,6 +14186,750 @@ function buildBlockyCar(type, raw) {
   const m = mb.upload(); m.verts = mb.n;
   return m;
 }
+// ---------- the Lamborghini Aventador SVJ (LP 770-4, 2018-2021) ----------
+// Real size: 4943 mm long, 2098 mm wide, 1136 mm high, a 2700 mm wheelbase; tyres 255/30 ZR20 in front and
+// 355/25 ZR21 behind (661 and 711 mm across); tracks 1720 and 1680 mm. All on the exotics' scale (EXO_SCALE).
+// The shape: a flat wedge from a knife-edge nose up a long straight hood and an even longer, steeply raked
+// windscreen to a low roof over the seats, then the louvred engine cover running gently down to a high, square
+// tail. A narrow cabin set well in from wide hips, the front fenders a little proud of the hood. Big black intakes
+// in the bumper corners and a black splitter; headlights in a slim Y along the top of each front corner; the side
+// carved in ahead of the rear wheel into the lower intake, with the shoulder intake (airbox) behind the side glass;
+// the ALA wing on two posts over the tail; Y tail lamps in the corners of a black hexagon mesh, the two exhausts
+// high in the middle and a deep diffuser. Centre-lock forged wheels.
+// What was guessed: the overhangs (from photos), the hood's dip between the fenders, the scoops' depth.
+exoModel('svj', {
+  ax: [12.73, -12.65], wr: 3.11, wrR: 3.34, tw: 2.4, twR: 3.34, track: [9.28, 9.56], gap: 0.5, follow: true, facet: true,
+  rim: { k: 0.8, col: [52, 54, 58], n: 5, pairs: 0.12, thin: true, dish: 0.35, lock: [200, 170, 60], cal: [230, 190, 40] },
+  bot: [[-23.23, 3.1], [-22, 2.0], [-19.5, 1.25], [19, 1.15], [21.8, 1.6], [23.23, 2.5]],
+  top: [[-23.23, 7.9], [-22.7, 8.7], [-21, 8.95], [-17, 8.95], [-12.6, 8.9], [-8.5, 8.55], [-4, 8.05], [0, 7.75], [4, 7.45], [8.5, 7.15], [12.7, 6.85], [17, 5.8], [20.5, 4.6], [22.6, 3.7], [23.23, 3.2]],
+  plan: [[-23.23, 9.1], [-21.5, 9.6], [-16, 9.86], [-12.6, 9.86], [-7, 9.4], [-2, 9.1], [4, 9.15], [9, 9.4], [12.7, 9.55], [17, 9.35], [20.5, 8.6], [22.4, 7.2], [23.23, 5.6]],
+  rcF: 1.6, rcR: 0.8, flare: 0.25, sill: 1.6, bulge: 0.05, under: 0.9,
+  crown: [[-23, -0.3], [-19, -0.7], [-14, -0.4], [-6, 0.2], [5, 0.1], [9, -0.3], [13, -0.5], [19, -0.4], [23, -0.1]],
+  sh: [[-23, 0.6], [-14, 0.9], [-4, 1.1], [6, 1.0], [14, 0.8], [23, 0.5]],
+  edge: [[-23, 1.1], [-14, 1.5], [-4, 1.5], [10, 1.6], [23, 1.2]],
+  ym: [[-23, 5.6], [-12, 5.4], [0, 4.2], [12, 4.4], [23, 2.8]],
+  scoop: [[-1.6, 0], [-3.2, 0.9], [-7.2, 1.3], [-8.4, 0.6], [-8.9, 0]],
+  hard: [-2.6, 9.0],
+  cab: { ws: [8.8, -1.0], rr: [-4.6, -19.6], roof: 10.68, roofR: 10.42, arc: 0.04, tum: 1.4, cr: 0.35, wsb: 0.3, rwb: 0.1,
+    inset: [[-20, 1.0], [-8, 0.7], [0, 0.7], [9, 1.2]] },
+  roofTop: 11.0,
+  more(K) {
+    const { mb, P, xF, xR, top, ct, base, railAt } = K;
+    // the side glass: from the A pillar back to a slanting rear edge (the narrow C pillar behind it), its top
+    // following the roof's rail
+    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.25 + (x + 6.8) * 0.6);
+    K.both(sd => {
+      K.side(-7.0, 8.6, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
+      K.side(-6.7, 8.3, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
+    });
+    K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.9 });
+    // the engine cover: a carbon panel of hexagonal windows between the hips, and the small upright rear window
+    K.topd([[-6.4, -3.6], [-18.6, -3.0], [-18.6, 3.0], [-6.4, 3.6]], EXK.cf, 0, 0.06, ct);
+    for (let r = 0; r < 3; r++) for (const z of [-1.7, 0, 1.7]) {
+      const cx = -8.6 - r * 3.4, cz = z, h = [];
+      for (let i = 0; i < 6; i++) { const an = i / 6 * TAU; h.push([cx + Math.cos(an) * 1.3, cz + Math.sin(an) * 0.78]); }
+      K.topd(h, CK.gls, 3, 0.1, ct);
+    }
+    K.topd([[-4.6, -3.3], [-6.0, -3.4], [-6.0, 3.4], [-4.6, 3.3]], CK.gls, 3, 0.1, ct);
+    // the nose: big black intakes in the corners, each crossed by a body-colour blade, a smaller one in the middle
+    // under the badge, the splitter under them, the ALA flaps in the hood's front, and the badge
+    K.both(sd => {
+      K.poly('front', [[2.8, 1.25], [8.9, 1.35], [9.3, 2.9], [7.4, 3.75], [3.2, 2.85]], EXK.mesh, 0, 0.07, sd, { wrap: 0.3 });
+      K.poly('front', [[4.6, 2.05], [9.1, 2.55], [9.1, 2.9], [4.8, 2.4]], P, 4, 0.11, sd, { wrap: 0.3 });
+      K.poly('top', [[19.6, sd > 0 ? 1.1 : -3.4], [21.4, sd > 0 ? 1.0 : -3.1], [21.4, sd > 0 ? 3.1 : -1.0], [19.6, sd > 0 ? 3.4 : -1.1]], CK.dlo, 0, 0.07);
+    });
+    K.poly('front', [[-2.6, 1.2], [2.6, 1.2], [2.2, 2.4], [-2.2, 2.4]], EXK.mesh, 0, 0.07);
+    K.splitter({ x0: 17.5, w: 8.8, y: 0.95, t: 0.3, out: 0.45, col: EXK.cf });
+    K.poly('top', carRound((u, v) => [u, v], 22.1, 0, 0.75, 0.95, 0.3, 2), [210, 180, 70], 0, 0.1);
+    // the headlights: slim lamps along the top of each front corner, each with the Y of its running light
+    K.lampP('top', [[22.25, 5.2], [21.85, 6.2], [19.3, 8.25], [18.55, 8.4], [21.2, 5.45]], 5, null, { bez: 0.18 });
+    K.both(sd => K.poly('top', [[21.4, sd * 5.75], [20.9, sd * 6.5], [19.9, sd * 7.5], [19.6, sd * 7.45], [20.6, sd * 6.45]], EXK.drl, 5, 0.13));
+    // the side: the lower intake carved in ahead of the rear wheel, the shoulder intake behind the glass, the
+    // door's shut lines, the carbon sill, the mirror
+    K.both(sd => {
+      K.poly('side', [[-0.6, 2.2], [-8.5, 2.05], [-8.55, 5.8], [-4.6, 5.9]], EXK.mesh, 0, 0.07, sd);
+      K.poly('side', [[8.4, 2.25], [-0.6, 4.05], [-0.6, 4.3], [8.4, 2.5]], [22, 22, 24], 0, 0.08, sd);
+      K.poly('side', [[-6.4, 7.7], [-10.4, 7.9], [-10.6, 8.75], [-6.9, 8.6]], EXK.mesh, 0, 0.07, sd);
+    });
+    K.doors([9.0, -2.6], q => K.YB(q) + 0.6, q => top(q) - 0.2);
+    K.skirt({ x0: -8.4, x1: 8.8, h: 0.75, col: EXK.cf, out: 0.12 });
+    K.mirror(6.8, base(6.8) + 0.6, P, 4);
+    // the tail: the black hexagon mesh right across, Y lamps in its upper corners, two exhausts high in the middle,
+    // the plate and the diffuser
+    K.poly('rear', [[-9.0, 2.5], [9.0, 2.5], [9.3, 6.9], [7.6, 7.7], [-7.6, 7.7], [-9.3, 6.9]], EXK.mesh, 0, 0.06, 1, { wrap: 0.1 });
+    K.lampP('rear', [[5.6, 7.75], [8.9, 7.55], [9.15, 7.95], [5.8, 8.15]], 6, [200, 20, 24], { wrap: 0.25, bez: 0.12 });
+    K.both(sd => K.poly('rear', [[6.9, 5.8], [7.6, 5.8], [9.1, 7.25], [8.5, 7.4]], [200, 20, 24], 6, 0.1, sd, { wrap: 0.25 }));
+    for (const z of [-1.15, 1.15]) K.tip(4.9, z, 0.95, 1.0, [70, 70, 74]);
+    K.plateR(3.3, 3.8, 0.9);
+    K.diffuser({ x0: -17.5, w: 7.6, y0: 0.95, y1: 2.9, fins: [-5.2, -2.6, 0, 2.6, 5.2], col: EXK.cf });
+    // the ALA wing over the tail on two posts
+    K.wing({ x: -20.0, y: 9.95, c: 3.3, span: 8.4, t: 0.42, aoa: 0.09, col: EXK.cf, mat: 0, posts: [-1.6, 1.6], postAt: 0.45, postL: 1.6, postW: 0.28, plate: [0.7, 0.5, 3.9], plateCol: EXK.cf });
+  },
+}, [4943, 2098]);
+// ---------- the Lamborghini Huracan STO (2021-2024) ----------
+// Real size: 4549 mm long, 1945 mm wide, 1220 mm high, a 2620 mm wheelbase; tyres 245/30 R20 in front and 305/30 R20
+// behind (655 and 691 mm across); tracks about 1668 and 1620 mm. On the exotics' scale (EXO_SCALE).
+// The shape: a low wedge whose bonnet and front fenders are one piece (the cofango), a big black duct in the middle
+// of the bonnet split by a body-colour spine, slim slanted headlights with a Y running light, a black lower front
+// and a carbon splitter; a long raked windscreen to a roof over the seats with an air scoop on it, a fin running
+// back from the scoop over the louvred engine cover to the big wing on two posts; a small intake ahead of each rear
+// wheel; at the back slim lamps under the deck, a black mesh across the tail with the two exhausts high in it, the
+// plate under them and a deep diffuser. Black ten-spoke centre-lock wheels.
+// From photos (2022 STOs at Goodwood, Wikimedia Commons); guessed: the overhangs, the scoop's and fin's sizes.
+exoModel('huracan', {
+  ax: [11.89, -12.74], wr: 3.08, wrR: 3.25, tw: 2.3, twR: 2.87, track: [8.99, 9.05], gap: 0.5, follow: true, facet: true,
+  rim: { k: 0.78, col: [30, 31, 34], n: 10, thin: true, dish: 0.25, lock: [70, 70, 74], cal: [200, 30, 30] },
+  bot: [[-21.38, 3.4], [-20.8, 2.3], [-19.5, 1.35], [-16, 1.15], [17, 1.1], [19.8, 1.3], [21.0, 1.8], [21.38, 2.4]],
+  top: [[-21.38, 8.9], [-21.0, 9.35], [-20, 9.5], [-17, 9.45], [-13, 9.25], [-10, 8.85], [-7, 8.3], [-3, 7.75], [2, 7.5], [6, 7.55], [9, 7.55], [12, 7.25], [16, 6.5], [19, 5.75], [20.6, 5.0], [21.38, 4.3]],
+  plan: [[-21.38, 7.6], [-20.6, 8.5], [-18, 8.95], [-12.7, 9.0], [-8, 8.85], [-3, 8.55], [3, 8.6], [8, 8.8], [11.9, 8.95], [16, 8.8], [19, 8.3], [20.7, 7.5], [21.38, 6.4]],
+  rcF: 1.8, rcR: 0.9, flare: 0.2, sill: 1.6, bulge: 0.1, under: 0.9,
+  crown: [[-21, -0.4], [-18, -0.6], [-14, -0.6], [-9, -0.3], [-4, 0.1], [6, 0], [10, -0.4], [14, -0.55], [18, -0.45], [21, -0.2]],
+  sh: [[-21, 0.7], [-10, 1.0], [0, 1.2], [10, 1.0], [16, 0.8], [21, 0.5]],
+  edge: [[-21, 1.2], [-12, 1.5], [0, 1.3], [12, 1.4], [21, 1.2]],
+  ym: [[-21, 5.2], [-12, 4.8], [0, 4.0], [12, 4.4], [21, 3.2]],
+  scoop: [[-5.4, 0], [-6.8, 0.6], [-8.2, 0.75], [-8.9, 0]],
+  hard: [-5.4],
+  cab: { ws: [7.6, -1.2], rr: [-6.0, -17.0], roof: 11.3, roofR: 11.15, arc: 0.05, tum: 1.5, cr: 0.3, wsb: 0.3, rwb: 0,
+    inset: [[-17, 1.5], [-9, 0.9], [-2, 0.5], [6, 0.9]] },
+  roofTop: 11.5,
+  more(K) {
+    const { P, ct, base, railAt, zb, W } = K;
+    // the side glass, from the A pillar back to a slanting rear edge
+    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 5.6) * 0.9);
+    K.both(sd => {
+      K.side(-5.9, 7.4, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
+      K.side(-5.6, 7.1, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
+    });
+    K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.9 });
+    // the engine cover: louvres either side of the fin, and the small window behind the seats
+    K.louvres(-8.6, -15.8, 1.0, 4.6, 7, CK.dlo, ct);
+    K.poly('top', [[-6.1, -3.4], [-7.2, -3.6], [-7.2, 3.6], [-6.1, 3.4]], CK.gls, 3, 0.1, 1, { tris: ct });
+    // the roof scoop and the fin running back from it to the wing
+    const y = x => K.yAt(x, 0);
+    K.pod([[-7.6, y(-7.6) - 0.3, y(-7.6) + 0.3, 0.55], [-6.2, y(-6.2) - 0.3, y(-6.2) + 0.72, 1.0], [-4.2, y(-4.2) - 0.3, y(-4.2) + 0.85, 1.12], [-3.5, y(-3.5) - 0.3, y(-3.5) + 0.78, 1.08]], 0, P, 4, 0.4, { smooth: true });
+    carQuad(K.mb, [-3.47, y(-3.5) + 0.1, -0.85], [-3.47, y(-3.5) + 0.1, 0.85], [-3.47, y(-3.5) + 0.66, 0.85], [-3.47, y(-3.5) + 0.66, -0.85], [1, 0, 0], CK.dlo, 0);
+    const fin = [-19.6, -17, -14, -11, -8.4, -7.4].map(x => [x, y(x) - 0.25, y(x) + lerp(0.55, 0.95, (x + 19.6) / 12.2), 0.14, 0.1]);
+    K.pod(fin, 0, P, 4, 0.3);
+    // the bonnet's duct, split by the spine, a vent at the foot of each A pillar, and the badge
+    K.both(sd => {
+      K.poly('top', [[14.6, sd * 1.3], [10.4, sd * 1.6], [10.0, sd * 5.0], [12.0, sd * 5.5], [14.2, sd * 3.6]], CK.dlo, 0, 0.07);
+      K.poly('top', [[10.2, sd * 6.4], [8.6, sd * 6.7], [8.6, sd * 7.6], [9.8, sd * 7.5]], CK.dlo, 0, 0.07);
+    });
+    K.poly('top', carRound((u, v) => [u, v], 20.4, 0, 0.7, 0.8, 0.3, 2), [210, 180, 70], 0, 0.1);
+    // the headlights, each with the Y of its running light
+    K.lampP('front', [[5.0, 4.7], [8.0, 5.35], [8.7, 5.7], [8.3, 5.95], [5.2, 5.15]], 5, null, { wrap: 0.45, bez: 0.16 });
+    K.both(sd => K.poly('front', [[5.6, 4.95], [7.6, 5.4], [7.6, 5.55], [5.6, 5.1]], EXK.drl, 5, 0.13, sd, { wrap: 0.45 }));
+    // the black lower front with its three intakes, body-colour blades across the outer ones, the splitter
+    K.poly('front', [[-9.0, 2.6], [-8.6, 1.15], [8.6, 1.15], [9.0, 2.6], [8.2, 3.9], [6.4, 4.2], [3.0, 3.3], [-3.0, 3.3], [-6.4, 4.2], [-8.2, 3.9]], EXK.mesh, 0, 0.07, 1, { wrap: 0.3 });
+    K.both(sd => K.poly('front', [[3.6, 2.3], [8.9, 2.75], [8.9, 3.1], [3.8, 2.65]], P, 4, 0.11, sd, { wrap: 0.3 }));
+    K.splitter({ x0: 16.5, w: 8.6, y: 0.95, t: 0.28, out: 0.5, col: EXK.cf });
+    // the side: the intake ahead of the rear wheel, the doors, the carbon sill, the mirrors
+    K.both(sd => K.poly('side', [[-5.4, 3.2], [-8.75, 2.3], [-8.8, 5.0]], EXK.mesh, 0, 0.07, sd));
+    K.doors([8.2, -5.2], q => K.YB(q) + 0.6, q => K.top(q) - 0.2);
+    K.skirt({ x0: -8.6, x1: 8.4, h: 0.8, col: EXK.cf, out: 0.12 });
+    K.mirrorX({ x: 6.6, y: base(6.6) + 0.85, l: 1.5, h: 0.85, w: 1.8, zo: W(6.6) + 1.3, stalk: [6.1, base(6.1) + 0.25, zb(6.1) + 0.2] });
+    // the tail: slim lamps under the deck's lip with a black band between, the mesh, the exhausts high in it, the
+    // plate under them and the diffuser
+    K.poly('rear', [[-9.0, 2.6], [9.0, 2.6], [9.1, 6.3], [7.8, 7.85], [-7.8, 7.85], [-9.1, 6.3]], EXK.mesh, 0, 0.06, 1, { wrap: 0.1 });
+    K.lampP('rear', [[5.0, 8.1], [8.6, 7.95], [8.9, 8.4], [5.2, 8.5]], 6, [200, 20, 24], { wrap: 0.3, bez: 0.12 });
+    K.poly('rear', [[-5.2, 8.05], [5.2, 8.05], [5.2, 8.5], [-5.2, 8.5]], EXK.sat, 0, 0.08);
+    for (const z of [-1.25, 1.25]) K.tip(6.6, z, 0.72, 1.0, [60, 60, 64]);
+    K.plateR(4.4, 4.0, 0.9);
+    K.diffuser({ x0: -17.0, w: 7.2, y0: 0.95, y1: 3.0, fins: [-4.8, -2.4, 0, 2.4, 4.8], col: EXK.cf });
+    // the wing over the tail, on two posts
+    K.wing({ x: -19.1, y: 10.9, c: 3.0, span: 8.6, t: 0.35, aoa: 0.12, col: EXK.cf, mat: 0, posts: [-2.4, 2.4], postAt: 0.45, postL: 1.3, postW: 0.18, plate: [1.0, 0.3, 3.3], plateCol: EXK.cf });
+  },
+}, [4549, 1945]);
+// ---------- the Lamborghini Revuelto (2023 on) ----------
+// Real size: 4947 mm long, 2033 mm wide, 1160 mm high, a 2779 mm wheelbase; tyres 265/35 R20 in front and 355/25
+// R21 behind (694 and 711 mm across); tracks about 1720 and 1700 mm. On the exotics' scale (EXO_SCALE).
+// The shape: the Aventador's wedge made cleaner: a smooth bonnet with no vents, headlights in a slim dark strip
+// along the top of each front corner with a body-colour Y running down from it round the big black corner intake,
+// a black lower front; a long raked windscreen, a large side window ending in a point, the door carved into a
+// huge black intake behind it split by an upright blade; at the back the V12 left open in a black bay in the engine
+// cover, the two hexagonal exhausts high in the middle, thin Y-shaped tail lamps, a black tail and a tall
+// diffuser. Black five twin-spoke wheels.
+// From photos (2023 Revueltos at Goodwood and Hampton Court, Wikimedia Commons); guessed: the overhangs, the bay's size.
+exoModel('revuelto', {
+  ax: [12.91, -13.21], wr: 3.26, wrR: 3.34, tw: 2.49, twR: 3.34, track: [9.33, 9.67], gap: 0.5, follow: true, facet: true,
+  rim: { k: 0.78, col: [40, 41, 45], n: 5, pairs: 0.13, thin: true, dish: 0.3, cal: [44, 44, 48] },
+  bot: [[-23.25, 3.0], [-22.4, 2.0], [-20, 1.25], [19, 1.1], [21.8, 1.5], [23.25, 2.2]],
+  top: [[-23.25, 8.0], [-22.7, 8.8], [-21, 9.1], [-17, 9.1], [-13, 8.95], [-8.5, 8.5], [-4, 7.95], [0, 7.6], [4, 7.45], [9, 7.35], [13, 7.1], [17, 6.25], [20.5, 5.2], [22.6, 4.4], [23.25, 3.6]],
+  plan: [[-23.25, 8.6], [-21.5, 9.35], [-16, 9.55], [-13, 9.55], [-7, 9.15], [-2, 8.9], [4, 8.95], [9, 9.2], [12.9, 9.35], [17, 9.2], [20.5, 8.5], [22.4, 7.3], [23.25, 6.0]],
+  rcF: 1.6, rcR: 0.9, flare: 0.25, sill: 1.6, bulge: 0.05, under: 0.9,
+  crown: [[-23, -0.3], [-19, -0.6], [-14, -0.4], [-6, 0.2], [5, 0.1], [9, -0.2], [13, -0.35], [19, -0.3], [23, -0.1]],
+  sh: [[-23, 0.6], [-14, 0.9], [-4, 1.1], [6, 1.0], [14, 0.8], [23, 0.5]],
+  edge: [[-23, 1.1], [-14, 1.5], [-4, 1.5], [10, 1.6], [23, 1.2]],
+  ym: [[-23, 5.6], [-12, 5.4], [0, 4.2], [12, 4.4], [23, 2.8]],
+  scoop: [[-0.8, 0], [-2.4, 0.9], [-7.6, 1.3], [-9.0, 0.5], [-9.4, 0]],
+  hard: [-1.2, 9.4],
+  cab: { ws: [9.4, -1.2], rr: [-4.8, -18.8], roof: 10.6, roofR: 10.35, arc: 0.04, tum: 1.4, cr: 0.32, wsb: 0.3, rwb: 0.1,
+    inset: [[-20, 1.0], [-8, 0.7], [0, 0.7], [9, 1.2]] },
+  roofTop: 10.95,
+  more(K) {
+    const { P, ct, base, railAt, zb, W } = K;
+    // the side glass, ending in a point at the back
+    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.25 + (x + 7.2) * 0.65);
+    K.both(sd => {
+      K.side(-7.4, 9.1, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
+      K.side(-7.1, 8.8, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
+    });
+    K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.9 });
+    // the engine left open: a black bay in the cover, the V12's dark intake plenum standing in it, and the small
+    // upright rear window ahead of it
+    K.poly('top', [[-7.4, -3.2], [-8.4, -3.8], [-17.6, -3.4], [-17.6, 3.4], [-8.4, 3.8], [-7.4, 3.2]], CK.dlo, 0, 0.07, 1, { tris: ct });
+    const y = x => K.yAt(x, 0);
+    K.pod([[-16.6, y(-16.6) - 0.6, y(-16.6) + 0.05, 1.6, 1.3], [-14, y(-14) - 0.6, y(-14) + 0.15, 1.8, 1.5], [-9.4, y(-9.4) - 0.6, y(-9.4) + 0.1, 1.8, 1.5], [-8.4, y(-8.4) - 0.6, y(-8.4) - 0.05, 1.5, 1.2]], 0, [70, 72, 76], 0, 0.3);
+    for (const z of [-2.6, 2.6]) K.pod([[-16.8, y(-16.8) - 0.5, y(-16.8) - 0.15, 0.55], [-8.6, y(-8.6) - 0.5, y(-8.6) - 0.15, 0.55]], z, [120, 30, 30], 0, 0.3);
+    K.poly('top', [[-5.0, -3.3], [-6.6, -3.4], [-6.6, 3.4], [-5.0, 3.3]], CK.gls, 3, 0.1, 1, { tris: ct });
+    // the nose: the headlights' dark strips along the corners, the lens in each, the body-colour Y round the black
+    // corner intakes, the black lower front and splitter, the badge
+    K.lampP('top', [[22.5, 5.0], [22.1, 6.0], [19.6, 8.4], [18.8, 8.55], [21.4, 5.25]], 5, [235, 240, 250], { bez: 0.22, bezCol: EXK.sat });
+    K.both(sd => K.poly('top', [[21.7, sd * 5.7], [21.2, sd * 6.5], [20.2, sd * 7.5], [19.9, sd * 7.45], [20.9, sd * 6.45]], EXK.drl, 5, 0.13));
+    K.poly('front', [[-9.2, 2.6], [-8.8, 1.2], [8.8, 1.2], [9.2, 2.6], [8.4, 3.9], [6.2, 4.3], [3.2, 3.2], [-3.2, 3.2], [-6.2, 4.3], [-8.4, 3.9]], EXK.mesh, 0, 0.07, 1, { wrap: 0.3 });
+    K.both(sd => {
+      K.poly('front', [[6.0, 4.15], [6.6, 4.0], [8.2, 2.2], [7.6, 2.2]], P, 4, 0.11, sd, { wrap: 0.3 });
+      K.poly('front', [[3.6, 1.35], [8.9, 1.5], [9.1, 2.0], [3.8, 1.75]], P, 4, 0.11, sd, { wrap: 0.3 });
+    });
+    K.splitter({ x0: 18.5, w: 9.0, y: 0.95, t: 0.3, out: 0.45, col: EXK.cf });
+    K.poly('top', carRound((u, v) => [u, v], 22.2, 0, 0.75, 0.95, 0.3, 2), [210, 180, 70], 0, 0.1);
+    // the side: the huge intake behind the door with its upright blade, the door's line, the carbon sill, the mirrors
+    K.both(sd => {
+      K.poly('side', [[-0.6, 2.2], [-9.0, 2.05], [-9.1, 6.9], [-3.6, 7.0]], EXK.mesh, 0, 0.07, sd);
+      K.poly('side', [[-5.0, 2.4], [-5.7, 2.4], [-6.0, 6.8], [-5.3, 6.8]], P, 4, 0.12, sd);
+      K.poly('side', [[9.0, 2.4], [-0.6, 4.4], [-0.6, 4.65], [9.0, 2.65]], [22, 22, 24], 0, 0.08, sd);
+    });
+    K.doors([9.2, -0.8], q => K.YB(q) + 0.6, q => K.top(q) - 0.2);
+    K.skirt({ x0: -9.0, x1: 9.2, h: 0.75, col: EXK.cf, out: 0.12 });
+    K.mirrorX({ x: 6.8, y: base(6.8) + 1.0, l: 1.5, h: 0.8, w: 1.7, zo: W(6.8) + 1.0, stalk: [5.6, base(5.6) + 0.2, zb(5.6) + 0.2] });
+    // the tail: black below the deck, the two hexagonal exhausts high in the middle, the thin Y lamps, the plate
+    // and the tall diffuser
+    K.poly('rear', [[-9.2, 2.5], [9.2, 2.5], [9.4, 6.6], [8.4, 6.9], [-8.4, 6.9], [-9.4, 6.6]], EXK.mesh, 0, 0.06, 1, { wrap: 0.1 });
+    K.poly('rear', [[-3.4, 6.5], [3.4, 6.5], [3.6, 8.05], [-3.6, 8.05]], EXK.mesh, 0, 0.06);
+    for (const z of [-1.55, 1.55]) K.hexTip(7.25, z, 2.7, 1.35, [56, 56, 60]);
+    K.lampP('rear', [[3.8, 7.25], [8.8, 6.95], [9.1, 7.25], [3.9, 7.5]], 6, [210, 20, 30], { wrap: 0.25, bez: 0.1 });
+    K.both(sd => K.poly('rear', [[6.8, 7.2], [7.4, 7.1], [8.7, 8.35], [8.2, 8.45]], [210, 20, 30], 6, 0.1, sd, { wrap: 0.25 }));
+    K.plateR(4.6, 3.9, 0.9);
+    K.diffuser({ x0: -18.0, w: 7.8, y0: 0.95, y1: 3.2, fins: [-5.6, -2.8, 0, 2.8, 5.6], col: EXK.cf });
+  },
+}, [4947, 2033]);
+// ---------- the Lamborghini Urus Performante (2022-2024) ----------
+// Real size: 5137 mm long, 2018 mm wide, 1618 mm high, a 3003 mm wheelbase; tyres 285/35 R23 in front and 325/30
+// R23 behind (784 and 779 mm across); tracks about 1695 and 1690 mm. On the exotics' scale (EXO_SCALE).
+// The shape: a big coupe-roofed SUV: a long, high bonnet (carbon on this one) with a vent each side, slim slanted
+// headlights with a Y running light, a huge black intake across the front with body-colour blades low in its
+// corners, black arch trims and sills; four doors under a window line that rises to a pointed rear quarter window,
+// a black roof sloping down to a spoiler over the tail; slim lamps across the back, a black diffuser with the
+// exhausts each side. Black 23 inch Y-spoke wheels.
+// From photos (2023 Performantes in London and Germany, Wikimedia Commons); guessed: the overhangs.
+exoModel('urus', {
+  ax: [14.27, -13.96], wr: 3.68, wrR: 3.66, tw: 2.68, twR: 3.06, track: [9.31, 9.47], gap: 0.55, follow: true, crease: true,
+  rim: { k: 0.75, col: [34, 35, 38], n: 5, pairs: 0.14, thin: true, dish: 0.3, cal: [222, 180, 40] },
+  bot: [[-24.14, 4.4], [-23.6, 3.0], [-21.5, 2.4], [-18, 2.2], [18, 2.2], [21.5, 2.35], [23.6, 2.8], [24.14, 3.5]],
+  top: [[-24.14, 8.8], [-23.6, 9.8], [-22.4, 10.2], [-20, 10.1], [-16, 9.95], [-12, 9.7], [-6, 9.4], [0, 9.2], [6, 9.35], [10, 9.6], [14.3, 9.55], [17, 9.4], [21, 9.0], [23.4, 8.4], [24.14, 7.6]],
+  plan: [[-24.14, 8.2], [-23.4, 8.95], [-20, 9.3], [-14, 9.4], [-8, 9.2], [0, 9.15], [8, 9.2], [14.3, 9.3], [19, 9.1], [22.2, 8.4], [23.6, 7.4], [24.14, 6.4]],
+  rcF: 1.2, rcR: 1.0, flare: 0.2, sill: 2.6, bulge: 0.12, under: 1.0,
+  crown: [[-24, 0.2], [-20, 0.3], [-10, 0.3], [8, 0.2], [14, 0.1], [20, 0.15], [24, 0.1]],
+  sh: [[-24, 0.9], [-12, 1.2], [0, 1.3], [12, 1.2], [24, 0.8]],
+  edge: [[-24, 1.2], [-12, 1.4], [0, 1.3], [12, 1.4], [24, 1.2]],
+  ym: [[-24, 6.4], [-12, 6.2], [0, 5.6], [12, 6.0], [24, 5.0]],
+  cab: { ws: [10.6, 1.6], rr: [-8.4, -22.2], roof: 14.85, roofR: 14.2, arc: 0.3, tum: 2.5, cr: 0.35, wsb: 0.35, rwb: 0.15,
+    inset: [[-21, 1.0], [-8, 0.7], [4, 0.6], [10, 0.8]], roofCol: EXK.cf },
+  roofTop: 15.2,
+  more(K) {
+    const { P, ct, base, zb, W, YB, top } = K;
+    // the windows: front and rear doors and the pointed quarter window, on a black surround; the windscreen and the
+    // sloping rear window
+    K.glass({ spans: [[10.2, 0.8], [0.2, -8.6], [-9.1, -14.4]], pw: 0.6, cw: 1.2, lift: 0.4, pz: 1.0, cz: 1.0 });
+    // the carbon bonnet with a vent each side
+    K.poly('top', [[21.8, -4.4], [12.4, -5.4], [11.0, -4.2], [11.0, 4.2], [12.4, 5.4], [21.8, 4.4]], EXK.cf, 0, 0.06);
+    K.both(sd => K.poly('top', [[16.4, sd * 5.6], [12.8, sd * 6.6], [12.6, sd * 7.1], [16.4, sd * 6.2]], CK.dlo, 0, 0.09));
+    K.poly('top', carRound((u, v) => [u, v], 22.6, 0, 0.8, 0.9, 0.3, 2), [210, 180, 70], 0, 0.1);
+    // the headlights, slim and slanted, each with its Y running light
+    K.lampP('front', [[4.6, 6.95], [8.2, 6.8], [8.7, 7.2], [8.0, 7.65], [4.8, 7.5]], 5, null, { wrap: 0.45, bez: 0.2 });
+    K.both(sd => K.poly('front', [[5.4, 7.15], [7.8, 7.05], [7.8, 7.2], [5.4, 7.3]], EXK.drl, 5, 0.13, sd, { wrap: 0.45 }));
+    // the big black intake across the front with its slats, body-colour blades low in the corners, the splitter
+    K.poly('front', [[-9.0, 2.8], [-8.4, 2.0], [8.4, 2.0], [9.0, 2.8], [8.8, 5.9], [7.4, 6.4], [3.4, 5.9], [-3.4, 5.9], [-7.4, 6.4], [-8.8, 5.9]], EXK.mesh, 0, 0.07, 1, { wrap: 0.3 });
+    for (const y of [3.6, 4.5, 5.35]) K.poly('front', [[-5.8, y], [5.8, y], [5.8, y + 0.22], [-5.8, y + 0.22]], [44, 45, 48], 0, 0.1);
+    K.both(sd => K.poly('front', [[5.8, 2.3], [9.0, 2.6], [9.0, 3.6], [6.2, 3.0]], P, 4, 0.11, sd, { wrap: 0.35 }));
+    K.plateF(4.0, 4.4, 1.0);
+    K.splitter({ x0: 20.0, w: 8.2, y: 1.6, t: 0.3, out: 0.4, col: EXK.cf });
+    // the side: black arch trims, sills, the doors and their handles, the mirrors
+    for (const ax of K.D.ax) { const R = K.RA(ax); K.both(sd => K.side(ax - R - 1.0, ax + R + 1.0, q => YB(q) - 0.05, q => YB(q) + 0.95, EXK.sat, 0, 0.12, sd, null, 0.4, 2)); }
+    K.sill(q => YB(q) + 1.5, -9.8, 10.2);
+    K.doors([10.0, 0.4, -8.9], q => YB(q) + 1.1, q => top(q) - 0.1);
+    K.handles([5.2, -4.0], q => top(q) - 1.0);
+    K.mirrorX({ x: 8.8, y: base(8.8) + 0.9, l: 1.6, h: 1.25, w: 2.2, zo: W(8.8) + 1.6, stalk: [8.4, base(8.4) + 0.4, zb(8.4) + 0.1] });
+    // the tail: the spoiler over it, slim lamps across, the black band between, the plate, the diffuser and the
+    // exhausts each side of it
+    K.wing({ x: -22.0, y: K.yAt(-22.0, 0) - 0.1, c: 2.4, span: 8.0, t: 0.3, aoa: 0.18, col: P, mat: 4 });
+    K.lampP('rear', [[4.4, 9.45], [8.6, 9.15], [8.9, 9.55], [4.6, 9.8]], 6, [200, 20, 24], { wrap: 0.3, bez: 0.14 });
+    K.both(sd => K.poly('rear', [[6.6, 9.4], [7.2, 9.3], [8.5, 8.5], [8.0, 8.4]], [200, 20, 24], 6, 0.1, sd, { wrap: 0.3 }));
+    K.poly('rear', [[-4.6, 9.4], [4.6, 9.4], [4.6, 9.8], [-4.6, 9.8]], EXK.sat, 0, 0.08);
+    K.plateR(7.0, 4.4, 1.0);
+    K.poly('rear', [[-8.8, 2.6], [8.8, 2.6], [9.0, 4.6], [-9.0, 4.6]], EXK.mesh, 0, 0.06, 1, { wrap: 0.1 });
+    K.diffuser({ x0: -20.5, w: 7.0, y0: 1.6, y1: 3.8, fins: [-2.0, 0, 2.0], col: EXK.cf });
+    for (const z of [-6.0, -4.1, 4.1, 6.0]) K.hexTip(3.4, z, 1.6, 0.85, [60, 60, 64], true);
+  },
+}, [5137, 2018]);
+// ---------- the Bugatti Chiron Super Sport (2021-2023) ----------
+// Real size: 4794 mm long (the Chiron's 4544 and the Super Sport's longer tail), 2038 mm wide, 1212 mm high, a
+// 2711 mm wheelbase; tyres 285/30 R20 in front and 355/25 R21 behind (679 and 711 mm across); tracks about 1720
+// and 1660 mm. On the exotics' scale (EXO_SCALE).
+// The shape: round and smooth where the Lamborghinis are cut sharp: the horseshoe grille in the middle of a high,
+// rounded nose, a slim strip of four small lamps along the top of each front corner and a big black intake under
+// each; the bonnet swelling over the front wheels; a domed glasshouse with a fin running down the middle of the
+// roof and on over the engine; the C-line, a dark sweep from the roof behind the side window down and forward
+// along the lower door, with the engine's intake inside it behind the glass; the long tail with a black band right
+// across it, one thin red light along it, the plate under the badge, four exhausts in two stacks low in the corners
+// and a big diffuser. Black five twin-spoke wheels.
+// From photos (2021 Super Sports at Salon Prive, Wikimedia Commons); guessed: the overhangs, the fin's height.
+exoModel('chiron', {
+  ax: [12.99, -12.49], wr: 3.19, wrR: 3.34, tw: 2.68, twR: 3.34, track: [9.42, 9.47], gap: 0.5, follow: true,
+  rim: { k: 0.76, col: [28, 28, 30], n: 5, pairs: 0.12, dish: 0.25, cal: [36, 36, 38] },
+  bot: [[-22.53, 3.4], [-21.8, 2.2], [-19.5, 1.3], [-15, 1.15], [17, 1.1], [20.5, 1.3], [22, 1.8], [22.53, 2.8]],
+  top: [[-22.53, 7.7], [-21.8, 8.5], [-20, 8.75], [-16, 8.8], [-12.5, 8.6], [-9, 8.2], [-5, 7.6], [0, 7.4], [5, 7.5], [9, 7.6], [13, 7.55], [17, 7.0], [20.5, 6.2], [22.0, 5.4], [22.53, 4.6]],
+  plan: [[-22.53, 7.6], [-21.8, 8.7], [-19, 9.3], [-12.5, 9.4], [-8, 9.15], [-3, 8.75], [3, 8.8], [9, 9.1], [13, 9.25], [17, 9.1], [20.5, 8.4], [22, 7.3], [22.53, 6.2]],
+  rcF: 2.4, rcR: 1.2, flare: 0.2, sill: 1.8, bulge: 0.15, under: 1.0,
+  crown: [[-22, -0.1], [-18, -0.2], [-14, -0.2], [-9, 0.1], [5, 0.1], [9, -0.2], [13, -0.4], [18, -0.3], [22, -0.1]],
+  sh: [[-22, 0.9], [-12, 1.2], [0, 1.3], [12, 1.2], [22, 0.8]],
+  edge: [[-22, 1.6], [-12, 1.9], [0, 1.6], [12, 1.9], [22, 1.6]],
+  ym: [[-22, 5.2], [-12, 5.0], [0, 4.4], [12, 4.8], [22, 3.6]],
+  cab: { ws: [8.4, -1.0], rr: [-6.0, -18.5], roof: 11.0, roofR: 10.8, arc: 0.1, tum: 1.8, cr: 0.45, wsb: 0.35, rwb: 0.25,
+    inset: [[-18, 1.6], [-8, 1.0], [0, 0.6], [8, 1.0]] },
+  roofTop: 11.45,
+  more(K) {
+    const { P, ct, base, railAt, zb, W } = K;
+    // the side glass, its back edge curving down into the C
+    const dloTop = x => Math.min(railAt(x) - 0.3, base(x) + 0.3 + (x + 5.0) * 1.1);
+    K.both(sd => {
+      K.side(-5.3, 8.2, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
+      K.side(-5.0, 7.9, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
+    });
+    K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
+    // the engine's windows either side of the fin, and vents in the long tail
+    K.both(sd => {
+      K.poly('top', [[-6.8, sd * 0.7], [-12.4, sd * 0.8], [-12.0, sd * 3.6], [-7.2, sd * 3.8]], CK.gls, 3, 0.1, 1, { tris: ct });
+      for (let k = 0; k < 4; k++) K.poly('top', [[-19.2 + k * 0.9, sd * 4.2], [-19.8 + k * 0.9, sd * 4.2], [-19.8 + k * 0.9, sd * 7.0], [-19.2 + k * 0.9, sd * 7.0]], CK.dlo, 0, 0.07);
+    });
+    // the fin down the middle of the roof and over the engine
+    const y = x => K.yAt(x, 0);
+    K.pod([-19.0, -16, -13, -10, -7, -4.5, -2, 0].map(x => [x, y(x) - 0.3, y(x) + (x < -17 ? 0.12 : 0.32), 0.32, 0.12]), 0, P, 4, 0.4, { smooth: true });
+    // the horseshoe: a chrome rim, the black mesh, the red oval badge
+    const shoe = [];
+    for (let k = 0; k <= 10; k++) { const an = k / 10 * Math.PI; shoe.push([Math.cos(an) * 2.15, 3.55 + Math.sin(an) * 1.55]); }
+    shoe.push([-2.0, 2.3], [-1.6, 1.55], [1.6, 1.55], [2.0, 2.3]);
+    K.poly('front', K.grow(shoe, 0.26), CK.chr, 3, 0.06, 1, { wrap: 0 });
+    K.poly('front', shoe, EXK.mesh, 0, 0.1, 1);
+    K.poly('front', carRound((u, v) => [u, v], 0, 4.35, 1.1, 0.6, 0.3, 3), [200, 24, 30], 0, 0.14);
+    // the big intakes under the lamps, the splitter
+    K.both(sd => K.poly('front', [[2.9, 1.3], [8.3, 1.4], [8.9, 2.6], [8.3, 4.0], [3.5, 3.6]], EXK.mesh, 0, 0.07, sd, { wrap: 0.3 }));
+    K.poly('front', [[-2.6, 1.15], [2.6, 1.15], [2.4, 1.45], [-2.4, 1.45]], EXK.mesh, 0, 0.07);
+    K.splitter({ x0: 18.5, w: 8.8, y: 0.95, t: 0.28, out: 0.4, col: EXK.cf });
+    // the headlights: a slim strip of four small lamps along the top of each front corner
+    K.lampP('front', [[3.9, 5.0], [8.4, 5.45], [8.95, 5.95], [4.1, 5.6]], 5, [70, 76, 86], { wrap: 0.5, bez: 0.15 });
+    K.both(sd => { for (let k = 0; k < 4; k++) { const z = 4.6 + k * 1.05, yy = 5.15 + k * 0.1; K.poly('front', carRound((u, v) => [u, v], z, yy + 0.15, 0.55, 0.38, 0.18, 2), EXK.drl, 5, 0.14, sd, { wrap: 0.5 }); } });
+    // the C-line: a dark sweep from behind the side glass down and forward along the door, the engine's intake
+    // inside its top, and a chrome edge inside it
+    const C = [[-4.6, 9.2], [-5.6, 8.0], [-6.3, 6.4], [-6.3, 4.8], [-5.6, 3.6], [-4.0, 2.9], [-1.0, 2.6], [3.0, 2.5], [7.0, 2.55]];
+    K.both(sd => {
+      K.poly('side', [[-5.2, 6.6], [-6.7, 6.4], [-7.5, 7.6], [-7.2, 8.6], [-5.6, 8.5]], EXK.mesh, 0, 0.07, sd);
+      K.ribbon(C, t => lerp(1.3, 0.45, t), EXK.cf, 0, 0.09, sd);
+      K.ribbon(C.map(([x, yy]) => [x + 0.72, yy + 0.5]).slice(1, 8), 0.16, CK.chr, 3, 0.11, sd);
+    });
+    K.doors([8.6], q => K.YB(q) + 0.6, q => K.top(q) - 0.3);
+    K.handles([1.4], q => K.top(q) - 1.1);
+    K.skirt({ x0: -8.6, x1: 8.8, h: 0.7, col: EXK.cf, out: 0.12 });
+    K.mirrorX({ x: 7.0, y: base(7.0) + 0.95, l: 1.5, h: 0.95, w: 2.0, zo: W(7.0) + 1.3, stalk: [6.4, base(6.4) + 0.25, zb(6.4) + 0.2] });
+    // the tail: the black band and the red light right across it, the badge, the plate, the stacked exhausts and the
+    // diffuser
+    K.poly('rear', [[-8.4, 4.6], [8.4, 4.6], [8.6, 8.1], [8.0, 8.35], [-8.0, 8.35], [-8.6, 8.1]], EXK.mesh, 0, 0.06, 1, { wrap: 0.45 });
+    K.poly('rear', [[-8.2, 7.35], [8.2, 7.35], [8.2, 7.62], [-8.2, 7.62]], [210, 20, 30], 6, 0.11, 1, { wrap: 0.45 });
+    K.lamps.rear = [7.6, 7.5];
+    K.poly('rear', carRound((u, v) => [u, v], 0, 6.8, 0.9, 0.5, 0.2, 2), CK.chr, 3, 0.12);
+    K.plateR(5.6, 4.2, 0.95);
+    K.poly('rear', [[-8.2, 2.6], [8.2, 2.6], [8.4, 4.6], [-8.4, 4.6]], EXK.sat, 0, 0.06, 1, { wrap: 0.45 });
+    for (const z of [-6.2, 6.2]) for (const yy of [3.1, 4.25]) K.tip(yy, z, 0.6, 1.0, [60, 60, 64]);
+    K.diffuser({ x0: -18.5, w: 7.6, y0: 0.95, y1: 3.0, fins: [-4.4, -1.5, 1.5, 4.4], col: EXK.cf });
+  },
+}, [4794, 2038]);
+// ---------- the McLaren 765LT (2020-2022) ----------
+// Real size: 4600 mm long, 1930 mm wide, 1193 mm high, a 2670 mm wheelbase; tyres 245/35 R19 in front and 305/30
+// R20 behind (654 and 691 mm across); tracks about 1674 and 1629 mm. On the exotics' scale (EXO_SCALE).
+// The shape: smooth and rounded, a low snout with the headlights deep in dark eye sockets that sweep up from the
+// lower corners, two small nostrils in the bonnet, a carbon splitter right across; a teardrop glasshouse, narrow
+// at the back, under a carbon roof, the doors hollowed into a dark scoop behind the side glass that runs back to
+// the rear haunch; the longtail: the deck ends in a full-width body-colour spoiler, the tail black with a mesh, the
+// four exhausts in a square high in the middle, thin C-shaped lamps in the corners and a huge diffuser. Black
+// ten-spoke wheels.
+// From photos (765LTs in Denver and New York, and a showroom one, Wikimedia Commons); guessed: the overhangs.
+exoModel('mclaren', {
+  ax: [12.13, -12.97], wr: 3.07, wrR: 3.25, tw: 2.3, twR: 2.87, track: [9.02, 9.09], gap: 0.5, follow: true, crease: true,
+  rim: { k: 0.78, col: [30, 31, 34], n: 5, pairs: 0.11, thin: true, dish: 0.25, cal: [220, 90, 30] },
+  bot: [[-21.62, 3.2], [-21.0, 2.2], [-19.5, 1.3], [-16, 1.15], [17, 1.05], [19.8, 1.25], [21.0, 1.7], [21.62, 2.5]],
+  top: [[-21.62, 8.5], [-21.0, 9.0], [-19.5, 9.1], [-16, 9.0], [-12, 8.8], [-8, 8.4], [-4, 7.8], [0, 7.4], [4, 7.3], [8, 7.3], [12.1, 7.0], [16, 6.4], [19, 5.6], [21.0, 4.7], [21.62, 3.9]],
+  plan: [[-21.62, 7.4], [-20.8, 8.5], [-18, 8.95], [-13, 9.0], [-8, 8.8], [-3, 8.45], [3, 8.5], [8, 8.75], [12.1, 8.9], [16, 8.7], [19, 8.1], [20.8, 7.2], [21.62, 6.0]],
+  rcF: 2.0, rcR: 1.0, flare: 0.2, sill: 1.6, bulge: 0.15, under: 1.0,
+  crown: [[-21, -0.2], [-17, -0.4], [-12, -0.3], [-6, 0.2], [6, 0.1], [10, -0.1], [15, -0.2], [21, -0.1]],
+  sh: [[-21, 0.7], [-10, 1.1], [0, 1.2], [10, 1.0], [21, 0.6]],
+  edge: [[-21, 1.4], [-12, 1.8], [0, 1.5], [12, 1.7], [21, 1.4]],
+  ym: [[-21, 5.4], [-12, 4.8], [0, 4.2], [12, 4.4], [21, 3.0]],
+  scoop: [[0.6, 0], [-1.6, 0.7], [-6.0, 1.0], [-8.4, 0.5], [-9.4, 0]],
+  cab: { ws: [7.4, -1.8], rr: [-6.6, -15.6], roof: 10.95, roofR: 10.7, arc: 0.1, tum: 2.2, cr: 0.45, wsb: 0.4, rwb: 0.2,
+    inset: [[-16, 2.4], [-8, 1.4], [0, 0.8], [7, 1.0]], roofCol: EXK.cf },
+  roofTop: 11.25,
+  more(K) {
+    const { P, ct, base, railAt, zb, W } = K;
+    // the side glass, its back curving round into the glazed buttress behind it
+    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 6.2) * 0.8);
+    K.both(sd => {
+      K.side(-6.5, 7.2, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
+      K.side(-6.2, 6.9, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
+    });
+    K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
+    // the engine cover: a mesh vent over the engine, and the small rear window
+    K.poly('top', [[-10.4, -2.6], [-14.4, -2.4], [-14.4, 2.4], [-10.4, 2.6]], EXK.mesh, 0, 0.08, 1, { tris: ct });
+    K.poly('top', [[-6.8, -2.8], [-9.6, -2.8], [-9.6, 2.8], [-6.8, 2.8]], CK.gls, 3, 0.1, 1, { tris: ct });
+    // the nose: the eye sockets with the slim headlights along their tops, the nostrils, the black lower front and
+    // splitter, the badge
+    K.both(sd => {
+      K.poly('front', [[3.6, 3.3], [5.6, 2.75], [8.3, 3.5], [8.9, 4.5], [8.3, 5.3], [5.2, 4.65]], EXK.mesh, 0, 0.07, sd, { wrap: 0.45 });
+      K.poly('front', [[5.0, 4.35], [8.2, 4.95], [8.2, 5.12], [5.0, 4.52]], EXK.drl, 5, 0.12, sd, { wrap: 0.45 });
+      K.poly('front', [[6.0, 3.3], [7.6, 3.6], [7.6, 3.9], [6.0, 3.65]], [235, 120, 30], 0, 0.12, sd, { wrap: 0.45 });
+      K.poly('top', [[19.8, sd * 1.15], [18.0, sd * 1.5], [18.2, sd * 2.25], [20.0, sd * 1.75]], CK.dlo, 0, 0.08);
+    });
+    K.lamps.front = [6.6, 4.7];
+    K.poly('front', [[-7.6, 1.2], [7.6, 1.2], [7.2, 2.6], [3.6, 2.9], [-3.6, 2.9], [-7.2, 2.6]], EXK.mesh, 0, 0.07, 1, { wrap: 0.3 });
+    K.splitter({ x0: 17.0, w: 8.4, y: 0.95, t: 0.28, out: 0.55, col: EXK.cf });
+    K.poly('top', carRound((u, v) => [u, v], 20.2, 0, 0.5, 1.2, 0.2, 2), [200, 202, 206], 3, 0.1);
+    // the side: the dark scoop through the door, the carbon sill and its blade ahead of the rear wheel, the mirrors
+    K.both(sd => {
+      K.poly('side', [[0.4, 5.6], [-6.4, 5.1], [-7.6, 6.4], [-7.2, 7.3], [-0.8, 7.0]], EXK.mesh, 0, 0.07, sd);
+      K.poly('side', [[-4.0, 2.2], [-9.2, 2.1], [-9.3, 3.6], [-6.4, 3.4]], EXK.cf, 0, 0.08, sd);
+    });
+    K.doors([7.8], q => K.YB(q) + 0.6, q => K.top(q) - 0.3);
+    K.skirt({ x0: -8.8, x1: 8.4, h: 0.7, col: EXK.cf, out: 0.12 });
+    K.mirrorX({ x: 6.2, y: base(6.2) + 0.95, l: 1.5, h: 0.85, w: 1.8, zo: W(6.2) + 1.2, stalk: [5.6, base(5.6) + 0.25, zb(5.6) + 0.2], stalkCol: EXK.cf });
+    // the tail: the black mesh across it, the C lamps in its corners, the four exhausts in a square, the plate, the
+    // diffuser and the longtail spoiler across the top
+    K.poly('rear', [[-9.0, 2.6], [9.0, 2.6], [9.2, 7.2], [8.4, 8.1], [-8.4, 8.1], [-9.2, 7.2]], EXK.mesh, 0, 0.06, 1, { wrap: 0.1 });
+    K.lampP('rear', [[5.4, 8.25], [8.7, 8.05], [8.75, 8.3], [5.5, 8.5]], 6, [210, 20, 30], { wrap: 0.3, bez: 0 });
+    K.lampP('rear', [[8.35, 6.4], [8.85, 6.4], [8.85, 8.1], [8.35, 8.1]], 6, [210, 20, 30], { wrap: 0.3, bez: 0 });
+    for (const z of [-0.85, 0.85]) for (const yy of [5.7, 6.95]) K.tip(yy, z, 0.52, 1.0, [150, 140, 130]);
+    K.plateR(3.9, 4.0, 0.9);
+    K.diffuser({ x0: -17.0, w: 7.6, y0: 0.95, y1: 3.0, fins: [-5.0, -2.5, 0, 2.5, 5.0], col: EXK.cf });
+    K.wing({ x: -18.6, y: K.yAt(-18.6, 0) - 0.05, c: 3.3, span: 8.6, t: 0.26, aoa: 0.24, col: P, mat: 4, plate: [0.5, 0.2, 3.3], plateCol: P });
+  },
+}, [4600, 1930]);
+// ---------- the Ferrari SF90 Stradale (2019 on) ----------
+// Real size: 4710 mm long, 1972 mm wide, 1186 mm high, a 2650 mm wheelbase; tyres 255/35 R20 in front and 315/30
+// R20 behind (687 and 697 mm across); tracks about 1679 and 1652 mm. On the exotics' scale (EXO_SCALE).
+// The shape: smooth and taut, a low nose with a body-colour bridge over one wide black intake, the headlights slim
+// slits in the corners joined by a dark line across the front of the bonnet, the badge on the bonnet; a black roof,
+// a dark intake high on each rear fender behind the side glass; at the back a raised lip across the tail, two pairs
+// of lamps in the upper corners joined by a dark band, the two exhausts high either side of the middle, the plate
+// between them and a black diffuser below. Black five twin-spoke wheels.
+// From photos (2021 and 2022 SF90s in the US and London, Wikimedia Commons); guessed: the overhangs.
+exoModel('sf90', {
+  ax: [12.18, -12.74], wr: 3.23, wrR: 3.28, tw: 2.4, twR: 2.96, track: [9.09, 9.24], gap: 0.5, follow: true, crease: true,
+  rim: { k: 0.76, col: [38, 39, 43], n: 5, pairs: 0.12, dish: 0.3, cal: [210, 30, 30] },
+  bot: [[-22.14, 3.4], [-21.4, 2.2], [-19.5, 1.3], [-16, 1.15], [17, 1.05], [20, 1.25], [21.5, 1.7], [22.14, 2.4]],
+  top: [[-22.14, 8.6], [-21.6, 9.2], [-20, 9.25], [-16, 9.2], [-12, 9.0], [-8, 8.5], [-4, 7.85], [0, 7.4], [4, 7.3], [8, 7.3], [12.2, 7.15], [16, 6.45], [19.5, 5.4], [21.5, 4.4], [22.14, 3.6]],
+  plan: [[-22.14, 7.8], [-21.3, 8.8], [-18, 9.1], [-12.7, 9.05], [-8, 8.85], [-3, 8.55], [3, 8.6], [8, 8.8], [12.2, 8.95], [16, 8.75], [19.5, 8.1], [21.3, 7.1], [22.14, 5.8]],
+  rcF: 2.0, rcR: 1.0, flare: 0.25, sill: 1.6, bulge: 0.15, under: 1.0,
+  crown: [[-22, -0.2], [-18, -0.3], [-12, -0.2], [-6, 0.2], [6, 0.1], [10, -0.2], [15, -0.3], [21, -0.2]],
+  sh: [[-22, 0.7], [-10, 1.1], [0, 1.2], [10, 1.0], [22, 0.6]],
+  edge: [[-22, 1.4], [-12, 1.8], [0, 1.5], [12, 1.7], [22, 1.4]],
+  ym: [[-22, 5.2], [-12, 4.8], [0, 4.2], [12, 4.4], [22, 3.0]],
+  cab: { ws: [7.8, -1.4], rr: [-6.0, -15.8], roof: 10.8, roofR: 10.55, arc: 0.1, tum: 1.8, cr: 0.4, wsb: 0.35, rwb: 0.2,
+    inset: [[-16, 1.8], [-8, 1.2], [0, 0.7], [7, 1.0]], roofCol: EXK.cf },
+  roofTop: 11.15,
+  more(K) {
+    const { P, ct, base, railAt, zb, W } = K;
+    // the side glass ending in a point, and the dark intake high on the rear fender behind it
+    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 5.6) * 0.8);
+    K.both(sd => {
+      K.side(-5.9, 7.6, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
+      K.side(-5.6, 7.3, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
+      K.poly('side', [[-5.8, 7.9], [-10.2, 8.4], [-10.0, 9.0], [-6.4, 8.85]], EXK.mesh, 0, 0.08, sd);
+    });
+    K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
+    // the engine cover's dark middle between the buttresses, and the small rear window
+    K.poly('top', [[-8.2, -2.4], [-15.2, -2.2], [-15.2, 2.2], [-8.2, 2.4]], EXK.sat, 0, 0.08, 1, { tris: ct });
+    K.poly('top', [[-6.3, -2.6], [-7.8, -2.6], [-7.8, 2.6], [-6.3, 2.6]], CK.gls, 3, 0.1, 1, { tris: ct });
+    // the nose: the slim headlights, the dark line across the bonnet's front joining them, the badge, the wide black
+    // intake under the body-colour bridge, the splitter
+    K.lampP('front', [[4.6, 3.95], [8.3, 4.4], [8.65, 4.8], [4.8, 4.32]], 5, null, { wrap: 0.5, bez: 0.16 });
+    K.poly('top', [[21.3, -4.8], [20.95, -4.8], [20.95, 4.8], [21.3, 4.8]], CK.dlo, 0, 0.08);
+    K.poly('top', [[20.2, -0.45], [19.2, -0.4], [19.2, 0.4], [20.2, 0.45]], [240, 200, 40], 0, 0.1);
+    K.poly('front', [[-7.8, 2.4], [-7.2, 1.3], [7.2, 1.3], [7.8, 2.4], [7.0, 3.1], [-7.0, 3.1]], EXK.mesh, 0, 0.07, 1, { wrap: 0.3 });
+    K.splitter({ x0: 17.5, w: 8.2, y: 0.95, t: 0.26, out: 0.4, col: EXK.cf });
+    // the side: the doors, a crease rising along the lower door, the carbon sill, the mirrors on black stalks
+    K.doors([7.6, -5.4], q => K.YB(q) + 0.6, q => K.top(q) - 0.3);
+    K.both(sd => K.poly('side', [[7.6, 2.4], [-5.4, 3.5], [-5.4, 3.7], [7.6, 2.6]], [60, 14, 18], 0, 0.08, sd));
+    K.skirt({ x0: -8.6, x1: 8.2, h: 0.7, col: EXK.cf, out: 0.12 });
+    K.mirrorX({ x: 6.4, y: base(6.4) + 0.95, l: 1.4, h: 0.9, w: 1.8, zo: W(6.4) + 1.2, stalk: [5.8, base(5.8) + 0.25, zb(5.8) + 0.2], stalkCol: EXK.sat });
+    // the tail: the lip across it, the two pairs of lamps and the dark band joining them, the exhausts, the plate,
+    // the black diffuser with its red reflectors
+    K.wing({ x: -20.6, y: K.yAt(-20.6, 0) - 0.15, c: 1.9, span: 7.2, t: 0.3, aoa: 0.22, col: P, mat: 4 });
+    K.poly('rear', [[-6.2, 7.8], [6.2, 7.8], [6.2, 8.2], [-6.2, 8.2]], EXK.sat, 0, 0.08);
+    for (const z of [6.7, 8.3]) K.lampP('rear', carRound((u, v) => [u, v], z, 8.0, 1.35, 0.85, 0.35, 2), 6, [200, 20, 24], { wrap: 0.3, bez: 0.14 });
+    for (const z of [-2.5, 2.5]) K.tip(6.0, z, 0.72, 1.0, [40, 40, 44]);
+    K.plateR(4.8, 4.0, 0.9);
+    K.poly('rear', [[-9.0, 2.6], [9.0, 2.6], [9.2, 4.1], [-9.2, 4.1]], EXK.mesh, 0, 0.06, 1, { wrap: 0.1 });
+    K.both(sd => K.poly('rear', [[6.2, 3.3], [8.0, 3.3], [8.0, 3.55], [6.2, 3.55]], [200, 20, 24], 0, 0.1, sd));
+    K.diffuser({ x0: -17.5, w: 7.4, y0: 0.95, y1: 3.0, fins: [-5.0, -2.5, 0, 2.5, 5.0], col: EXK.cf });
+  },
+}, [4710, 1972]);
+// ---------- the Porsche 918 Spyder (2013-2015) ----------
+// Real size: 4643 mm long, 1940 mm wide, 1167 mm high, a 2730 mm wheelbase; tyres 265/35 R20 in front and 325/30
+// R21 behind (694 and 728 mm across); tracks about 1664 and 1612 mm. On the exotics' scale (EXO_SCALE).
+// The shape: a low, rounded open two-seater, here with its black roof panels on: big rounded headlights in the
+// corners of the nose with their four running lights, big black intakes in the lower corners and one in the
+// middle; behind the seats two humps over the roll bars and between them the top pipes, the exhausts coming out
+// up through the deck; the rear wing on two posts; wide red lamps in the upper corners of the tail, a black mesh
+// below them and the plate in the middle. Many-spoke centre-lock wheels.
+// From photos (a 2015 918 in the Philippines, Wikimedia Commons); guessed: the overhangs, the humps' size.
+exoModel('p918', {
+  ax: [12.04, -13.61], wr: 3.26, wrR: 3.42, tw: 2.49, twR: 3.06, track: [9.07, 9.11], gap: 0.5, follow: true, crease: true,
+  rim: { k: 0.78, col: [64, 66, 70], n: 10, pairs: 0.05, thin: true, dish: 0.25, lock: [210, 175, 60], cal: [230, 200, 40] },
+  bot: [[-21.82, 3.2], [-21.2, 2.2], [-19.5, 1.35], [-16, 1.2], [17, 1.1], [19.8, 1.3], [21.2, 1.8], [21.82, 2.6]],
+  top: [[-21.82, 8.0], [-21.3, 8.6], [-20, 8.8], [-16, 8.8], [-12, 8.6], [-8, 8.2], [-4, 7.7], [0, 7.4], [4, 7.35], [8, 7.4], [12.0, 7.15], [16, 6.5], [19.5, 5.6], [21.2, 4.7], [21.82, 3.9]],
+  plan: [[-21.82, 7.6], [-21.0, 8.6], [-18, 9.0], [-13.6, 9.0], [-8, 8.7], [-3, 8.45], [3, 8.5], [8, 8.75], [12.0, 8.9], [16, 8.7], [19.5, 8.0], [21.2, 7.0], [21.82, 5.8]],
+  rcF: 2.2, rcR: 1.1, flare: 0.2, sill: 1.6, bulge: 0.15, under: 1.0,
+  crown: [[-21, -0.1], [-17, -0.2], [-12, -0.1], [-6, 0.2], [6, 0.1], [10, -0.25], [15, -0.35], [21, -0.15]],
+  sh: [[-21, 0.7], [-10, 1.0], [0, 1.2], [10, 1.0], [21, 0.6]],
+  edge: [[-21, 1.5], [-12, 1.9], [0, 1.5], [12, 1.8], [21, 1.5]],
+  ym: [[-21, 5.0], [-12, 4.8], [0, 4.2], [12, 4.4], [21, 3.2]],
+  scoop: [[-4.6, 0], [-5.8, 0.6], [-8.4, 0.8], [-9.6, 0]],
+  cab: { ws: [7.8, -1.0], rr: [-5.4, -9.0], roof: 10.6, roofR: 10.45, arc: 0.06, tum: 1.8, cr: 0.35, wsb: 0.35, rwb: 0.1,
+    inset: [[-9, 1.6], [-4, 1.0], [0, 0.7], [7, 1.0]], roofCol: EXK.cf },
+  roofTop: 10.97,
+  more(K) {
+    const { P, ct, base, railAt, zb, W } = K;
+    // the side glass
+    const dloTop = x => Math.min(railAt(x) - 0.28, base(x) + 0.3 + (x + 4.8) * 1.0);
+    K.both(sd => {
+      K.side(-5.1, 7.6, x => base(x) + 0.12, x => Math.max(base(x) + 0.13, dloTop(x) + 0.18), CK.dlo, 0, 0.05, sd, ct, 0.8, 2);
+      K.side(-4.8, 7.3, x => base(x) + 0.3, x => Math.max(base(x) + 0.36, dloTop(x)), CK.gls, 3, 0.1, sd, ct, 0.8, 2);
+    });
+    K.glass({ spans: [[0, 0]], noDlo: true, rear: false, pz: 0.95 });
+    // behind the seats: the two humps over the roll bars, running back to the tail, and the top pipes between them
+    const y = (x, z) => K.yAt(x, z);
+    K.both(sd => {
+      const z = sd * 3.4;
+      K.pod([[-18.8, y(-18.8, z) - 0.3, y(-18.8, z) + 0.05, 1.2, 0.9], [-15, y(-15, z) - 0.3, y(-15, z) + 0.55, 1.45, 1.1], [-10.5, y(-10.5, z) - 0.3, y(-10.5, z) + 1.15, 1.5, 1.15], [-8.6, y(-8.6, z) - 0.3, y(-8.6, z) + 1.4, 1.4, 1.05], [-7.6, y(-7.6, z) - 0.3, y(-7.6, z) + 1.05, 1.2, 0.8]], z, P, 4, 0.5, { smooth: true });
+      K.poly('top', carRound((u, v) => [u, v], -11.6, sd * 1.35, 1.6, 1.6, 0.8, 3), [150, 150, 156], 3, 0.08);
+      K.poly('top', carRound((u, v) => [u, v], -11.6, sd * 1.35, 1.1, 1.1, 0.55, 3), CK.dlo, 0, 0.12);
+    });
+    K.louvres(-13.4, -17.6, 0, 1.6, 5, EXK.mesh);
+    // the nose: the big rounded headlights with their four running lights, the black intakes, the splitter, the crest
+    K.lampP('front', [[5.0, 5.3], [7.0, 4.9], [8.5, 5.5], [8.6, 6.5], [7.0, 6.9], [5.3, 6.3]], 3, [120, 128, 140], { wrap: 0.35, tilt: 0.7, bez: 0.2 });
+    K.lamps.front = [6.9, 4.9];
+    K.both(sd => { for (const [z, yy] of [[6.2, 5.5], [7.4, 5.5], [6.2, 6.25], [7.4, 6.25]]) K.poly('front', carRound((u, v) => [u, v], z, yy, 0.42, 0.42, 0.2, 2), EXK.drl, 5, 0.14, sd, { wrap: 0.35, tilt: 0.7 }); });
+    K.both(sd => K.poly('front', [[3.0, 1.35], [8.0, 1.5], [8.5, 2.8], [7.5, 3.4], [3.2, 2.9]], EXK.mesh, 0, 0.07, sd, { wrap: 0.3 }));
+    K.poly('front', [[-2.6, 1.3], [2.6, 1.3], [2.4, 2.6], [-2.4, 2.6]], EXK.mesh, 0, 0.07);
+    K.splitter({ x0: 17.5, w: 8.2, y: 1.0, t: 0.26, out: 0.4, col: EXK.cf });
+    K.poly('top', carRound((u, v) => [u, v], 20.3, 0, 0.8, 0.7, 0.25, 2), [214, 168, 60], 0, 0.1);
+    // the side: the scoop behind the door, the door, the sill, the mirrors
+    K.both(sd => K.poly('side', [[-4.8, 5.0], [-8.8, 4.6], [-9.4, 6.8], [-5.4, 7.2]], EXK.mesh, 0, 0.07, sd));
+    K.doors([7.6, -4.6], q => K.YB(q) + 0.6, q => K.top(q) - 0.3);
+    K.skirt({ x0: -9.4, x1: 8.2, h: 0.7, col: EXK.cf, out: 0.12 });
+    K.mirrorX({ x: 6.4, y: base(6.4) + 0.95, l: 1.4, h: 0.9, w: 1.8, zo: W(6.4) + 1.2, stalk: [5.8, base(5.8) + 0.25, zb(5.8) + 0.2] });
+    // the tail: the wide lamps, the black mesh below, the plate, the diffuser and the wing on its two posts
+    K.lampP('rear', [[4.6, 7.0], [8.5, 6.75], [8.9, 7.6], [4.8, 7.75]], 6, [200, 20, 24], { wrap: 0.3, bez: 0.18 });
+    K.poly('rear', [[-9.0, 2.6], [9.0, 2.6], [9.2, 5.6], [7.6, 6.2], [-7.6, 6.2], [-9.2, 5.6]], EXK.mesh, 0, 0.06, 1, { wrap: 0.1 });
+    K.plateR(4.6, 4.0, 0.9);
+    K.diffuser({ x0: -18.0, w: 7.0, y0: 1.0, y1: 3.0, fins: [-3.6, -1.2, 1.2, 3.6], col: EXK.cf });
+    K.wing({ x: -19.2, y: 10.1, c: 2.5, span: 7.4, t: 0.3, aoa: 0.12, col: P, mat: 4, posts: [-3.2, 3.2], postAt: 0.45, postL: 1.2, postW: 0.22, postCol: EXK.sat });
+  },
+}, [4643, 1940]);
+// ---------- the Porsche 911 Turbo S (992, 2020 on) ----------
+// Real size: 4535 mm long, 1900 mm wide, 1303 mm high, a 2450 mm wheelbase; tyres 255/35 R20 in front and 315/30
+// R21 behind (687 and 722 mm across). On the exotics' scale (EXO_SCALE); the tracks are set so the tyres sit just
+// inside the arches.
+// The shape: the 911's: the round headlamps standing up at the front of the front fenders with the bonnet lower
+// between them, a high, rounded roof falling in one arc to the tail, wide rear haunches with the Turbo's tall
+// intake in each ahead of the rear wheel; black intakes with upright slats in the front corners; at the back the
+// light strip right across the tail, the active spoiler over the louvred engine lid, the plate in the bumper, two
+// oval exhausts in the black lower bumper. Many-spoke centre-lock wheels.
+// From photos (2025 Turbo S coupes at the IAA, Wikimedia Commons); guessed: the overhangs, the tracks.
+exoModel('turbos', {
+  ax: [11.91, -11.11], wr: 3.23, wrR: 3.40, tw: 2.4, twR: 2.96, track: [8.6, 8.95], gap: 0.5, follow: true, crease: true,
+  rim: { k: 0.76, col: [62, 64, 68], n: 10, pairs: 0.06, thin: true, dish: 0.2, lock: [40, 40, 44], cal: [60, 62, 66] },
+  bot: [[-21.31, 2.8], [-20.7, 1.9], [-19, 1.45], [-14, 1.35], [16, 1.3], [19.5, 1.4], [20.8, 1.8], [21.31, 2.6]],
+  top: [[-21.31, 7.9], [-20.4, 8.7], [-18, 8.9], [-15, 8.95], [-11, 8.9], [-8, 8.7], [-4, 8.4], [0, 8.15], [5, 8.0], [8, 7.95], [12, 7.85], [16, 7.5], [19, 7.0], [20.7, 6.4], [21.31, 5.6]],
+  plan: [[-21.31, 7.6], [-20.6, 8.35], [-17, 8.65], [-12, 8.75], [-8, 8.6], [-4, 8.2], [2, 8.1], [7, 8.2], [11.9, 8.35], [16, 8.2], [19.4, 7.6], [20.8, 6.7], [21.31, 5.9]],
+  rcF: 2.4, rcR: 1.6, flare: 0.25, sill: 1.8, bulge: 0.15, under: 1.0,
+  crown: [[-21, -0.3], [-18, -0.45], [-14, -0.5], [-10, -0.2], [-5, 0.2], [5, 0.1], [9, -0.3], [13, -0.6], [17, -0.8], [21, -0.5]],
+  sh: [[-21, 0.8], [-12, 1.2], [0, 1.2], [12, 1.0], [21, 0.7]],
+  edge: [[-21, 1.6], [-12, 2.0], [0, 1.4], [12, 1.9], [21, 1.6]],
+  ym: [[-21, 5.0], [-12, 5.2], [0, 4.6], [12, 4.8], [21, 3.8]],
+  cab: { ws: [6.4, -0.6], rr: [-5.4, -19.6], roof: 12.0, roofR: 11.7, arc: 0.25, tum: 1.8, cr: 0.4, wsb: 0.4, rwb: 0.3,
+    inset: [[-19.6, 2.2], [-12, 1.5], [-8, 1.2], [0, 0.8], [6, 1.2]] },
+  roofTop: 12.25,
+  more(K) {
+    const { P, ct, base, zb, W, YB, top } = K;
+    // the windows: the door's and the small quarter window, the windscreen and the rear window
+    K.glass({ spans: [[6.0, -2.6], [-3.1, -7.6]], pw: 0.6, cw: 1.4, lift: 0.4, pz: 1.0, rear: false });
+    const rw = [[-5.9, -3.7], [-12.8, -2.9], [-12.8, 2.9], [-5.9, 3.7]];
+    K.poly('top', K.grow(rw, 0.25), CK.dlo, 0, 0.05, 1, { tris: ct });
+    K.poly('top', rw, CK.gls, 3, 0.1, 1, { tris: ct });
+    // the round headlamps on the fronts of the front fenders, with the four points of their running lights, and the
+    // bonnet's crest
+    const lamp = []; for (let k = 0; k < 14; k++) { const an = k / 14 * TAU; lamp.push([6.35 + Math.cos(an) * 1.0, 7.7 + Math.sin(an) * 0.95]); }
+    K.lampP('front', lamp, 3, [130, 136, 146], { wrap: 0.3, tilt: 0.8, bez: 0.16 });
+    K.lamps.front = [6.35, 6.6];
+    K.both(sd => { for (const [dz, dy] of [[-0.45, 0.35], [0.45, 0.35], [-0.45, -0.35], [0.45, -0.35]]) K.poly('front', carRound((u, v) => [u, v], 6.35 + dz, 7.7 + dy, 0.4, 0.22, 0.1, 1), EXK.drl, 5, 0.14, sd, { wrap: 0.3, tilt: 0.8 }); });
+    K.poly('top', carRound((u, v) => [u, v], 20.0, 0, 0.75, 0.6, 0.2, 2), [214, 168, 60], 0, 0.1);
+    // the front: black intakes with upright slats in the corners, the slim one in the middle, the plate, the lip
+    K.both(sd => {
+      K.poly('front', [[4.2, 1.7], [8.0, 1.8], [8.2, 3.9], [4.4, 4.0]], EXK.mesh, 0, 0.07, sd, { wrap: 0.3 });
+      for (let k = 0; k < 5; k++) K.poly('front', [[4.7 + k * 0.7, 1.9], [5.0 + k * 0.7, 1.9], [5.0 + k * 0.7, 3.8], [4.7 + k * 0.7, 3.8]], [60, 62, 66], 0, 0.11, sd, { wrap: 0.3 });
+      K.poly('front', [[4.6, 4.5], [7.0, 4.5], [7.0, 4.75], [4.6, 4.75]], EXK.drl, 5, 0.11, sd, { wrap: 0.3 });
+    });
+    K.poly('front', [[-3.6, 1.5], [3.6, 1.5], [3.4, 2.4], [-3.4, 2.4]], EXK.mesh, 0, 0.07);
+    K.plateF(3.3, 4.3, 1.0);
+    K.splitter({ x0: 18.5, w: 7.6, y: 1.2, t: 0.22, out: 0.25, col: EXK.sat });
+    // the side: the Turbo's tall intake on each rear haunch, the door and its handle, the black sill, the mirrors
+    K.both(sd => K.poly('side', carRound((u, v) => [u, v], -6.4, 6.6, 0.95, 2.9, 0.45, 3), EXK.mesh, 0, 0.08, sd));
+    K.doors([6.6, -2.8], q => YB(q) + 0.5, q => top(q) - 0.2);
+    K.handles([-1.6], q => top(q) - 1.2);
+    K.sill(q => YB(q) + 0.75, -7.4, 8.0);
+    K.mirrorX({ x: 5.4, y: base(5.4) + 1.0, l: 1.6, h: 1.0, w: 2.0, zo: W(5.4) + 1.5, stalk: [4.6, base(4.6) + 0.5, zb(4.6) + 0.1] });
+    // the tail: the light strip across, the louvred engine lid under the spoiler, the plate, the black lower bumper
+    // with its red reflectors and the two oval exhausts
+    K.lampP('rear', [[-0.1, 8.0], [8.2, 7.85], [8.6, 8.25], [-0.1, 8.32]], 6, [210, 20, 30], { wrap: 0.35, bez: 0.12 });
+    K.louvres(-14.4, -18.8, 0, 3.4, 8, EXK.mesh, ct);
+    K.wing({ x: -17.6, y: K.yAt(-18.6, 0) + 0.25, c: 3.2, span: 7.4, t: 0.32, aoa: 0.12, col: P, mat: 4, posts: [-2.0, 2.0], postAt: 0.5, postL: 1.0, postW: 0.2, postCol: EXK.sat });
+    K.plateR(5.6, 4.3, 1.0);
+    K.poly('rear', [[-8.4, 2.3], [8.4, 2.3], [8.6, 4.0], [-8.6, 4.0]], [70, 72, 76], 0, 0.06, 1, { wrap: 0.15 });
+    K.both(sd => K.poly('rear', [[5.6, 4.6], [8.0, 4.5], [8.0, 4.75], [5.6, 4.85]], [200, 20, 24], 0, 0.1, sd, { wrap: 0.2 }));
+    for (const z of [-4.4, 4.4]) K.hexTip(3.1, z, 2.2, 0.9, [170, 170, 176], true);
+    K.diffuser({ x0: -18.0, w: 6.0, y0: 1.1, y1: 2.6, fins: [-2.0, 0, 2.0], col: EXK.sat });
+  },
+}, [4535, 1900]);
+// ---------- the Porsche 911 GT3 RS (992, 2022 on) ----------
+// Real size: 4572 mm long, 1900 mm wide, 1322 mm high, a 2457 mm wheelbase; tyres 275/35 R20 in front and 335/30
+// R21 behind (701 and 734 mm across). On the exotics' scale (EXO_SCALE); the tracks are set so the tyres sit just
+// inside the arches.
+// The shape: the 911 made into a racing car: the round headlamps on the front fenders, a carbon bonnet with the
+// radiator's two big outlets in it, louvres over the front wheels and a blade behind each, the carbon roof, an
+// intake in each rear haunch; the huge wing hung from two swan-neck posts over the tail, taller than the roof, with
+// big end plates; the light strip across the tail, a black lower tail with two exhausts in the middle and a big
+// diffuser. Bronze ten-spoke centre-lock wheels.
+// From photos (2023 GT3 RSs, Wikimedia Commons); guessed: the overhangs, the tracks, the wing's height.
+exoModel('gt3rs', {
+  ax: [11.53, -11.57], wr: 3.29, wrR: 3.45, tw: 2.59, twR: 3.15, track: [8.7, 9.0], gap: 0.5, follow: true, crease: true,
+  rim: { k: 0.76, col: [176, 140, 74], n: 10, thin: true, dish: 0.25, lock: [40, 40, 44], cal: [230, 200, 40] },
+  bot: [[-21.49, 2.7], [-20.8, 1.8], [-19, 1.35], [-14, 1.25], [16, 1.15], [19.6, 1.2], [20.9, 1.6], [21.49, 2.4]],
+  top: [[-21.49, 7.9], [-20.5, 8.7], [-18, 8.9], [-15, 8.95], [-11, 8.9], [-8, 8.7], [-4, 8.4], [0, 8.15], [5, 8.0], [8, 7.95], [11.5, 7.85], [16, 7.45], [19, 6.9], [20.8, 6.2], [21.49, 5.3]],
+  plan: [[-21.49, 7.6], [-20.7, 8.4], [-17, 8.7], [-12, 8.75], [-8, 8.6], [-4, 8.2], [2, 8.1], [7, 8.25], [11.5, 8.45], [16, 8.3], [19.5, 7.6], [20.9, 6.6], [21.49, 5.7]],
+  rcF: 2.4, rcR: 1.6, flare: 0.3, sill: 1.8, bulge: 0.15, under: 1.0,
+  crown: [[-21, -0.3], [-18, -0.45], [-14, -0.5], [-10, -0.2], [-5, 0.2], [5, 0.1], [9, -0.3], [13, -0.6], [17, -0.8], [21, -0.5]],
+  sh: [[-21, 0.8], [-12, 1.2], [0, 1.2], [12, 1.0], [21, 0.7]],
+  edge: [[-21, 1.6], [-12, 2.0], [0, 1.4], [12, 1.9], [21, 1.6]],
+  ym: [[-21, 5.0], [-12, 5.2], [0, 4.6], [12, 4.8], [21, 3.6]],
+  cab: { ws: [6.2, -0.8], rr: [-5.6, -19.6], roof: 11.95, roofR: 11.65, arc: 0.25, tum: 1.8, cr: 0.4, wsb: 0.4, rwb: 0.3,
+    inset: [[-19.6, 2.2], [-12, 1.5], [-8, 1.2], [0, 0.8], [6, 1.2]], roofCol: EXK.cf },
+  roofTop: 12.3,
+  more(K) {
+    const { P, ct, base, zb, W, YB, top } = K;
+    K.glass({ spans: [[5.8, -2.8], [-3.3, -7.8]], pw: 0.6, cw: 1.4, lift: 0.4, pz: 1.0, rear: false });
+    const rw = [[-5.9, -3.7], [-12.8, -2.9], [-12.8, 2.9], [-5.9, 3.7]];
+    K.poly('top', K.grow(rw, 0.25), CK.dlo, 0, 0.05, 1, { tris: ct });
+    K.poly('top', rw, CK.gls, 3, 0.1, 1, { tris: ct });
+    // the headlamps, as on every 911
+    const lamp = []; for (let k = 0; k < 14; k++) { const an = k / 14 * TAU; lamp.push([6.3 + Math.cos(an) * 1.0, 7.55 + Math.sin(an) * 0.95]); }
+    K.lampP('front', lamp, 3, [130, 136, 146], { wrap: 0.3, tilt: 0.8, bez: 0.16 });
+    K.lamps.front = [6.3, 6.45];
+    K.both(sd => { for (const [dz, dy] of [[-0.45, 0.35], [0.45, 0.35], [-0.45, -0.35], [0.45, -0.35]]) K.poly('front', carRound((u, v) => [u, v], 6.3 + dz, 7.55 + dy, 0.4, 0.22, 0.1, 1), EXK.drl, 5, 0.14, sd, { wrap: 0.3, tilt: 0.8 }); });
+    // the carbon bonnet with the radiator's two outlets, the louvres over the front wheels, the crest
+    K.poly('top', [[20.4, -3.8], [9.4, -4.4], [8.6, -3.4], [8.6, 3.4], [9.4, 4.4], [20.4, 3.8]], EXK.cf, 0, 0.06);
+    K.both(sd => {
+      K.poly('top', [[15.6, sd * 0.7], [11.0, sd * 0.9], [10.6, sd * 3.6], [14.4, sd * 3.8]], CK.dlo, 0, 0.1);
+      for (let k = 0; k < 4; k++) K.poly('top', [[13.6 - k * 1.0, sd * 5.6], [13.0 - k * 1.0, sd * 5.7], [13.0 - k * 1.0, sd * 7.5], [13.6 - k * 1.0, sd * 7.4]], CK.dlo, 0, 0.09);
+    });
+    K.poly('top', carRound((u, v) => [u, v], 19.4, 0, 0.75, 0.6, 0.2, 2), [214, 168, 60], 0, 0.12);
+    // the front: the big black lower front, the plate, the splitter and the dive planes at its corners
+    K.poly('front', [[-8.2, 1.4], [8.2, 1.4], [8.4, 3.7], [6.0, 4.1], [-6.0, 4.1], [-8.4, 3.7]], EXK.mesh, 0, 0.07, 1, { wrap: 0.3 });
+    K.plateF(4.5, 4.3, 1.0);
+    K.both(sd => K.poly('front', [[4.6, 4.6], [7.0, 4.6], [7.0, 4.85], [4.6, 4.85]], EXK.drl, 5, 0.11, sd, { wrap: 0.3 }));
+    K.splitter({ x0: 17.0, w: 8.2, y: 1.0, t: 0.24, out: 0.5, col: EXK.cf });
+    // the side: the blade behind each front wheel, the intake in each rear haunch, the door, the sill, the mirrors
+    K.both(sd => {
+      K.poly('side', [[8.2, 2.0], [7.4, 2.0], [7.4, 6.0], [8.2, 6.4]], EXK.cf, 0, 0.12, sd);
+      K.poly('side', carRound((u, v) => [u, v], -6.6, 6.9, 0.9, 2.4, 0.42, 3), EXK.mesh, 0, 0.08, sd);
+    });
+    K.doors([6.4, -3.0], q => YB(q) + 0.5, q => top(q) - 0.2);
+    K.handles([-1.8], q => top(q) - 1.2);
+    K.skirt({ x0: -7.4, x1: 7.2, h: 0.8, col: EXK.cf, out: 0.14 });
+    K.mirrorX({ x: 5.2, y: base(5.2) + 1.0, l: 1.5, h: 0.95, w: 1.9, zo: W(5.2) + 1.4, stalk: [4.4, base(4.4) + 0.5, zb(4.4) + 0.1] });
+    // the tail: the light strip, the louvred lid, the black lower tail with the two exhausts in the middle, the
+    // diffuser, and the wing hung from its swan-neck posts
+    K.lampP('rear', [[-0.1, 8.0], [8.2, 7.85], [8.6, 8.25], [-0.1, 8.32]], 6, [210, 20, 30], { wrap: 0.35, bez: 0.12 });
+    K.louvres(-14.4, -18.8, 0, 3.4, 8, EXK.mesh, ct);
+    K.plateR(5.8, 4.3, 1.0);
+    K.poly('rear', [[-8.6, 2.2], [8.6, 2.2], [8.8, 4.6], [-8.8, 4.6]], EXK.mesh, 0, 0.06, 1, { wrap: 0.15 });
+    for (const z of [-1.15, 1.15]) K.tip(3.6, z, 0.72, 1.0, [160, 156, 150]);
+    K.diffuser({ x0: -17.0, w: 7.0, y0: 1.0, y1: 2.8, fins: [-5.0, -3.0, 3.0, 5.0], col: EXK.cf });
+    K.wing({ x: -16.6, y: 12.9, c: 4.6, span: 8.6, t: 0.45, aoa: 0.1, col: EXK.cf, mat: 0, posts: [-2.2, 2.2], postAt: 0.35, postL: 0.8, postW: 0.15, swan: true, postCol: EXK.cf, plate: [0.9, 0.45, 4.8], plateCol: EXK.cf });
+  },
+}, [4572, 1900]);
+// ---------- the Audi RS 5 Coupe (B9, 2018 on) ----------
+// Real size: 4723 mm long, 1861 mm wide, 1360 mm high, a 2766 mm wheelbase; tyres 275/30 R20 (673 mm across). On the
+// exotics' scale (EXO_SCALE); the tracks are set so the tyres sit just inside the flared arches.
+// The shape: a front-engined two-door coupe, the plainest of the lot: a long bonnet over a wide, black honeycomb
+// grille with the four rings and big black intakes either side of it, slim headlights with a line of running
+// light; flared arches over the wheels (the quattro blisters) and a crease along the side; a roof arching down to
+// a short boot with a lip spoiler; wide tail lamps, a black diffuser and the two big oval exhausts in its corners.
+// Five twin-spoke wheels.
+// From memory of the car and Audi's published numbers (no photo came through); guessed: the overhangs.
+exoModel('rs5', {
+  ax: [13.36, -12.64], wr: 3.16, tw: 2.59, track: [8.6, 8.6], gap: 0.55, follow: true, crease: true,
+  rim: { k: 0.74, col: [52, 54, 58], n: 5, pairs: 0.13, dish: 0.2, cal: [200, 30, 30] },
+  bot: [[-22.2, 3.0], [-21.6, 2.0], [-19.5, 1.6], [-15, 1.5], [17, 1.5], [20.5, 1.6], [21.7, 2.0], [22.2, 2.8]],
+  top: [[-22.2, 8.2], [-21.8, 9.0], [-20.5, 9.3], [-17, 9.3], [-12, 9.2], [-6, 9.0], [0, 8.8], [6, 8.7], [11, 8.6], [15, 8.3], [19, 7.9], [21.6, 7.4], [22.2, 6.8]],
+  plan: [[-22.2, 7.6], [-21.5, 8.3], [-18, 8.55], [-12.6, 8.55], [-8, 8.4], [0, 8.3], [8, 8.4], [13.4, 8.5], [18, 8.35], [21, 7.9], [22.2, 7.0]],
+  rcF: 1.6, rcR: 1.6, flare: 0.3, sill: 2.2, bulge: 0.15, under: 1.0,
+  crown: 0.35,
+  sh: [[-22, 1.0], [-12, 1.4], [0, 1.4], [12, 1.4], [22, 1.0]],
+  edge: [[-22, 1.4], [0, 1.5], [22, 1.4]],
+  ym: [[-22, 6.2], [-12, 6.0], [0, 5.4], [12, 5.8], [22, 5.0]],
+  cab: { ws: [9.0, 0.6], rr: [-7.4, -15.4], roof: 12.4, roofR: 11.9, arc: 0.22, tum: 1.6, cr: 0.4, wsb: 0.3, rwb: 0.25,
+    inset: [[-15, 1.0], [0, 0.8], [9, 0.9]] },
+  roofTop: 12.78,
+  more(K) {
+    const { P, ct, base, zb, W, YB, top } = K;
+    K.glass({ spans: [[8.6, -2.8], [-3.4, -8.0]], pw: 0.6, cw: 1.2, lift: 0.4, pz: 1.0, cz: 1.0 });
+    // the single-frame grille: black honeycomb under a dark frame, the four rings on it
+    const grille = [[-4.0, 2.7], [4.0, 2.7], [5.4, 4.0], [5.1, 6.5], [-5.1, 6.5], [-5.4, 4.0]];
+    K.poly('front', K.grow(grille, 0.22), [60, 62, 66], 0, 0.06, 1);
+    K.poly('front', grille, EXK.mesh, 0, 0.1, 1);
+    for (let k = 0; k < 4; k++) { const z = -1.65 + k * 1.1, ring = []; for (let i = 0; i < 12; i++) { const an = i / 12 * TAU; ring.push([z + Math.cos(an) * 0.6, 5.6 + Math.sin(an) * 0.6]); } K.poly('front', ring, CK.chr, 3, 0.13); K.poly('front', K.grow(ring, -0.16), EXK.mesh, 0, 0.15); }
+    // the intakes either side, the headlights with their line of running light, the lip
+    K.both(sd => {
+      K.poly('front', [[5.9, 2.0], [8.4, 2.0], [8.7, 4.4], [6.2, 3.7]], EXK.mesh, 0, 0.07, sd, { wrap: 0.35 });
+      K.poly('front', [[6.2, 6.75], [8.4, 6.6], [8.4, 6.8], [6.2, 6.95]], EXK.drl, 5, 0.14, sd, { wrap: 0.5 });
+    });
+    K.lampP('front', [[5.6, 6.3], [8.3, 6.0], [8.6, 6.55], [5.9, 7.05]], 3, [140, 146, 156], { wrap: 0.5, bez: 0.18 });
+    K.lamps.front = [7.1, 6.6];
+    K.splitter({ x0: 19.5, w: 7.8, y: 1.4, t: 0.2, out: 0.2, col: EXK.sat });
+    // the side: the crease along it, the door and its handle, the black sill, the mirrors
+    K.both(sd => K.side(-20.6, 20.6, q => top(q) - 1.45, q => top(q) - 1.3, shadeRGB(P, 0.8), 4, 0.04, sd, null, 1.0, 1));
+    K.doors([9.0, -3.4], q => YB(q) + 0.5, q => top(q) - 0.2);
+    K.handles([-1.8], q => top(q) - 1.0);
+    K.sill(q => YB(q) + 0.7, -8.6, 9.4);
+    K.mirrorX({ x: 7.8, y: base(7.8) + 0.9, l: 1.7, h: 1.1, w: 2.1, zo: W(7.8) + 1.6, stalk: [7.2, base(7.2) + 0.4, zb(7.2) + 0.1] });
+    // the tail: the lip spoiler, the wide lamps, the plate, the black diffuser and its two big oval exhausts
+    K.wing({ x: -20.6, y: K.yAt(-20.6, 0) - 0.12, c: 1.2, span: 6.4, t: 0.22, aoa: 0.25, col: P, mat: 4 });
+    K.lampP('rear', [[3.6, 7.9], [8.0, 7.6], [8.5, 8.5], [3.8, 8.6]], 6, [200, 20, 24], { wrap: 0.5, bez: 0.16 });
+    K.plateR(5.6, 4.4, 1.0);
+    K.poly('rear', [[-8.0, 2.4], [8.0, 2.4], [8.2, 4.0], [-8.2, 4.0]], EXK.mesh, 0, 0.06, 1, { wrap: 0.15 });
+    for (const z of [-6.0, 6.0]) K.tip(3.1, z, 0.7, 1.6, [180, 180, 186]);
+    K.diffuser({ x0: -19.0, w: 4.6, y0: 1.4, y1: 2.6, fins: [-2.4, 0, 2.4], col: EXK.sat });
+  },
+}, [4723, 1861]);
 // ---------- the Blanchette Memorial Bridge: I-70 over the Missouri River at St. Charles (BRIDGE.blanchette) ----------
 // What the real one is (Wikipedia, Structurae, MoDOT, AISC Modern Steel Construction, July 2014):
 //   - Twin steel through-truss bridges side by side, one for each direction of I-70, named for John Blanchette.
@@ -44270,7 +45206,7 @@ function updateCam3(dt) {
   C.eye[0] = ex; C.eye[1] = ey; C.eye[2] = ez; C.tgt[0] = tx; C.tgt[1] = ty; C.tgt[2] = tz; C.fov = fov;
   // a camera placed by hand, for the tests' screenshot tours (__ph.cam3.fixed = { eye, tgt, fov, fog })
   const F = C.fixed;
-  if (F) { for (let k = 0; k < 3; k++) { C.eye[k] = F.eye[k]; C.tgt[k] = F.tgt[k]; } C.fov = (F.fov || 55) * Math.PI / 180; C.fogS = F.fog * 0.6; C.fogE = F.fog; }
+  if (F) { for (let k = 0; k < 3; k++) { C.eye[k] = F.eye[k]; C.tgt[k] = F.tgt[k]; } C.fov = (F.fov || 55) * Math.PI / 180; C.fogS = F.fog * 0.6; C.fogE = F.fog; if (F.near) C.near = F.near; } // (near: a long lens far off needs its near plane far out too)
 }
 // the direction walking controls are relative to: where the chase camera looks, or north in the overhead view
 function camYaw() { if (STORY.yaw !== null) return STORY.yaw; return cam3.mode !== 'top' ? cam3.yaw + cam3.orbit : -Math.PI / 2; } // (STORY.yaw: a Story mission's own camera)
@@ -51242,7 +52178,7 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { persist, STORY, M1, loadSlot, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

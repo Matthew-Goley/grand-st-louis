@@ -117,6 +117,21 @@ const EXO_COLORS = { rs5: '#1a3d6b', turbos: '#9ea4aa', gt3rs: '#2fae5f', urus: 
 for (const t of Object.keys(EXO)) TYPE_COLORS[t] = [EXO_COLORS[t]];
 // (a car's heights for its marker and siren glow: belt line, roof top, clearance, wheel radius)
 for (const [t, S] of Object.entries(EXO)) C3[t] = [carCurve(S.top)(0), S.cab.open ? S.cab.roof - 1 : Math.max(S.cab.roof, S.cab.roofR) + 0.4, 1.6, S.wr];
+// ---- the modelled exotics ----
+// Each exotic modelled properly lives in its own file (08by_<type>.js, after this one): its real size on the game's
+// scale, EXO_SCALE units to a metre (length and width with the mirrors for its collisions), and its CAR_DEF entry,
+// built by buildCarMesh like every other car. exoModel puts it in place of the blocky stand-in.
+const EXO_SCALE = 9.4;
+// real size in mm: length, width (body), height, wheelbase, front overhang; gives CAR_TYPES' len and wid
+function exoModel(t, def, mm) {
+  const [L, Wd] = mm, k = EXO_SCALE / 1000;
+  CAR_TYPES[t].len = Math.round(L * k * 100) / 100; CAR_TYPES[t].wid = Math.round((Wd * k + 1.2) * 100) / 100;
+  CAR_DEF[t] = def; delete EXO[t];
+  const c = def.cab; C3[t] = [carCurve(def.top)(0), def.roofTop || Math.max(c.roof, c.roofR === undefined ? c.roof : c.roofR) + (c.cr === undefined ? 0.4 : c.cr), 1.6, def.wr];
+}
+// the exotics' shared parts and colours: carbon fibre, satin black, a dark grille mesh, the clear lamp glass
+const EXK = { cf: [34, 35, 38], cf2: [48, 49, 53], sat: [24, 24, 27], mesh: [12, 12, 14], drl: [250, 250, 255], amber: [255, 170, 60],
+  mm: v => v * EXO_SCALE / 1000 };
 
 // (raw: hand back the mesh builder itself instead of uploading it, as buildCarMesh)
 function buildBlockyCar(type, raw) {

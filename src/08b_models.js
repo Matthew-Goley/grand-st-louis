@@ -222,13 +222,19 @@ function carWheel(mb, x, zc, r, w, side, steer, rim) {
     carDisc(mb, P(0, 0, face + dome), ringAt(cr, face, 10), out, rim.style === 'cap' ? CK.chr : rim.col, rim.style === 'cap' ? 3 : 0, A, rk);
     return;
   }
-  // spokes: each a tapering bar from the hub out to the lip, a little proud of the dark disc
-  const n = rim.n || 5;
+  // spokes: each a tapering bar from the hub out to the lip, a little proud of the dark disc (pairs: each a twin
+  // spoke splitting toward the lip; dish: the hub sunk that much deeper than the lip, a concave wheel)
+  const n = rim.n || 5, dish = rim.dish || 0;
   for (let k = 0; k < n; k++) {
     const an = k / n * TAU + 0.2, wi = rim.thin ? 0.12 : 0.24, wo = rim.thin ? 0.07 : 0.15;
-    carQuad(mb, P(hub, an - wi * 1.6, face), P(rr * 0.94, an - wo, face - 0.3), P(rr * 0.94, an + wo, face - 0.3), P(hub, an + wi * 1.6, face), out, rim.col, 0, A, rk);
+    for (const sp of rim.pairs ? [-rim.pairs, rim.pairs] : [0]) {
+      const ao = an + sp, ai = an + sp * 0.25;
+      carQuad(mb, P(hub, ai - wi * (rim.pairs ? 0.8 : 1.6), face - dish), P(rr * 0.94, ao - wo, face - 0.3), P(rr * 0.94, ao + wo, face - 0.3), P(hub, ai + wi * (rim.pairs ? 0.8 : 1.6), face - dish), out, rim.col, 0, A, rk);
+    }
   }
-  carDisc(mb, P(0, 0, face + 0.15), ringAt(hub * 1.25, face, 8), out, rim.col, 0, A, rk);
+  // (the hub: a plain cap, or a centre-lock nut in its own colour)
+  if (rim.lock) carDisc(mb, P(0, 0, face - dish + 0.35), ringAt(hub * 1.1, face - dish, 6), out, rim.lock, 0, A, rk);
+  else carDisc(mb, P(0, 0, face + 0.15 - dish), ringAt(hub * 1.25, face - dish, 8), out, rim.col, 0, A, rk);
 }
 // a box with its edges chamfered by ch (smooth: rounded instead of faceted)
 function carBox(mb, x0, y0, z0, x1, y1, z1, ch, col, mat, smooth) {
@@ -423,9 +429,9 @@ const CAR_DEF = {
   sports: {
     ax: [13.2, -13.6], wr: 3.2, tw: 2.9, rim: { k: 0.76, col: [60, 62, 66], n: 10, thin: true, cal: [230, 180, 30] },
     bot: [[-22, 2.6], [-19, 1.6], [-16, 1.3], [17, 1.3], [20, 1.6], [22, 2.2]],
-    top: [[-22, 7.7], [-21.4, 8.3], [-17, 8.25], [-12, 7.8], [-5, 7.2], [2.4, 6.65], [9, 6.2], [14, 5.85], [19, 5.2], [21.2, 4.6], [22, 3.9]],
+    top: [[-22, 7.7], [-21.4, 8.3], [-17, 8.25], [-12, 7.8], [-5, 7.2], [2.4, 6.65], [8, 6.75], [13.2, 7.0], [16.6, 6.5], [19, 5.5], [21.2, 4.6], [22, 3.9]],
     plan: [[-22, 9.0], [-17, 9.6], [-8, 9.4], [4, 9.3], [14, 9.4], [22, 8.6]],
-    rcF: 4.2, rcR: 3.0, crown: 0.6, sh: 0.7, bulge: 0.08, sill: 1.3, flare: 0.45, crease: true, gap: 0.45,
+    rcF: 4.2, rcR: 3.0, crown: [[-22, 0.6], [2, 0.6], [6, 0.2], [10, -0.4], [14, -0.6], [18, -0.3], [22, 0.2]], sh: 0.7, lip: true, bulge: 0.08, sill: 1.3, flare: 0.45, crease: true, gap: 0.45,
     cab: { ws: [2.6, -5.0], rr: [-8.4, -17.6], roof: 11.0, roofR: 10.8, arc: 0.08, tum: 2.4, cr: 0.4, wsb: 0.25, rwb: 0.05 },
     more(K) {
       const T = K.top, { mb } = K;
@@ -754,7 +760,7 @@ const CAR_DEF = {
     bot: [[-26, 3.6], [-23, 2.4], [-19, 2.0], [19.5, 2.0], [23, 2.6], [26, 3.6]],
     top: [[-26, 8.6], [-25.2, 9.6], [-21, 9.45], [-14, 8.95], [-6, 8.6], [4, 8.3], [7.4, 8.25], [14, 8.1], [21, 7.9], [24.8, 7.6], [26, 6.8]],
     plan: [[-26, 9.2], [-20, 9.7], [0, 9.8], [16, 9.7], [26, 9.3]],
-    rcF: 2.8, rcR: 2.4, crown: 0.4, sh: 0.6, bulge: 0.2, sill: 2.0, crease: true, gap: 0.3,
+    rcF: 2.8, rcR: 2.4, crown: 0.4, sh: 0.6, bulge: 0.2, sill: 2.0, crease: true, gap: 0.45,
     cab: { ws: [7.4, 1.2], rr: [-7.6, -12.8], roof: 12.9, roofR: 12.8, arc: 0.05, tum: 1.9, cr: 0.45, wsb: 0.45, rwb: 0.3, roofCol: [238, 228, 200] },
     more(K) {
       const T = K.top, { mb, xF, xR } = K;
@@ -821,7 +827,18 @@ for (const t of Object.keys(CAR_DEF)) { const D = CAR_DEF[t], c = D.cab; C3[t] =
 // the cars standing in the car stores, 08de_dealer_*.js)
 function buildCarMesh(type, raw) {
   const s = CAR_TYPES[type], D = CAR_DEF[type], hx = s.len / 2, mb = new MeshB(3200), P = [128, 128, 128];
-  const top = carCurve(D.top), bot = carCurve(D.bot), plan = carCurve(D.plan), wr = D.wr, R = wr + (D.gap || 0.6), sh = D.sh || 1, cr = D.crown || 0.4;
+  const top = carCurve(D.top), bot = carCurve(D.bot), plan = carCurve(D.plan), wr = D.wr, R = wr + (D.gap || 0.6);
+  // (wrR: a rear wheel bigger than the front, as on most of the exotics; each axle's arch fits its own wheel)
+  const wrA = ax => ax === D.ax[0] || !D.wrR ? wr : D.wrR, RA = ax => wrA(ax) + (D.gap || 0.6);
+  // the body's cross-section: each of these is a number, or (the exotics, whose bodies change shape along their
+  // length) a curve along the car [[x, value], ...]: sh the shoulder's drop below the top edge, crown how much the
+  // top rises in the middle (below 0, a hood or engine cover lower than the fender crests either side), bulge how
+  // far the side swells out at ym, edge how far in from the widest point the top edge is (how round the shoulder),
+  // under how far the floor's edge tucks in, scoop how deep the side is sucked in between the sill and the
+  // shoulder (the side intakes of a mid-engined car)
+  const cv = (v, d) => Array.isArray(v) ? carCurve(v) : () => v || d;
+  const shF = cv(D.sh, 1), crF = cv(D.crown, 0.4), bulgeF = cv(D.bulge, 0.15), edgeF = cv(D.edge, 1.4), underF = cv(D.under, 1.1), scoopF = D.scoop ? carCurve(D.scoop) : () => 0;
+  const ymF = Array.isArray(D.ym) ? carCurve(D.ym) : null;
   // the body runs from xR to xF (the whole car, except a pickup's, whose body stops at the cab)
   const xF = D.xF === undefined ? hx : D.xF, xR = D.xR === undefined ? -hx : D.xR, rcF = D.rcF, rcR = D.rcR;
   // the plan's rounded corners: how far in from the side the body is near each end
@@ -832,38 +849,59 @@ function buildCarMesh(type, raw) {
     return o;
   };
   // fenders flare out over the wheels (flare), smoothly
-  const bump = x => { let f = 0; for (const ax of D.ax) { const d = Math.abs(x - ax); f = Math.max(f, d < R ? 1 : d < R + 3 ? 0.5 + 0.5 * Math.cos((d - R) / 3 * Math.PI) : 0); } return f; };
+  const bump = x => { let f = 0; for (const ax of D.ax) { const d = Math.abs(x - ax), R = RA(ax); f = Math.max(f, d < R ? 1 : d < R + 3 ? 0.5 + 0.5 * Math.cos((d - R) / 3 * Math.PI) : 0); } return f; };
   const W = x => plan(x) - endOff(x) + (D.flare || 0) * bump(x);
   // the bottom edge: the sill and bumpers, rising round each wheel in an arch a little bigger than the tyre
-  const archY = x => { let y = -1e9; for (const ax of D.ax) { const d = Math.abs(x - ax); if (d <= R + 1e-6) y = Math.max(y, wr - 0.3 + Math.sqrt(Math.max(0, R * R - d * d))); } return y; };
-  const YB = x => Math.min(Math.max(bot(x), archY(x)), top(x) - sh - 0.5);
+  const archY = x => { let y = -1e9; for (const ax of D.ax) { const d = Math.abs(x - ax), R = RA(ax); if (d <= R + 1e-6) y = Math.max(y, wrA(ax) - 0.3 + Math.sqrt(Math.max(0, R * R - d * d))); } return y; };
+  // (lip: the fenders sit close over the wheels, as on the exotics and the Vireo GT: their arches may rise to just
+  // under the top edge, the body there thinning to a lip, instead of stopping below the shoulder, where the tyre
+  // would show through the fender)
+  const lip = D.follow || D.lip;
+  const YB = x => Math.min(Math.max(bot(x), archY(x)), lip ? top(x) - 0.4 : top(x) - shF(x) - 0.5);
   // stations: closer together round the corners and the arches, every 2 units elsewhere
   const xs = [];
   for (let k = 0; k <= 4; k++) { const ph = k / 4 * Math.PI / 2; xs.push(xF - rcF + rcF * Math.sin(ph), xR + rcR - rcR * Math.sin(ph)); }
-  for (const ax of D.ax) { for (let k = 0; k <= 6; k++) xs.push(ax + R * Math.cos(k / 6 * Math.PI)); xs.push(ax + R + 0.06, ax - R - 0.06); }
+  for (const ax of D.ax) { const R = RA(ax); for (let k = 0; k <= 6; k++) xs.push(ax + R * Math.cos(k / 6 * Math.PI)); xs.push(ax + R + 0.06, ax - R - 0.06); }
   for (const x of D.xk || []) xs.push(x);
+  for (const x of D.hard || []) xs.push(x);
   for (let x = xR + rcR + 1; x < xF - rcF - 0.5; x += 2.4) if (!xs.some(q => Math.abs(q - x) < 1)) xs.push(x);
   const X = [...new Set(xs.filter(x => x >= xR - 1e-6 && x <= xF + 1e-6).map(x => Math.round(x * 1000) / 1000))].sort((a, b) => a - b);
   // each ring goes round the body: the floor, up the side (rocker, the door's bulge, the shoulder), the rounded
   // top edge and the crowned top (hood, roof of the body under the glasshouse, trunk lid), and down the far side
   const bodyRing = x => {
-    const w = W(x), yt = top(x), yb = YB(x), y5 = yt - sh;
-    const y2 = Math.min(yb + 0.35, y5 - 0.3), y3 = Math.min(yb + 0.9, y5 - 0.2), ym = Math.min(Math.max(D.ym || (y5 + D.sill) / 2, y3 + 0.1), y5 - 0.1);
-    const S = [[w - 1.1, yb], [w - 0.3, y2], [w - 0.1, y3], [w + (D.bulge || 0.15), ym], [w + 0.08, y5], [w - 0.5, yt - 0.32], [w - 1.4, yt], [(w - 1.4) * 0.5, yt + cr * 0.75]];
+    const w = W(x), yt = top(x), yb = YB(x), y5 = lip ? Math.max(yt - shF(x), Math.min(yt - 0.2, yb + 0.4)) : yt - shF(x), cr = crF(x), ed = edgeF(x), sc = scoopF(x);
+    const y2 = Math.min(yb + 0.35, y5 - 0.3), y3 = Math.min(yb + 0.9, y5 - 0.2), ym = Math.min(Math.max(ymF ? ymF(x) : D.ym || (y5 + D.sill) / 2, y3 + 0.1), y5 - 0.1);
+    const S = [[w - underF(x), yb], [w - 0.3, y2], [w - 0.1 - sc * 0.55, y3], [w + bulgeF(x) - sc, ym], [w + 0.08 - sc * 0.15, y5], [w - 0.5 * ed / 1.4, yt - 0.32], [w - ed, yt], [(w - ed) * 0.5, yt + cr * 0.75]];
     return [[x, yb, 0], ...S.map(([z, y]) => [x, y, z]), [x, yt + cr, 0], ...S.slice().reverse().map(([z, y]) => [x, y, -z])];
   };
+  // the height of the body's top surface at x and z across (the same straight pieces the rings are made of)
+  const topY = (x, z) => {
+    const w = W(x), yt = top(x), cr = crF(x), ed = edgeF(x), a = Math.abs(z), zE = Math.max(0.01, w - ed), zO = w - 0.5 * ed / 1.4;
+    if (a <= zE * 0.5) return lerp(yt + cr, yt + cr * 0.75, a / (zE * 0.5));
+    if (a <= zE) return lerp(yt + cr * 0.75, yt, (a - zE * 0.5) / (zE * 0.5));
+    if (a <= zO) return lerp(yt, yt - 0.32, (a - zE) / Math.max(0.01, zO - zE));
+    return yt - 0.32;
+  };
+  // (hard: stations where the shading breaks into a crisp edge right round the body)
+  const hard = {}; for (const h of D.hard || []) { const j = X.findIndex(q => Math.abs(q - h) < 0.002); if (j > 0) hard[j] = true; }
   const bt = [], segM = i => i <= 8 ? i : 17 - i;
   carLoft(mb, X.map(bodyRing), (j, i) => {
     const m = segM(i);
     if (m === 0) return [CK.dlo, 0, 9];
     if (m <= 2 && D.clad) return [CK.blk, 0, 8];
     return [P, 4, D.facet ? 10 + m : D.crease && m >= 5 ? 1 : 0];
-  }, { closed: true, capA: [P, 4], capB: [P, 4], tris: bt });
+  }, { closed: true, capA: [P, 4], capB: [P, 4], tris: bt, hard });
   // the wheel wells: dark boxes behind the tyres, so nothing shows through the arches
-  const tw = D.tw, zW = (D.track || W(D.ax[0]) - 0.35) - tw / 2;
-  for (const ax of D.ax) mb.box(ax - R + 0.2, 0.9, -(zW - tw / 2 - 0.15), ax + R - 0.2, Math.min(archY(ax), top(ax) - sh - 0.5) + 0.05, zW - tw / 2 - 0.15, CK.dlo, 0, 'b');
+  // (track: where the tyres stand, from the middle to their middle; one number, or [front, rear])
+  const tw = D.tw, trk = Array.isArray(D.track) ? D.track : [D.track, D.track];
+  const twA = ax => ax === D.ax[0] || !D.twR ? tw : D.twR, zWA = ax => ((ax === D.ax[0] ? trk[0] : trk[1]) || W(D.ax[0]) - 0.35) - twA(ax) / 2;
+  for (const ax of D.ax) { const zW = zWA(ax), t2 = twA(ax) / 2, R = RA(ax); mb.box(ax - R + 0.2, 0.9, -(zW - t2 - 0.15), ax + R - 0.2, (lip ? YB(ax) : Math.min(archY(ax), top(ax) - shF(ax) - 0.5)) + 0.05, zW - t2 - 0.15, CK.dlo, 0, 'b'); }
   // the glasshouse: windscreen, roof, rear window, and the sides the side windows are laid on
-  const C = D.cab, base = x => top(x) - 0.2, zb = x => W(x) - 1.3 - (C.inset || 0), zr = x => zb(x) - C.tum;
+  // (follow: the exotics' glasshouse stands on the body's top surface wherever it is, its foot following a hood that
+  // dips between the fenders, its sides set in from the top edge by inset, which may be a curve along the car)
+  const C = D.cab, insF = cv(C.inset, 0);
+  const zb = D.follow ? x => W(x) - edgeF(x) + 0.1 - insF(x) : x => W(x) - 1.3 - (C.inset || 0), zr = x => zb(x) - C.tum;
+  const base = D.follow ? x => topY(x, zb(x)) - 0.2 : x => top(x) - 0.2;
   const [w0, w1] = C.ws, [r0, r1] = C.rr, yF = C.roof, yR = C.roofR === undefined ? yF : C.roofR;
   const roofY = x => { const t = clamp((x - r0) / (w1 - r0), 0, 1); return lerp(yR, yF, t) + (C.arc || 0) * 4 * t * (1 - t); };
   const st = [{ x: w0, y: base(w0), k: 0 }];
@@ -880,7 +918,7 @@ function buildCarMesh(type, raw) {
     const b = base(x), zB = zb(x), zR = zr(x), h = Math.max(0, y - b), q = Math.min(1, h / 2), c2 = crn * k;
     const full = [[zB, b], [zB - C.tum * 0.32, b + h * 0.45], [zR + 0.3, y - 0.6 * q], [zR - 0.2, y - 0.08 * q], [zR * 0.55, y + c2 * 0.8], [0, y + c2]];
     const flat = [[zB, b], [zB - 0.05, b], [zB - 0.15, b], [zB - 0.45, b], [zB * 0.55, b], [0, b]];
-    const S = full.map((p, i) => [lerp(flat[i][0], p[0], k), p[1]]);
+    const S = full.map((p, i) => { const z = lerp(flat[i][0], p[0], k); return [z, D.follow ? p[1] + (1 - k) * (topY(x, z) - 0.2 - b) : p[1]]; });
     return [...S.map(([z, yy]) => [x, yy, z]), ...S.slice(0, 5).reverse().map(([z, yy]) => [x, yy, -z])];
   };
   const ct = [], roofCol = C.roofCol;
@@ -894,7 +932,7 @@ function buildCarMesh(type, raw) {
   const railAt = x => { if (x <= rail[0][0]) return rail[0][1]; for (let i = 1; i < rail.length; i++) if (x <= rail[i][0]) return lerp(rail[i - 1][1], rail[i][1], (x - rail[i - 1][0]) / (rail[i][0] - rail[i - 1][0])); return rail[rail.length - 1][1]; };
   // ---- the kit: helpers for laying decals and adding parts, used below and by each type's `more` ----
   const K = {
-    mb, D, hx, P, W, top, YB, base, zb, zr, bt, ct, xF, xR, railAt, roofY, R, s, lamps: {},
+    mb, D, hx, P, W, top, YB, base, archGap: () => D.ax.map(ax => { const r = wrA(ax); let g = 1e9; for (let k = -10; k <= 10; k++) { const d = k / 10 * r * 0.98; g = Math.min(g, YB(ax + d) - (r + Math.sqrt(r * r - d * d))); } return Math.round(g * 100) / 100; }), zb, zr, bt, ct, xF, xR, railAt, roofY, R, s, lamps: {}, ytop: topY, zW: zWA, archY, RA, wrA,
     roofTop: x => roofY(x) + crn,
     both: f => { f(1); f(-1); },
     // a strip decal along a side, between the heights y0(x) and y1(x), from x0 to x1
@@ -952,7 +990,8 @@ function buildCarMesh(type, raw) {
       // the windscreen and the rear window, seen from the front and the back
       const wz = (y, z) => [0, y, z], pz = o.pz || 0.85, yb0 = base(w0) + 0.35, yt0 = yF - 0.45;
       const za = zb(w0) - 0.15 - pz, zt = zr(w1) + 0.3 - pz * 0.9, n = 6;
-      const ws = (d, col, off) => { const bo = [], tp = []; for (let k = 0; k <= n; k++) { const f = -1 + 2 * k / n; bo.push(wz(yb0 - d, f * (za + d))); tp.push(wz(yt0 + d, f * (zt + d))); } carDecal(mb, ct, bo, tp, [-1, 0, 0], 4, col, col === CK.gls ? 3 : 0, off); };
+      const ybz = z => D.follow ? topY(w0 + 0.4, z) + 0.15 : yb0;
+      const ws = (d, col, off) => { const bo = [], tp = []; for (let k = 0; k <= n; k++) { const f = -1 + 2 * k / n, z = f * (za + d); bo.push(wz(ybz(z) - d, z)); tp.push(wz(yt0 + d, f * (zt + d))); } carDecal(mb, ct, bo, tp, [-1, 0, 0], 4, col, col === CK.gls ? 3 : 0, off); };
       ws(0.22, CK.dlo, 0.05); ws(0, CK.gls, 0.1);
       if (o.rear !== false) {
         const yb1 = capped ? C.rwY : base(r1) + 0.35, yt1 = yR - 0.45, cz = o.cz || 0.9;
@@ -963,15 +1002,153 @@ function buildCarMesh(type, raw) {
     },
     // a black strip low along each side (the sill) and round the arches, for cars with plastic cladding
     sill(y1, x0, x1) { K.both(sd => K.side(x0 === undefined ? xR + 2 : x0, x1 === undefined ? xF - 2 : x1, q => YB(q) + 0.2, y1, CK.blk, 0, 0.04, sd, null, 1.2, 2)); },
+    // ---- parts for the exotics ----
+    // an outline laid on one face of the car as a grid of rows and columns, so it bends with the surface however
+    // big it is and keeps crisp corners (a column at every corner). where: 'front' or 'rear' (pts [z, y], the +
+    // side's, mirrored by sd), 'side' ([x, y] on side sd) or 'top' ([x, z] seen from above). The outline must
+    // cross each upright line (each u) only once: any convex shape, or one bent along u like a swoosh.
+    // o: { wrap (tilts the rays outward round the corner), tilt (down onto a sloping nose or tail, the outline then
+    // drawn as seen from in front and above), step (column spacing), tris }
+    poly(where, pts, col, mat, off, sd, o) {
+      o = o || {}; sd = sd || 1;
+      const us = pts.map(p => p[0]), u0 = Math.min(...us), u1 = Math.max(...us), st = o.step || 0.3;
+      const span = u => {
+        let lo = 1e9, hi = -1e9;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length];
+          if ((u - a[0]) * (u - b[0]) > 1e-9) continue;
+          if (Math.abs(b[0] - a[0]) < 1e-9) { lo = Math.min(lo, a[1], b[1]); hi = Math.max(hi, a[1], b[1]); continue; }
+          const v = a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]); lo = Math.min(lo, v); hi = Math.max(hi, v);
+        }
+        return lo > hi ? null : [lo, hi];
+      };
+      const cu = us.slice(); for (let u = u0 + st; u < u1 - st * 0.4; u += st) cu.push(u);
+      const U = [...new Set(cu.map(u => Math.round(u * 1e4) / 1e4))].sort((a, b) => a - b).map(u => clamp(u, u0 + 1e-4, u1 - 1e-4));
+      let h = 0; const S = U.map(u => { const s = span(u) || [0, 0]; h = Math.max(h, s[1] - s[0]); return s; });
+      const w = o.wrap || 0, put = {
+        front: (u, v) => [xF, v, sd * u], rear: (u, v) => [xR, v, sd * u], side: (u, v) => [u, v, 0], top: (u, v) => [u, 0, v],
+      }[where], tl = o.tilt || 0, dir = { front: [-1, -tl, -sd * w], rear: [1, -tl, -sd * w], side: [0, 0, -sd], top: [0, -1, 0] }[where];
+      carDecal(mb, o.tris || (where === 'top' && o.cab ? ct : bt), U.map((u, i) => put(u, S[i][0])), U.map((u, i) => put(u, S[i][1])), dir, clamp(Math.ceil(h / (o.rowStep || 0.3)), 1, 24), col, mat, off === undefined ? 0.07 : off);
+    },
+    // (a tip is a tube 1.8 long into the tail: it must end inside the body, or its far end would show)
+    tipCheck(y, z) { const h = carHit(bt, [xR - 5, y, z], [1, 0, 0]); if (!h || h[0][0] > xR + 1.4) console.warn('car ' + type + ': exhaust at y ' + y + ', z ' + z + ' is not inside the tail'); },
+    // an exhaust tip shaped as a hexagon w across and h tall (or with sq, a rounded square), its middle at y and z
+    hexTip(y, z, w, h, col, sq) {
+      K.tipCheck(y, z);
+      const S = sq ? [[0.42, -0.5], [0.5, -0.4], [0.5, 0.4], [0.42, 0.5], [-0.42, 0.5], [-0.5, 0.4], [-0.5, -0.4], [-0.42, -0.5]] : [[0.3, -0.5], [0.5, 0], [0.3, 0.5], [-0.3, 0.5], [-0.5, 0], [-0.3, -0.5]];
+      const ring = (dx, s) => S.map(([a, b]) => [xR - 0.3 + dx, y + b * h * s, z + a * w * s]);
+      carLoft(mb, [ring(1.8, 1), ring(0, 1), ring(-0.02, 0.84), ring(1.0, 0.8)], j => j === 0 ? [col || [150, 150, 156], 3, 0] : j === 1 ? [col || [150, 150, 156], 3, 1] : [CK.dlo, 0, 2], { closed: true, flip: true, capB: [CK.dlo, 0] });
+    },
+    // a band of width w (a number, or a function of how far along it is, 0 to 1) along a line of points [[x, y], ...]
+    // on side sd (the Chiron's C), laid as one decal so it bends round the body
+    ribbon(pts, w, col, mat, off, sd) {
+      const n = pts.length, bo = [], tp = [];
+      for (let i = 0; i < n; i++) {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1;
+        const h = (typeof w === 'function' ? w(i / (n - 1)) : w) / 2, nx = -ty / l * h, ny = tx / l * h;
+        bo.push([pts[i][0] - nx, pts[i][1] - ny, 0]); tp.push([pts[i][0] + nx, pts[i][1] + ny, 0]);
+      }
+      carDecal(mb, bt, bo, tp, [0, 0, -sd], 2, col, mat, off === undefined ? 0.08 : off);
+    },
+    // the height of the car's top (the body or the glasshouse, whichever is higher) at x and z, for standing parts on it
+    yAt(x, z) { let y = -1e9; for (const T of [bt, ct]) { const h = carHit(T, [x, 60, z || 0], [0, -1, 0]); if (h) y = Math.max(y, h[0][1]); } return y > -1e8 ? y : top(x); },
+    // a part lofted along the car: stations [[x, bottom, top, half width, half width at the top], ...] in order
+    // along +x, centred z across; its corners chamfered by r (a share of its smaller size); o.smooth shades it round
+    pod(st, z, col, mat, r, o) {
+      o = o || {}; r = r === undefined ? 0.3 : r;
+      const ring = ([x, y0, y1, hw, ht]) => {
+        ht = ht === undefined ? hw : ht; const c = Math.min(hw, ht, (y1 - y0) / 2) * r;
+        return [[x, y0, z + hw - c], [x, y0 + c, z + hw], [x, y1 - c, z + ht], [x, y1, z + ht - c], [x, y1, z - ht + c], [x, y1 - c, z - ht], [x, y0 + c, z - hw], [x, y0, z - hw + c]];
+      };
+      carLoft(mb, st.map(ring), (j, i) => [col, mat === undefined ? 4 : mat, o.smooth ? 0 : i], { closed: true, capA: [col, mat === undefined ? 4 : mat], capB: [col, mat === undefined ? 4 : mat], tris: o.tris });
+    },
+    // a slim side mirror: a housing l long, h tall and w across, its outer edge at zo, its glass facing back, on a
+    // stalk from the point stalk [x, y, z] (the + side's)
+    mirrorX(o) {
+      const { x, y, l, h, w } = o, col = o.col || P, mat = o.mat === undefined ? 4 : o.mat;
+      K.both(sd => {
+        const zc = sd * (o.zo - w / 2);
+        K.pod([[x - l, y + h * 0.08, y + h * 0.96, w * 0.5], [x - l * 0.55, y, y + h, w * 0.5], [x, y + h * 0.3, y + h * 0.72, w * 0.32]], zc, col, mat, 0.5, { smooth: true });
+        carQuad(mb, [x - l - 0.02, y + h * 0.18, zc - w * 0.42], [x - l - 0.02, y + h * 0.18, zc + w * 0.42], [x - l - 0.02, y + h * 0.88, zc + w * 0.42], [x - l - 0.02, y + h * 0.88, zc - w * 0.42], [-1, 0, 0], [70, 84, 98], 3);
+        const [sx, sy, sz] = o.stalk; carTube(mb, [[sx, sy, sd * sz], [x - l * 0.45, y + h * 0.4, zc - sd * w * 0.25]], o.sr || 0.2, o.stalkCol || col, o.stalkCol ? 0 : mat, 6);
+      });
+    },
+    // a lamp laid with poly: a dark bezel bez wider all round, then the lens (lit by mat), on both sides
+    lampP(where, pts, mat, col, o) {
+      o = o || {};
+      if ((mat === 5 && where === 'front') || (mat === 6 && where === 'rear')) K.lamps[where] = K.lamps[where] || (where === 'top' ? null : [0, 1].map(k => pts.reduce((a, p) => a + p[k], 0) / pts.length));
+      K.both(sd => { if (o.bez !== 0) K.poly(where, K.grow(pts, o.bez || 0.2), o.bezCol || CK.dlo, 0, 0.05, sd, o); K.poly(where, pts, col || [255, 240, 210], mat, 0.1, sd, o); });
+    },
+    // a wing: an airfoil c long (its leading edge at x, its underside at y), t thick, across z from -span to span,
+    // tilted nose-down by aoa; end plates (plate: [height below, height above, length]); stands up from the body's
+    // surface at each z in o.posts (swan: they hang it from its top, as on the GT3 RS); col and mat its paint
+    wing(o) {
+      const { x, y, c, span } = o, t = o.t || c * 0.12, aoa = o.aoa === undefined ? 0.1 : o.aoa, col = o.col || P, mat = o.mat === undefined ? 4 : o.mat;
+      const ca = Math.cos(aoa), sa = Math.sin(aoa);
+      // (the section, u back along the chord from the leading edge, v up through its thickness: a flat-bottomed
+      // airfoil, round at the front and thin at the back, its trailing edge raised by aoa)
+      const sec = [[0, 0.5], [0.04, 0.95], [0.18, 1.0], [0.5, 0.78], [0.86, 0.32], [1, 0.08], [1, 0], [0.86, 0], [0.5, 0], [0.18, 0], [0.04, 0.08]];
+      const pt = (u, v, z) => [x - u * c * ca, y + v * t + u * c * sa, z], N = sec.length, mid = z => pt(0.5, 0.45, z);
+      const rings = [-span, span].map(z => sec.map(([u, v]) => pt(u, v, z)));
+      for (let i = 0; i < N; i++) {
+        const a = rings[0][i], b2 = rings[0][(i + 1) % N], c2 = rings[1][(i + 1) % N], d = rings[1][i], m = mid(0);
+        carQuad(mb, a, b2, c2, d, [(a[0] + b2[0]) / 2 - m[0], (a[1] + b2[1]) / 2 - m[1], 0], col, mat, [0, 0, 0, 0], 0);
+      }
+      rings.forEach((r, k) => carDisc(mb, mid(k ? span : -span), r, [0, 0, k ? 1 : -1], col, mat, [0, 0, 0, 0], 0));
+      if (o.plate) { const [lo, hi, len] = o.plate; for (const sd of [-1, 1]) carBox(mb, x - c * ca - 0.25, y - lo, sd * span - 0.12, x - c * ca + len, y + t + hi, sd * span + 0.12, 0.08, o.plateCol || CK.blk, o.plateMat || 0); }
+      for (const z of o.posts || []) {
+        const px = x - c * (o.postAt || 0.45), yb = topY(px, z) - 0.3, yw = o.swan ? y + t + c * sa + 0.8 : y + 0.2, pw = o.postW || 0.35, pl = (o.postL || 1.4) / 2;
+        carBox(mb, px - pl, yb, z - pw, px + pl, yw, z + pw, 0.1, o.postCol || CK.blk, o.postMat || 0);
+      }
+    },
+    // a diffuser under the tail: a dark floor from x0 back past the tail by out, w each side but never wider than
+    // the body above it (its rounded corners), with fins standing in it, and a dark band across the tail's foot
+    diffuser(o) {
+      const x0 = o.x0, out = o.out === undefined ? 0.4 : o.out, y0 = o.y0 || 0.9, y1 = Math.min(o.y1 || 2.4, YB(xR + 0.5) - 0.05), col = o.col || CK.blk;
+      const hw = x => Math.min(o.w, W(clamp(x, xR + 0.02, xF)) - 0.25), xs = [xR - out];
+      for (let x = xR + 0.25; x < x0; x += 0.6) xs.push(x);
+      xs.push(x0);
+      K.pod(xs.map(x => [x, y0, y0 + 0.3, hw(x)]), 0, col, 0, 0.2);
+      const wb = hw(xR + 0.5);
+      for (const z of o.fins || []) if (Math.abs(z) < wb - 0.35) mb.box(xR - out, y0 + 0.3, z - 0.12, x0 - 1, y1, z + 0.12, col, 0);
+      K.rear(carRound((u, v) => [u, v], 0, (y0 + 0.3 + y1) / 2 + 0.15, wb * 2, Math.max(0.5, y1 - y0 - 0.2), 0.2, 1), CK.dlo, 0, 0.06, 0, 1);
+    },
+    // a splitter under the nose: a thin dark blade from x0 forward past the bumper by out, as wide as the body above
+    // it (never wider than w) and following the nose's rounded corners
+    splitter(o) {
+      const out = o.out === undefined ? 0.6 : o.out, y = o.y || 1.0, t = o.t || 0.28, xs = [];
+      for (let x = o.x0; x < xF - 0.3; x += 0.6) xs.push(x);
+      xs.push(xF - 0.3, xF, xF + out * 0.6, xF + out);
+      const hw = x => x <= xF ? Math.min(o.w, W(Math.min(x, xF - 0.02)) + out * 0.4) : Math.min(o.w, W(xF - 0.02) + out * 0.4) * (1 - 0.25 * (x - xF) / Math.max(0.01, out));
+      K.pod(xs.map(x => [x, y, y + t, hw(x)]), 0, o.col || CK.blk, o.mat || 0, 0.25);
+    },
+    // a side skirt: a dark strip low along each side, standing out a little
+    skirt(o) { K.both(sd => K.side(o.x0, o.x1, q => YB(q) + 0.05, q => YB(q) + (o.h || 0.8), o.col || CK.blk, o.mat || 0, o.out || 0.12, sd, null, 1.2, 2)); },
+    // louvres across the top between x0 and x1 (n slots, z from -z1 to z1, or z0 to z1 each side)
+    louvres(x0, x1, z0, z1, n, col, tris) {
+      for (let k = 0; k < n; k++) {
+        const xa = lerp(x0, x1, (k + 0.18) / n), xb = lerp(x0, x1, (k + 0.62) / n);
+        if (z0 <= 0) K.topd([[xa, -z1], [xb, -z1], [xb, z1], [xa, z1]], col || CK.dlo, 0, 0.06, tris);
+        else for (const sd of [-1, 1]) K.topd([[xa, sd * z0], [xb, sd * z0], [xb, sd * z1], [xa, sd * z1]], col || CK.dlo, 0, 0.06, tris);
+      }
+    },
+    // an exhaust tip through the tail at height y, z across, radius r (oval: wider than tall by k)
+    tip(y, z, r, k, col) {
+      K.tipCheck(y, z);
+      const pts = []; for (let i = 0; i < 12; i++) { const an = i / 12 * TAU; pts.push([xR - 0.3, y + Math.sin(an) * r, z + Math.cos(an) * r * (k || 1)]); }
+      const ring = (dx, s) => pts.map(p => [p[0] + dx, y + (p[1] - y) * s, z + (p[2] - z) * s]);
+      carLoft(mb, [ring(1.8, 1), ring(0, 1), ring(-0.02, 0.82), ring(1.0, 0.8)], j => j === 0 ? [col || [150, 150, 156], 3, 0] : j === 1 ? [col || [150, 150, 156], 3, 1] : [CK.dlo, 0, 2], { closed: true, flip: true, capB: [CK.dlo, 0] });
+    },
   };
   // the wheels: front ones steer
   const rim = D.rim;
   for (const ax of D.ax) for (const sd of [1, -1]) {
-    const front = ax === D.ax[0];
-    carWheel(mb, ax, sd * zW, wr, tw, sd, front, rim);
+    const front = ax === D.ax[0], zW = zWA(ax), rimA = front || !D.rimR ? rim : D.rimR;
+    carWheel(mb, ax, sd * zW, wrA(ax), twA(ax), sd, front, rimA);
     if (!front && D.dual) carWheel(mb, ax, sd * (zW - tw - 0.15), wr, tw, sd, false, { ...rim, style: 'steel' });
   }
   if (D.more) D.more(K);
+  if (raw) mb.archGap = K.archGap();
   const lf = K.lamps.front || [W(xF - 2) - 3, top(xF - 2) - 1.2], lr = K.lamps.rear || [W(xR + 2) - 2.5, top(xR + 2) - 1.2];
   CAR_LAMP[type] = D.lamps || [xF - 0.3, lf[1], lf[0], (D.xT === undefined ? xR : D.xT) + 0.3, lr[1], lr[0]];
   if (raw) return mb;

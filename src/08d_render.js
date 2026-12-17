@@ -332,7 +332,7 @@ function updateCam3(dt) {
   C.eye[0] = ex; C.eye[1] = ey; C.eye[2] = ez; C.tgt[0] = tx; C.tgt[1] = ty; C.tgt[2] = tz; C.fov = fov;
   // a camera placed by hand, for the tests' screenshot tours (__ph.cam3.fixed = { eye, tgt, fov, fog })
   const F = C.fixed;
-  if (F) { for (let k = 0; k < 3; k++) { C.eye[k] = F.eye[k]; C.tgt[k] = F.tgt[k]; } C.fov = (F.fov || 55) * Math.PI / 180; C.fogS = F.fog * 0.6; C.fogE = F.fog; }
+  if (F) { for (let k = 0; k < 3; k++) { C.eye[k] = F.eye[k]; C.tgt[k] = F.tgt[k]; } C.fov = (F.fov || 55) * Math.PI / 180; C.fogS = F.fog * 0.6; C.fogE = F.fog; if (F.near) C.near = F.near; } // (near: a long lens far off needs its near plane far out too)
 }
 // the direction walking controls are relative to: where the chase camera looks, or north in the overhead view
 function camYaw() { if (STORY.yaw !== null) return STORY.yaw; return cam3.mode !== 'top' ? cam3.yaw + cam3.orbit : -Math.PI / 2; } // (STORY.yaw: a Story mission's own camera)

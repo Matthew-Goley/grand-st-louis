@@ -34,6 +34,7 @@ ORDER = [
     '08_gl.js',       # 3D engine core: WebGL context, matrices, shaders, mesh building
     '08b_models.js',  # 3D models: cars, people, helicopter, and the static city in chunks
     '08bx_exotics.js',     # the exotic cars sold at the car stores: real stats, prices (CAR_SHOP), blocky models
+    '08by_svj.js', '08by_huracan.js', '08by_revuelto.js', '08by_urus.js', '08by_chiron.js', '08by_mclaren.js', '08by_sf90.js', '08by_p918.js', '08by_turbos.js', '08by_gt3rs.js', '08by_rs5.js',         # the exotics' hand-made models, one file each (exoModel)
     '08bz_br_blanchette.js',  # the Blanchette Memorial Bridge: I-70's twin truss bridges over the Missouri (BRIDGE.blanchette, and the steel kit the other bridges use)
     '08bz_br_boone.js',       # the Daniel Boone Bridge: I-64's truss and girder bridges over the Missouri (BRIDGE.boone)
     '08bz_br_poplar.js',      # the Poplar Street Bridge: I-64 and I-55's double-deck box girder bridge over the Mississippi (BRIDGE.poplar)
