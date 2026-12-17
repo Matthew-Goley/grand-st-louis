@@ -314,7 +314,7 @@ function hitThing(o, kind, dmg, dx, dy, ex, ey, cop, w) {
     if (w && w.kick) { const k = w.kick * 1300 / o.mass; o.vx += dx * k; o.vy += dy * k; o.w += rr(-1.5, 1.5) * k / 260; o.sleep = false; }
     if (w && w.stall) { o.vx *= 0.3; o.vy *= 0.3; o.w *= 0.3; }
     // a hit bigger than the whole car blows it up on the spot instead of setting it alight
-    if (dmg >= o.maxHp && !o.dead) explode(o);
+    if (dmg * CAR_DMG >= o.maxHp && !o.dead) explode(o);
   } else if (kind === 'ped') {
     if (w && w.melee && !cop) {
       // a punch: people take a few before they go down

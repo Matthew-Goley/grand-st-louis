@@ -165,7 +165,7 @@ function nkFront(b, r0, r1) {
     const ux = d > 1 ? dx / d : 1, uy = d > 1 ? dy / d : 0;
     if (c === player.car) continue; // (you are done below)
     if (d < R) { nkWreck(b, c, d, ux, uy); NUKE.stats.cars++; }
-    else if (d < R * 2) { const k = 1 - (d - R) / R; c.damage(c.maxHp * 0.5 * k); c.vx += ux * 160 * k; c.vy += uy * 160 * k; c.sleep = false; }
+    else if (d < R * 2) { const k = 1 - (d - R) / R; c.damage(c.maxHp * 0.5 * k, true); c.vx += ux * 160 * k; c.vy += uy * 160 * k; c.sleep = false; }
   }
   for (const q of game.peds) {
     if (D.has(q)) continue;
@@ -239,7 +239,7 @@ function nkHitMe(b, d, ux, uy, uz) {
     const c = player.car;
     if (d < R * 0.5) { explode(c); return; } // (you are knocked out in it: the wasted moment watches it burn)
     const heavy = c.spec.tracked ? 0.3 : 1, kk = clamp(1 - d / (R * 2.5), 0, 1);
-    if (d < R) c.damage(c.maxHp * (0.45 + 0.5 * (1 - d / R)));
+    if (d < R) c.damage(c.maxHp * (0.45 + 0.5 * (1 - d / R)), true);
     c.vx += ux * (120 + 620 * kk) * heavy; c.vy += uy * (120 + 620 * kk) * heavy; c.w += rr(-2, 2) * kk * heavy;
     if (!c.spec.tracked && kk > 0.25) { c.vz = Math.max(c.vz, 260 * kk); c.z += 0.1; }
     c.sleep = false;

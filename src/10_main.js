@@ -41,7 +41,7 @@ async function boot(data) {
   if (!ok) { gl = null; $('nogl').hidden = false; bldSolidTops(); } // (without the 3D models the buildings' own sizes)
   // (WebGL 2 is there but the 3D engine still failed, a shader this graphics card refused: say so, with the error)
   if (!ok && window.__phErr && typeof WebGL2RenderingContext !== 'undefined') $('nogl').textContent = 'The 3D graphics could not start on this graphics card. Please report this: ' + String(window.__phErr).split('\n')[0].slice(0, 200);
-  try { const m = localStorage.getItem(SAVE_KEY + '-cam'); if (m === 'top' || m === 'chase' || m === 'close') cam3.mode = m; } catch (e) { /* storage unavailable */ }
+  try { const m = localStorage.getItem(SAVE_KEY + '-cam'); if (CAM_MODES.includes(m)) cam3.mode = m; } catch (e) { /* storage unavailable */ }
   loadSettings(); applySettings(); syncSettings();
   // parked cars come and go near the player (manageWorld); your home car (the orange Kestrel to begin with)
   // waits on the driveway
@@ -501,7 +501,7 @@ function handleEdges() {
   if (has('Escape') || has('KeyP')) { if (game.state === 'play') pauseGame(); else if (game.state === 'paused') resumeGame(); else if (game.state === 'map') game.state = 'play'; return; }
   if (has('Backquote') && game.state !== 'title') { toggleDebug(); return; }
   if (has('KeyM')) { if (game.state === 'play') openMap(); else if (game.state === 'map') game.state = 'play'; return; }
-  if (has('KeyV') && (game.state === 'play' || game.state === 'paused')) { if (fjIn()) fjToggleView(); else { setCamMode(); syncCamButton(); } }
+  if (has('KeyV') && (game.state === 'play' || game.state === 'paused')) { if (fjIn()) fjToggleView(); else { setCamMode(); syncCamButton(); toast('Camera: ' + CAM_NAME[cam3.mode], 1.5); } }
   if (game.state !== 'play' || game.fade) return;
   if (STORY.keys(has)) return; // (a Story mission's own keys: prying, loading, choosing; 09e_story.js)
   // E uses a door you stand at (a car store, the apartment tower's lobby: DOORS in 08dc_own.js), else gets in or out
@@ -978,7 +978,7 @@ $('garb').addEventListener('click', () => openGarage());
 $('badgeb').addEventListener('click', () => openBadges());
 $('bleave').addEventListener('click', () => closeBadges());
 $('galeave').addEventListener('click', () => closeGarage());
-function syncCamButton() { $('camb').textContent = { chase: 'Chase', close: 'Close', top: 'Overhead' }[cam3.mode] || 'Chase'; }
+function syncCamButton() { $('camb').textContent = CAM_NAME[cam3.mode] || 'Chase'; }
 $('sleave').addEventListener('click', closeShop);
 $('gleave').addEventListener('click', closeGuns);
 // the car store's menu: its tabs and Back; its buttons never take the keyboard from the game

@@ -1,13 +1,19 @@
 // ---------- the 3D view: camera, lighting, drawing every frame, and overlays ----------
 // Camera modes: 'chase' sits behind the car or the player (the default), 'close' is the same but half as far
-// back and lower, 'top' looks down at the city
-// from high up with north at the top, like the original game. V switches between them.
+// back and lower, 'low' close behind a car and low enough to pass under decks and through tunnels without moving,
+// 'top' looks down at the city from high up with north at the top, like the original game. V switches between
+// them (CAM_MODES, in that order). Driving or on foot the camera keeps out of the road and under any roof by the
+// room it has along the whole line from the car back to it, now and over the next CAM_AHEAD seconds (a limit coming
+// up holds it as far as it could move at CAM_VMAX in the time left), and its height moves into that room on a damped
+// spring (CAM_EASE: how stiff) instead of jumping (updateCam3).
 const cam3 = {
   mode: 'chase', yaw: -Math.PI / 2, dist: 110, orbit: 0, drag: null, trans: 0,
   eye: [0, 300, 0], tgt: [0, 0, 0], fov: 0.95, near: 3, far: 3000, fogS: 600, fogE: 1900, reach: 1500,
   view: new Float32Array(16), proj: new Float32Array(16), vp: new Float32Array(16),
   right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1], tanX: 1, tanY: 1,
 };
+const CAM_MODES = ['chase', 'close', 'low', 'top'], CAM_NAME = { chase: 'Chase', close: 'Close', low: 'Close low', top: 'Overhead' };
+const CAM_AHEAD = 0.9, CAM_EASE = 6, CAM_VMAX = 55;
 const FR = new Float32Array(24), SFR = new Float32Array(24);
 const LT = { sunDir: [0, 1, 0], sunCol: [0, 0, 0], ambSky: [0.5, 0.5, 0.5], ambGnd: [0.4, 0.4, 0.4], fog: [0.7, 0.8, 0.9], zen: [0.3, 0.5, 0.8], tint: [1, 1, 1], night: 0, shadowOn: 0, stars: 0, glow: [1, 1, 1], lmOn: 0, refl: [0.6, 0.7, 0.8], skySun: [0, 1, 0], fogSun: [0.7, 0.8, 0.9], clouds: 0 };
 const R3 = { prog: {}, m: new Float32Array(16), lmVP: new Float32Array(16), shVP: new Float32Array(16), shView: new Float32Array(16), shProj: new Float32Array(16), lmRect: [0, 0, 1, 1], beams: [], ready: false };
@@ -258,6 +264,9 @@ function updateCam3(dt) {
     }
     else if (c) {
       const big = c.len > 60 ? 1.6 : c.len > 50 ? 1.18 : 1; dist = lerp(90, 165, k) * big; hgt = lerp(38, 60, k) * big; look = lerp(30, 95, k); fov = lerp(56, 68, k) + (c.boosting ? 5 : 0);
+      // (the low close camera: near behind the car and low, about the height of a deck's underside over the road, so
+      // it slips under overpasses and through tunnels without having to move)
+      if (C.mode === 'low') { dist = lerp(54, 74, k) * big; hgt = lerp(12, 15, k) * big; look = lerp(34, 80, k); }
       // a sense of speed: the view widens a little more and the picture blurs at its edges as you go faster
       const want = (clamp((c.speed - 180) / 520, 0, 1) * 0.8 + (c.boosting ? 0.35 : 0)) * (SETTINGS.spd ? 1 : 0);
       C.speedFx = (C.speedFx || 0) + (Math.min(1, want) - (C.speedFx || 0)) * (1 - Math.exp(-dt * 3));
@@ -266,47 +275,94 @@ function updateCam3(dt) {
     else { dist = 74; hgt = 42; look = 24; fov = player.aimT > 0 ? 53 : 57; }
     // the close camera, and the chase camera down in a highway tunnel (eased in and out): half as far back, lower
     if (!title && !player.plane) {
-      const inTun = (c ? c.z : player.z) < -20 && hwRoofAt(px, py), want = C.mode === 'close' || inTun ? 1 : 0;
+      // (in a highway tunnel, or about to be: the car's way half a second on is looked at too, so it starts to come in
+      // before the mouth)
+      const qz = c ? c.z : player.z, tvx = c ? c.vx : player.vx, tvy = c ? c.vy : player.vy;
+      const inTun = (qz < -20 && hwRoofAt(px, py)) || (qz < -8 && hwRoofAt(px + tvx * 0.5, py + tvy * 0.5)), want = C.mode === 'close' || (C.mode === 'low' && !c) || (inTun && !(C.mode === 'low' && c)) ? 1 : 0;
       C.closeK = (C.closeK || 0) + (want - (C.closeK || 0)) * (1 - Math.exp(-dt * 3));
       dist *= 1 - 0.5 * C.closeK; hgt *= 1 - 0.5 * C.closeK; look *= 1 - 0.3 * C.closeK;
     }
     fov *= Math.PI / 180;
     const free = camClear(px, py, -fx, -fy, dist, ph, ph + hgt);
     C.dist = free < C.dist ? free : C.dist + (free - C.dist) * (1 - Math.exp(-dt * 2.5));
-    const f = C.dist / dist;
-    ex = px - fx * C.dist; ez = py - fy * C.dist; ey = ph + hgt * (0.55 + 0.45 * f);
-    // down in a sunken road the camera may go below ground level over the cutting (never under the ground
-    // beside it), and in the tunnel it stays under the roof
-    const low = !title && !player.plane && (c ? c.z : player.z) < -6, bz = c ? c.z : player.z;
-    // how low and how high the camera may be at ex, ez: above the ground (down in a sunken road it may go below
-    // ground level over the cutting, never under the ground beside it), and below whatever roof is over it or the
-    // car: in the tunnel under its roof, in a highway tunnel, under another deck (the lower deck of a double-deck),
-    // inside a car store's bay (08dd_dealers.js)
-    const limits = (ex, ez) => {
-      let lo = (low ? Math.min(0, groundAt(ex, ez, ph + 10)) : 0) + 5, hi = 1e9;
-      if (RIVER.built && bedAt(ex, ez) < RIVER.WL) lo = Math.max(lo, RIVER.WL + 4); // (never under a river's surface, 02c_river.js)
-      if (title || player.plane) return [lo, hi];
-      if (low && (underRoof(px, py) || underRoof(ex, ez))) hi = Math.min(hi, -17);
-      if (bz < -20 && (hwRoofAt(px, py) || hwRoofAt(ex, ez))) hi = Math.min(hi, HW_RT - 7);
-      const ceil = Math.min(ceilingAt(px, py, bz), ceilingAt(ex, ez, bz)); if (ceil < 1e8) hi = Math.min(hi, ceil - 9);
-      const ic = Math.min(DEALER.ceil(px, py), DEALER.ceil(ex, ez)); if (ic < 1e8) hi = Math.min(hi, ic - 4);
-      return [lo, hi];
-    };
-    // and never in the road: the line from the car back to the camera clears the road surface under it all the way
-    // (a ramp rising behind a car going down it, a deck's slope, a tunnel's mouth), the camera rising as far as
-    // that needs; where a roof leaves no room for that, it comes in closer to the car instead
-    const clearRoad = (ex, ey0, ez) => {
-      let need = 0;
-      for (const t of [0.3, 0.55, 0.8, 1]) {
-        const sx = px + (ex - px) * t, sz = py + (ez - py) * t, ly = ph + (ey0 - ph) * t, g = groundAt(sx, sz, Math.min(ly, ph + 14) + 2); // (a road well above the car is a roof, not the road under it)
-        need = Math.max(need, (g + 5 + 3 * t - ly) / t);
+    if (title || player.plane) {
+      // (the title's circle and the planes: only kept above the ground and out of the water)
+      const f = C.dist / dist;
+      ex = px - fx * C.dist; ez = py - fy * C.dist; ey = ph + hgt * (0.55 + 0.45 * f);
+      let lo = Math.max(0, groundAt(ex, ez, ey)) + 5;
+      if (RIVER.built && bedAt(ex, ez) < RIVER.WL) lo = Math.max(lo, RIVER.WL + 4);
+      ey = Math.max(ey, lo);
+    } else {
+      // ---- where the camera may be, driving or on foot ----
+      // room(qx, qy, qb, qph, d): for the car (or you) at qx, qy on a surface at qb, the eye at qph, and the camera d back
+      // along the view: the lowest and highest the camera may be. The road is traced back from the car point by point,
+      // each next surface the one reachable from the last as a car would drive it, so a ramp rising behind a car going
+      // down it is the road under the camera, never a roof over it. Every point of the line from the car to the camera
+      // clears that road by a little, and passes under whatever is over it there: another deck (one above the highest
+      // road traced so far, so the deck you drive off is not a roof), a tunnel's roof, a car store's bay. Because each
+      // point of the line counts, the camera ducks a little more the further the car goes under a deck, not all at once
+      const room = (qx, qy, qb, qph, d) => {
+        const n = Math.max(3, Math.ceil(d / 9));
+        let s = qb, top = qb, lo = -1e9, hi = 1e9;
+        for (let i = 1; i <= n; i++) {
+          const t = i / n, x = qx - fx * d * t, y = qy - fy * d * t;
+          s = groundAt(x, y, s + 3); top = Math.max(top, s);
+          lo = Math.max(lo, qph + (s + 5 + 3 * t - qph) / t);
+          let m = ceilingAt(x, y, top) - 9;
+          // (a tunnel's roof reaches a little past where it is listed, at its portal: looked for a step either side)
+          const nearRoof = f => f(x, y) || f(x + fx * 12, y + fy * 12) || f(x - fx * 12, y - fy * 12);
+          if (s < -6 && nearRoof(underRoof)) m = Math.min(m, -17);
+          if (s < -20 && nearRoof(hwRoofAt)) m = Math.min(m, HW_RT - 7);
+          const ic = DEALER.ceil(x, y); if (ic < 1e8) m = Math.min(m, ic - 4);
+          if (m < 1e8) hi = Math.min(hi, qph + (m - qph) / t);
+          if (i === n && RIVER.built && bedAt(x, y) < RIVER.WL) lo = Math.max(lo, RIVER.WL + 4); // (never under a river's surface)
+        }
+        return [lo, hi];
+      };
+      // the furthest back (up to where it rests) the camera has room to be
+      const fit = (qx, qy, qb, qph) => { for (const f of [1, 0.82, 0.66, 0.52, 0.4, 0.3]) { const r = room(qx, qy, qb, qph, dist * f); if (r[0] <= r[1]) return f; } return 0.3; };
+      // now and where the car will be over the next moment (CAM_AHEAD seconds, the road traced ahead along the way it is
+      // going): a limit coming up in tau seconds already holds the camera now, loosened by how far it can move in that
+      // time at CAM_VMAX, so it starts to duck under a deck or rise over a ramp in good time, at an even pace
+      const bz = c ? c.z : player.z, vx = c ? c.vx : player.vx, vy = c ? c.vy : player.vy, sp = Math.hypot(vx, vy);
+      // (the far chase camera has further to duck, so it looks further ahead)
+      const far = C.mode === 'chase', ahead = far ? CAM_AHEAD * 1.6 : CAM_AHEAD, vmax = CAM_VMAX;
+      const fut = [[px, py, bz, ph, 0]];
+      if (sp > 5) {
+        const ux = vx / sp, uy = vy / sp, reach = sp * ahead, n = Math.min(60, Math.max(4, Math.ceil(reach / 12)));
+        let s = bz, kNext = 1;
+        const K = far ? 9 : 6; // (how many moments ahead are looked at)
+        for (let i = 1; i <= n; i++) {
+          const dd = reach * i / n, x = px + ux * dd, y = py + uy * dd; s = groundAt(x, y, s + 3);
+          if (i >= n * kNext / K - 1e-9) { fut.push([x, y, s, ph + (s - bz), ahead * i / n]); kNext++; }
+        }
       }
-      return ey0 + need;
-    };
-    for (let it = 0; it < 5; it++) {
-      const [lo, hi] = limits(ex, ez), want = Math.max(lo, title || player.plane ? lo : clearRoad(ex, ey, ez));
-      if (want <= hi || it === 4) { ey = Math.min(Math.max(ey, want), hi); break; }
-      ex = px + (ex - px) * 0.72; ez = py + (ez - py) * 0.72; ey = ph + (ey - ph) * 0.72;
+      const fNow = fit(px, py, bz, ph);
+      let fT = fNow; for (const q of fut) if (q[4] > 0 && (q === fut[fut.length - 1] || q === fut[Math.ceil(fut.length / 2)])) fT = Math.min(fT, fit(q[0], q[1], q[2], q[3]));
+      if (C.fitK === undefined || C.camSnap) C.fitK = fT;
+      C.fitK += (fT - C.fitK) * (1 - Math.exp(-dt * (fT < C.fitK ? 6 : 1.8))); // (in quickly, back out slowly)
+      const d = Math.min(C.dist, dist * Math.min(C.fitK, fNow));
+      ex = px - fx * d; ez = py - fy * d;
+      // its height: where it rests (lower when it has come in), kept inside that room
+      const [lo, hi] = room(px, py, bz, ph, d);
+      let oLo = lo - ph, oHi = hi - ph;
+      for (const q of fut) {
+        if (!q[4]) continue;
+        // (the spring trails a target moving at vmax by 2 / CAM_EASE seconds, so the time left is counted that much short)
+        const [l2, h2] = room(q[0], q[1], q[2], q[3], d), slack = vmax * Math.max(0, q[4] - 2 / CAM_EASE);
+        oLo = Math.max(oLo, l2 - q[3] - slack); oHi = Math.min(oHi, h2 - q[3] + slack);
+      }
+      if (oLo > oHi) { oLo = lo - ph; oHi = Math.max(lo, hi) - ph; }
+      const tgt = clamp(hgt * (0.55 + 0.45 * d / dist), oLo, Math.max(oLo, oHi));
+      // (on a critically damped spring: it gathers speed and slows again smoothly, so even a big duck under a deck
+      // starts and ends gently, and never overshoots)
+      if (C.offY === undefined || C.camSnap) { C.offY = tgt; C.offV = 0; }
+      const w = CAM_EASE, h = Math.min(dt, 0.05), y0 = C.offY;
+      C.offV += (w * w * (tgt - C.offY) - 2 * w * C.offV) * h; C.offY += C.offV * h;
+      C.camSnap = false;
+      // (and never outside the room as it is now, though easing means it seldom has to be pushed)
+      ey = lo <= hi ? clamp(ph + C.offY, lo, hi) : (lo + hi) / 2;
+      if (Math.abs(ey - ph - C.offY) > 0.01) { C.offY = ey - ph; C.offV = h > 0 ? (C.offY - y0) / h : 0; } // (pushed: the spring goes on from there, at the speed it was pushed)
     }
     tx = px + fx * look; ty = ph + 3; tz = py + fy * look;
     C.fogS = 520; C.fogE = GQ.soft ? 1150 : GQ.level >= 2 ? 2000 : 1550;
@@ -337,7 +393,7 @@ function updateCam3(dt) {
 // the direction walking controls are relative to: where the chase camera looks, or north in the overhead view
 function camYaw() { if (STORY.yaw !== null) return STORY.yaw; return cam3.mode !== 'top' ? cam3.yaw + cam3.orbit : -Math.PI / 2; } // (STORY.yaw: a Story mission's own camera)
 function setCamMode(m) {
-  cam3.mode = m || { chase: 'close', close: 'top', top: 'chase' }[cam3.mode] || 'chase'; // V goes chase, close, overhead
+  cam3.mode = m || CAM_MODES[(CAM_MODES.indexOf(cam3.mode) + 1) % CAM_MODES.length] || 'chase'; // V goes chase, close, low, overhead
   cam3.trans = 0.9; cam3.orbit = 0;
   if (cam3.mode !== 'top') cam3.yaw = player.car ? player.car.a : player.dir;
   try { localStorage.setItem(SAVE_KEY + '-cam', cam3.mode); } catch (e) { /* storage unavailable */ }

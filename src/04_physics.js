@@ -36,6 +36,8 @@ const TYPE_COLORS = {
   van: ['#e9e9e4', '#e9e9e4', '#e9e9e4', '#9ea4aa', '#1c1d20', '#24406b'],
 };
 let carSerial = 0;
+// how much of each hit a car takes (Car.damage): half, so cars last twice as long; their health is unchanged
+const CAR_DMG = 0.5;
 class Car {
   constructor(type, x, y, a, color) {
     const s = CAR_TYPES[type];
@@ -54,8 +56,11 @@ class Car {
   }
   get speed() { return Math.hypot(this.vx, this.vy); }
   repaint(color) { this.color = color; }
-  damage(n) {
+  // (every knock, crash, bullet and blast a car takes is halved, CAR_DMG; a car's health itself is as it always was.
+  // raw: a share of the car's whole health given on purpose (the nuke), not halved)
+  damage(n, raw) {
     if (this.dead || !(n > 0)) return;
+    if (!raw) n *= CAR_DMG;
     if (this.player) n *= 1 - 0.16 * save.armor;
     this.health -= n;
     if (this.health <= 0) { this.health = 0; if (this.fire <= 0) { this.fire = 4.5; if (this.player) toastOnce('Engine on fire. Get out!', 3); } }
@@ -452,6 +457,6 @@ function physicsStep(dt) {
   for (let k = 0; k < n; k++) {
     const c = cars[k];
     for (const p of game.peds) { const hit = carHitsBody(c, p); if (hit) p.knock(c, hit); }
-    if (foot) { const hit = carHitsBody(c, player); if (hit > 90) knockPlayer(c, hit); }
+    if (foot && !(c === player.bailCar && game.time - player.bailT < 1.2)) { const hit = carHitsBody(c, player); if (hit > 90) { if (player.fling) flingHit(hit); else knockPlayer(c, hit); } }
   }
 }

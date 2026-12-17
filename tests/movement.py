@@ -57,6 +57,31 @@ with sync_playwright() as p:
       __ph.toggleVehicle(); return out; }""")
     check(st.get('none') or st['deck'] + 4 < st['eye'] < st['upper'], 'on the lower deck the camera sits between the two decks', st)
 
+    # ---- getting out at any speed: bailing out flings you along the way the car was going ----
+    st = ev("""() => { const W = __ph.world, P = __ph.player, t = [0, 0, 0, 0, 0]; if (P.car) __ph.toggleVehicle();
+      const e = W.edges.find(q => q.kind === 'carriage' && q.len > 2500 && (!q.z || q.z.every(v => Math.abs(v) < 1)));
+      const o = __ph.edgeSample(e, e.len / 2, t), c = new __ph.Car('sedan', o[0], o[1], Math.atan2(o[3], o[2])); c.z = 0; __ph.game.cars.push(c);
+      P.x = c.x; P.y = c.y; P.z = 0; P.down = 0; __ph.toggleVehicle(); if (P.car !== c) return { failed: 'not in the car' };
+      c.vx = o[2] * 420; c.vy = o[3] * 420; __ph.tick(1); const hp = P.hp;
+      __ph.toggleVehicle();
+      const out = { out: !P.car, sp: Math.round(Math.hypot(P.vx, P.vy)), along: +((P.vx * o[2] + P.vy * o[3]) / (Math.hypot(P.vx, P.vy) || 1)).toFixed(2), down: P.down > 0, fling: !!P.fling, carGoes: Math.round(c.speed) };
+      __ph.tick(240); out.after = { sp: Math.round(Math.hypot(P.vx, P.vy)), up: P.down <= 0, hp: P.hp - hp, ran: Math.round(Math.hypot(P.x - o[0], P.y - o[1])) };
+      __ph.game.cars = __ph.game.cars.filter(q => q !== c); return out; }""")
+    check(st.get('out') and st['sp'] > 250 and st['along'] > 0.9 and st['down'] and st['carGoes'] > 250, 'out of a car at speed: thrown along its way, tumbling, the car rolls on', st)
+    check(st.get('after') and st['after']['sp'] < 60 and st['after']['up'] and st['after']['ran'] > 150, 'the tumble slows to a stop and you get up', st)
+    # (thrown into something solid, it stops you and hurts)
+    st = ev("""() => { const W = __ph.world, P = __ph.player, M = Math.round(Math.sqrt(W.tiles.length)), T = 32;
+      // a building's edge with open ground in front of it
+      for (let ty = 200; ty < M - 200; ty += 3) for (let tx = 200; tx < M - 200; tx += 3) {
+        if (W.tiles[ty * M + tx] !== 6) continue; let ok = true; for (let k = 1; k <= 5; k++) if (W.tiles[ty * M + tx - k] === 6 || W.tiles[ty * M + tx - k] === 0) ok = false;
+        if (!ok) continue;
+        P.x = (tx - 3) * T; P.y = (ty + 0.5) * T; P.z = __ph.groundAt(P.x, P.y, 50); P.vz = 0; const hp = P.hp = 100;
+        P.vx = 380; P.vy = 0; P.down = 1.5; P.fling = true; __ph.tick(60);
+        return { hp: P.hp - hp, sp: Math.round(Math.hypot(P.vx, P.vy)), x: Math.round(P.x - tx * T) }; }
+      return { none: true }; }""")
+    check(st.get('none') or (st['hp'] < -5 and st['x'] < 2), 'thrown into a wall, you stop at it and are hurt', st)
+    ev("() => { const P = __ph.player; P.hp = 100; P.down = 0; P.fling = false; P.vx = P.vy = 0; }")
+
     # ---- the rail line's bridges and River des Peres are solid ----
     st = ev("""() => { const F = __ph.FILL, M = F.main, L = M.line; let hi = null, eads = null;
       for (let s = 0; s < L.L; s += 10) { const z = M.zAt(s); if (!hi && z > 30 && !M.hid[Math.round(s / 10)]) hi = { s, z }; }

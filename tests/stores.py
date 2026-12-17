@@ -117,6 +117,16 @@ with sync_playwright() as p:
     check(st['lz'] > st['back'] + 15, 'the store\'s back wall stops a car', st)
     # (it is not reopened while you sit in the bay; leaving it and coming back does)
     check(ev("() => __ph.game.state") == 'play', 'the store stays closed until you drive out and back in')
+    # ---- no need to stop: half a second in the bay at speed opens the store ----
+    ev("""() => { const st = __ph.DEALER.stores.find(s => s.id === 'midtown'), O = __ph.OWN, D = st.D, c = __ph.player.car;
+      const p = O.toMap(st.b, D.bay.x, D.d / 2 + D.lot - 8); c.x = p[0]; c.y = p[1]; c.a = O.heading(st.b, -Math.PI / 2); c.w = 0;
+      c.vx = Math.cos(c.a) * 190; c.vy = Math.sin(c.a) * 190; __ph.DEALER.armed = true; __ph.DEALER.armT = 0; window.__bayV = 0; }""")
+    for _ in range(90):
+        tick(1)
+        if ev("""() => { const st = __ph.DEALER.stores.find(s => s.id === 'midtown'), c = __ph.player.car; if (__ph.DEALER.inBay(st, c.x, c.y, 4)) window.__bayV = Math.max(window.__bayV, c.speed); return __ph.game.state === 'dealer'; }"""): break
+    st = ev("() => ({ state: __ph.game.state, inBayAt: Math.round(window.__bayV) })")
+    check(st['state'] == 'dealer' and st['inBayAt'] > 120, 'driven into the bay at speed, the store opens without stopping', st)
+    page.keyboard.press('Escape'); tick(3)
     err = ev("() => window.__phErr || null")
     check(not err, 'no runtime errors', err)
     print('JS ERRORS', errors[:8])

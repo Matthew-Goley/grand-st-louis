@@ -114,7 +114,8 @@ DEALER.ceil = (x, y) => {
   }
   return 1e9;
 };
-// every frame in play: a car stopped in a bay opens that store (once: drive out and back in to open it again)
+// every frame in play: a car in a bay for half a second, at any speed, opens that store (once: drive out and back in
+// to open it again)
 DEALER.update = dt => {
   const c = player.car;
   if (!c || c.dead || game.fade) { DEALER.bayT = 0; return; }
@@ -123,8 +124,7 @@ DEALER.update = dt => {
   if (!st) { DEALER.bayT = 0; if (DEALER.armT > 0) DEALER.armT -= dt; else DEALER.armed = true; return; }
   if (!DEALER.armed) return;
   if (heatLevel() >= 1) { toastOnce('The store is closed while the police are on you', 4); return; }
-  if (c.speed > 60) { toastOnce('Stop in the bay to shop', 3); DEALER.bayT = 0; return; }
-  DEALER.bayT += dt;
+  DEALER.bayT += dt; // (at any speed: half a second in the bay is enough, and opening the store stops the car)
   if (DEALER.bayT > 0.5) DEALER.open(st, 'car');
 };
 

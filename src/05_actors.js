@@ -251,10 +251,26 @@ function updatePlayerFoot(dt) {
   if (player.chute) { chuteMove(dt); return; } // (gliding under the parachute)
   if (player.down > 0) {
     player.down -= dt;
+    if (player.fling) {
+      // thrown out of a car: sliding and rolling along the road, losing speed slowly; the tumble lasts while you are fast
+      const v = Math.hypot(player.vx, player.vy), k = Math.exp(-dt * (player.z > groundAt(player.x, player.y, player.z + 2) + 1 ? 0.3 : 1.7));
+      player.vx *= k; player.vy *= k;
+      if (v > 60) player.down = Math.max(player.down, 0.35); else player.fling = false;
+      const ex = player.x + player.vx * dt, ey = player.y + player.vy * dt;
+      moveBody(player, player.vx * dt, player.vy * dt, 6);
+      // (pushed back by a wall, a building, a lamp post: the speed that went into it is lost, and hurts)
+      const bx = player.x - ex, by = player.y - ey, bl = Math.hypot(bx, by);
+      if (bl > 0.05) {
+        const nx = bx / bl, ny = by / bl, vin = -(player.vx * nx + player.vy * ny);
+        if (vin > 0) { player.vx = (player.vx + nx * vin) * 0.6; player.vy = (player.vy + ny * vin) * 0.6; flingHit(vin); }
+      }
+      return;
+    }
     const k = Math.max(0, 1 - 4 * dt); player.vx *= k; player.vy *= k;
     moveBody(player, player.vx * dt, player.vy * dt, 6);
     return;
   }
+  player.fling = false;
   let mx = game.fade ? 0 : ctl.mx, my = game.fade ? 0 : ctl.my;
   // the controls are relative to the camera: up walks the way the camera looks, sideways walks across it
   const yaw = camYaw(), fx = Math.cos(yaw), fy = Math.sin(yaw), ux = -my * fx + mx * -fy, uy = -my * fy + mx * fx;
@@ -364,7 +380,7 @@ function knockPlayer(c, imp) {
 function nearestEnterable() {
   let best = null, bd = 34;
   for (const c of game.cars) {
-    if (c.dead || c.z > 0 || c.speed > 120) continue;
+    if (c.dead || Math.abs(c.z - player.z) > 14 || c.speed > 120) continue; // (at your height: up on a deck too)
     const ca = Math.cos(c.a), sa = Math.sin(c.a), dx = player.x - c.x, dy = player.y - c.y;
     if (Math.abs(dx) > 80 || Math.abs(dy) > 80) continue;
     const lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
@@ -390,22 +406,40 @@ function enterCar(c) {
   player.car = c; player.down = 0;
   sfxDoor();
 }
+// getting out. At any speed: above BAIL_SPEED you bail out, thrown out of the door along the way the car is going, and
+// tumble along the road until the speed is spent (bailOut); the car rolls on without you
+const BAIL_SPEED = 70;
 function exitCar() {
   const c = player.car;
   if (!c) return;
-  if (c.speed > 70) { toastOnce('Slow down to get out', 2); return; }
+  const fast = c.speed > BAIL_SPEED;
   const ca = Math.cos(c.a), sa = Math.sin(c.a);
   const cand = [[sa, -ca, c.wid / 2 + 9], [-sa, ca, c.wid / 2 + 9], [ca, sa, c.len / 2 + 9], [-ca, -sa, c.len / 2 + 9]];
   for (const [ux, uy, d] of cand) {
     const x = c.x + ux * d, y = c.y + uy * d;
     if (circleVsTiles(x, y, 6, true, _o, c.z)) continue; // (at the car's height: up on a deck, its parapets)
     player.x = x; player.y = y; player.vx = player.vy = 0; player.dir = c.a; player.z = c.z; player.vz = 0;
-    c.player = false; c.inThr = 0; c.inRev = 0; c.inSteer = 0; c.inBoost = false; c.boosting = false; c.inBrake = 1; c.inHand = false;
+    c.player = false; c.inThr = 0; c.inRev = 0; c.inSteer = 0; c.inBoost = false; c.boosting = false; c.inBrake = fast ? 0 : 1; c.inHand = false;
     player.car = null;
     sfxDoor();
+    if (fast) bailOut(c, ux, uy);
     return;
   }
   toastOnce('No room to get out here', 2);
+}
+// bailing out at speed: you keep most of the car's speed, pushed a little out of the door's side, with a small hop off
+// the seat, and tumble (the knocked-down pose) until it is spent. The faster, the longer the tumble. While thrown
+// (player.fling) you slide along the road losing speed slowly; anything solid you hit stops you, and hurts in
+// proportion to how fast you hit it (flingHit). Your own car cannot run you over for the first moment.
+function bailOut(c, ux, uy) {
+  const sp = c.speed;
+  player.vx = c.vx * 0.82 + ux * 45; player.vy = c.vy * 0.82 + uy * 45; player.vz = 40 + Math.min(70, sp * 0.08);
+  player.down = clamp(0.5 + sp / 420, 0.8, 2.6); player.fling = true; player.bailCar = c; player.bailT = game.time;
+  addShake(Math.min(10, sp / 60)); sfxThud(Math.min(1, 0.3 + sp / 900), player.x, player.y);
+}
+function flingHit(v) {
+  if (v < 110) return;
+  hurtPlayer((v - 110) * 0.25); addShake(Math.min(12, v / 50)); sfxThud(Math.min(1, v / 500), player.x, player.y);
 }
 function toggleVehicle() {
   INT.check();
