@@ -434,7 +434,7 @@ SYNC.claim = (o, why) => {
     for (const k of ['animForce', 'animUp', 'animSpd', 'animK', 'animUpK', 'animProp', 'animDroop']) delete o[k];
     { const dog = o.dog; pedMind(o); o.dog = dog; } // (a character of their own from here; their dog, or none, as they were)
     o.rx = null; o.cross = null; o.rt = null;
-    if (o.state === 'down') o.t = 1.4;
+    if (o.state === 'down') o.t = 0;
     else if (o.state === 'flee') { o.fvx = o.vx || 60; o.fvy = o.vy || 0; o.t = 2; }
     else { o.state = 'return'; o.t = 0; }
   }
@@ -466,14 +466,15 @@ SYNC.kick = () => {
 // a traffic car taken over: the nearest lane going its way, at its height, and a driver to drive it on
 SYNC.lane = c => {
   const W = world, gx = Math.floor(c.x / W.EG), gy = Math.floor(c.y / W.EG), ca = Math.cos(c.a), sa = Math.sin(c.a), q = [0, 0, 0, 0, 0];
-  let best = null, bd = 34;
+  // (out to 90 away: a car taken in the middle of a junction is off every lane, and drives on into the nearest)
+  let best = null, bd = 90;
   for (let cy = gy - 1; cy <= gy + 1; cy++) for (let cx = gx - 1; cx <= gx + 1; cx++) {
     if (cx < 0 || cy < 0 || cx >= W.EGN || cy >= W.EGN) continue;
     for (const id of W.eGrid[cy * W.EGN + cx]) {
       const e = W.edges[id], P = e.pts;
       for (let i = 0; i + 1 < P.length; i++) {
         const [d, t] = segDist(c.x, c.y, P[i][0], P[i][1], P[i + 1][0], P[i + 1][1]);
-        if (d > e.lanes * e.laneW + 30) continue;
+        if (d > e.lanes * e.laneW + 90) continue;
         const s = e.cum[i] + (e.cum[i + 1] - e.cum[i]) * t;
         edgeSample(e, s, q);
         if (Math.abs(q[4] - c.z) > 10) continue;
@@ -647,7 +648,7 @@ SYNC.collide = (cars, foot) => {
 // traffic looking ahead (scanAhead's test) sees the mirrors and the other players on foot too
 SYNC.scan = test => {
   for (const o of SYNC.carArr) if (o.z < 20) test(o.x, o.y, o.wid * 0.5 + 4, o.net && (o.net.f & CF.drv) ? 'player' : 'car');
-  for (const p of SYNC.pedArr) if (p.state !== 'flee') test(p.x, p.y, 6, 'ped');
+  for (const p of SYNC.pedArr) if (p.state !== 'flee' && p.state !== 'down') test(p.x, p.y, 6, 'ped');
   for (const o of SYNC.rps.values()) if (!o.car && !o.plane && !(o.f & MF.inside)) test(o.x, o.y, 6, 'player');
 };
 // the other players on foot, as targets and for shots (not inside, not in a vehicle)

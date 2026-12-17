@@ -388,7 +388,7 @@ CIVIC.board = (c, st) => {
   const ca = Math.cos(c.a), sa = Math.sin(c.a), dx = c.x + ca * c.len * 0.36 + st.rx * (c.wid / 2 + 6), dy = c.y + sa * c.len * 0.36 + st.ry * (c.wid / 2 + 6);
   for (const p of game.peds) if (p.stop === st && p.state === 'busstop') { p.state = 'board'; p.bus = c; p.door = [dx, dy]; }
   const n = Math.random() < 0.6 ? 1 + (Math.random() < 0.35 ? 1 : 0) : 0;
-  for (let k = 0; k < n && game.peds.length < game.pedTarget + 8; k++) {
+  for (let k = 0; k < n && livingPeds() < game.pedTarget + 8; k++) {
     const p = new Ped(clamp(Math.floor(st.x / T), 0, MAP - 1), clamp(Math.floor(st.y / T), 0, MAP - 1));
     p.x = dx + st.rx * 4 - ca * k * 8; p.y = dy + st.ry * 4 - sa * k * 8; p.state = 'alight'; p.t = 1.2; p.dir = Math.atan2(st.ry, st.rx);
     game.peds.push(p); CIVIC.alighted++;
@@ -505,7 +505,7 @@ function civicSpawn(doBus, doStop, doSt, F) {
     let made = 0;
     for (const st of CIVIC.stops) {
       if (made >= 3) break;
-      if (Math.abs(st.x - fx) > R || Math.abs(st.y - fy) > R || (waiting.get(st) || 0) >= st.want || game.peds.length >= game.pedTarget + 10 || ruinDead(st.x, st.y)) continue;
+      if (Math.abs(st.x - fx) > R || Math.abs(st.y - fy) > R || (waiting.get(st) || 0) >= st.want || livingPeds() >= game.pedTarget + 10 || ruinDead(st.x, st.y)) continue;
       if (game.state === 'play' && onScreen(st.x, st.y, 40) && st.seen) continue;
       st.seen = true;
       const n = waiting.get(st) || 0, p = new Ped(clamp(Math.floor(st.x / T), 0, MAP - 1), clamp(Math.floor(st.y / T), 0, MAP - 1));
@@ -523,7 +523,7 @@ function civicSpawn(doBus, doStop, doSt, F) {
     for (const st of world.stations) {
       const d = Math.hypot(st.x - PP.x, st.y - PP.y);
       if (d > viewR() + 600 || ruinDead(st.x, st.y)) continue; // (nobody posted at a station a nuke has wrecked)
-      st.cops = st.cops.filter(p => game.peds.includes(p));
+      st.cops = st.cops.filter(p => game.peds.includes(p) && p.state !== 'down'); // (one knocked out is replaced)
       if (st.cops.length < 2 && (d > 600 || !onScreen(st.door[0], st.door[1], 30)) && heat < 1) {
         const b = st.b, fx2 = -b.sa * Math.sign(b.front[0] * -b.sa + b.front[1] * b.ca), fy2 = b.ca * Math.sign(b.front[0] * -b.sa + b.front[1] * b.ca), side = st.cops.length ? -1 : 1;
         const p = new StationCop(st.door[0] + b.ca * side * 22 - fx2 * 6, st.door[1] + b.sa * side * 22 - fy2 * 6, st, Math.atan2(fy2, fx2));

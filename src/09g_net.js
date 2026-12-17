@@ -120,6 +120,7 @@ const NET = {
   on: false, host: false, code: '', uid: '', slot: 0, name: '', info: null, phase: '', streams: [],
   sendT: 0, worldT: 0, beatT: 0, failT: 0, sent: 0, got: 0, bytes: 0, busyP: false, busyW: false, lastOk: 0, synced: false, syncT: 0,
   peers: new Map(), // uid -> { uid, off, seen, ev (the last event number handled) }
+  firstSeen: new Map(), // uid -> when this tab first saw them in the lobby's list
 };
 const NET_CODE_CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 NET.lobby = () => 'lobbies/' + NET.code;
@@ -196,6 +197,7 @@ NET.onInfo = (kind, path, data) => {
     for (const [u, n] of names) if (!NET.known.has(u)) toast(n + ' joined', 3);
     for (const [u, n] of NET.known) if (!names.has(u)) { toast(n + ' left', 3); SYNC.dropPeer(u); }
   }
+  if (NET.known) for (const u of NET.known.keys()) if (!names.has(u)) NET.firstSeen.delete(u); // (back later: timed afresh)
   NET.known = names;
   if (I.state === 'play' && !NET.on) NET.begin();
   if (!NET.on) renderLobby();
@@ -290,7 +292,9 @@ NET.tick = dt => {
     const pl = (NET.info && NET.info.pl) || {};
     for (const u in pl) {
       if (u === NET.uid) continue;
-      const P = NET.peers.get(u), quiet = now - (P ? P.seen : NET.watchT);
+      // (someone who has sent nothing yet is timed from when they first showed up in the list, not from when we did)
+      const first = NET.firstSeen.get(u) || (NET.firstSeen.set(u, now), now);
+      const P = NET.peers.get(u), quiet = now - (P ? P.seen : Math.max(first, NET.watchT));
       if (quiet < NET_QUIET) continue;
       if (NET.host) { FB.del(NET.lobby() + '/i/pl/' + u).catch(() => {}); FB.del(NET.lobby() + '/p/' + u).catch(() => {}); NET.peers.delete(u); }
       else if (NET.info && u === NET.info.host && now - NET.lastOk < 4000) NET.fail('Lost the host');

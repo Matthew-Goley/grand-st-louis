@@ -81,10 +81,11 @@ class Ped {
         break;
       }
       case 'down': {
+        // knocked out for good: they slide to a stop where they fell and stay there (the owner's choice; manageWorld
+        // puts them away while nobody is near and lays them back down when someone comes again)
         const k = Math.max(0, 1 - 3.5 * dt);
         this.vx *= k; this.vy *= k; this.dir += this.spin * dt; this.spin *= k;
-        moveBody(this, this.vx * dt, this.vy * dt, 5);
-        if (this.t <= 0) { this.state = 'idle'; this.scare(PP.x, PP.y, 3); this.say = 1.6; this.sayText = pick(['Ow!', 'Seriously?', 'My back!']); }
+        if (this.vx * this.vx + this.vy * this.vy > 0.01) moveBody(this, this.vx * dt, this.vy * dt, 5);
         break;
       }
       default: this.vx = this.vy = 0;
@@ -153,10 +154,10 @@ class CopPed extends Ped {
     if (this.say > 0) this.say -= dt;
     this.t -= dt;
     if (this.state === 'down') {
+      // (an officer knocked out stays down for good too)
       const k = Math.max(0, 1 - 3.5 * dt);
       this.vx *= k; this.vy *= k; this.dir += this.spin * dt; this.spin *= k;
-      moveBody(this, this.vx * dt, this.vy * dt, 5);
-      if (this.t <= 0) { this.state = 'chase'; this.say = 1.2; this.sayText = pick(['Freeze!', 'Stop right there!']); }
+      if (this.vx * this.vx + this.vy * this.vy > 0.01) moveBody(this, this.vx * dt, this.vy * dt, 5);
       return;
     }
     if (game.heat < 1 || game.fade || game.state !== 'play') { this.vx = this.vy = 0; this.state = 'idle'; return; }
@@ -662,7 +663,7 @@ function scanAhead(c, inTurn) {
     if (gap < best) { best = gap; scanWho = w; }
   };
   for (const o of game.cars) if (o !== c && o.z < 20) test(o.x, o.y, o.wid * 0.5 + 4, o.player ? 'player' : 'car');
-  for (const p of game.peds) if (p.state !== 'flee') test(p.x, p.y, 6, 'ped');
+  for (const p of game.peds) if (p.state !== 'flee' && p.state !== 'down') test(p.x, p.y, 6, 'ped'); // (not someone lying in the road: they are driven over)
   if (!player.car && !player.plane && game.state !== 'title') test(player.x, player.y, 6, 'player');
   if (NET.on) SYNC.scan(test); // (online: other players, their cars, and the host's city's copies, 09h_sync.js)
   return best;

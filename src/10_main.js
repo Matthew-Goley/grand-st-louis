@@ -5,7 +5,7 @@
 const SUNSET_HOUR = 17.95, START_HOUR = 17.4, DAY_MINUTES = 24;
 const CYCLE = { run: true, speed: 1 };
 const game = {
-  state: 'title', mode: 'sandbox', time: 0, cars: [], peds: [], markers: [], decals: [], job: null,
+  state: 'title', mode: 'sandbox', time: 0, cars: [], peds: [], bodies: [], markers: [], decals: [], job: null,
   heat: 0, lastSeen: -99, seen: false, seenNow: false, arrest: 0, boost: 1, clock: 17.95, sky: null,
   policeT: 0, mgrT: 0, flowT: 0, markerT: 0, saveT: 10, tipT: 2, shopArmed: false, fade: null, jump: null,
   attract: { car: null }, trafficTarget: 32, pedTarget: 52, fx: 0, fy: 0,

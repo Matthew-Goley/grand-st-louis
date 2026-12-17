@@ -222,7 +222,7 @@ function buildPedMesh(wpn, inst) {
 }
 
 // ---------- drawing everyone ----------
-const PED_MAX = 180, PED_F = 40;
+const PED_MAX = 300, PED_F = 40; // (room for the people knocked out lying about, as well as the crowd)
 // the crowbar Renny pries bricks with in Story (09f_mission1.js): drawn as the player's weapon while player.tool is 'bar'
 const PED_BAR = { bar: true, len: 13, col: '#8d2219', tc: '#3b3d42' };
 function pedGLInit() {

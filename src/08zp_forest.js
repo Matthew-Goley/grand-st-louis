@@ -746,14 +746,14 @@ FP.near = function () {
   if (!FP.inPark(PP.x, PP.y, 900)) return;
   let n = 0, jog = 0;
   for (const p of game.peds) {
-    if (p.cop || !FP.inPark(p.x, p.y)) continue;
+    if (p.cop || p.state === 'down' || !FP.inPark(p.x, p.y)) continue;
     n++;
     if (!p.fpSeen) { p.fpSeen = true; if (Math.random() < 0.34 && p.state === 'walk') { p.spd = rr(64, 82); p.jogger = true; } }
     if (p.jogger) jog++;
   }
   FP.joggers = jog;
   // (more people on the paths near you, put where nobody is looking)
-  for (let k = 0; k < 3 && n < 26 && game.peds.length < game.pedTarget + 20; k++) {
+  for (let k = 0; k < 3 && n < 26 && livingPeds() < game.pedTarget + 20; k++) {
     const path = FP.paths[Math.floor(Math.random() * FP.paths.length)], q = path.pts[Math.floor(Math.random() * path.pts.length)];
     if (path.kind === 'cart' || Math.hypot(q[0] - PP.x, q[1] - PP.y) > pedR() + 300 || onScreen(q[0], q[1], 40) || ruinDead(q[0], q[1])) continue;
     const tx = Math.floor(q[0] / T), ty = Math.floor(q[1] / T);

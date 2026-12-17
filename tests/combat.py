@@ -120,7 +120,13 @@ with sync_playwright() as p:
     page.screenshot(path=OUT + '40_foot_shot.png')
     # step the game by hand (8 s of game time), so a slow test machine cannot run out the clock
     for _ in range(48): ev("() => __ph.tick(10)")
-    check(ev("() => __tgt.state !== 'down'"), 'the pedestrian gets back up')
+    check(ev("() => __tgt.state === 'down'"), 'the pedestrian stays down for good')
+    # (going far away puts them away; coming back lays them down again where they fell, and traffic drives over them)
+    r = ev("""() => { const P = __ph.player, G = __ph.game, x0 = P.x, y0 = P.y, b = [__tgt.x, __tgt.y];
+      P.x += 4500; for (let k = 0; k < 12; k++) __ph.tick(10); const away = G.bodies.includes(__tgt) && !G.peds.includes(__tgt);
+      P.x = x0; P.y = y0; for (let k = 0; k < 12; k++) __ph.tick(10); const back = G.peds.includes(__tgt) && __tgt.state === 'down';
+      return { away, back, moved: Math.round(Math.hypot(__tgt.x - b[0], __tgt.y - b[1])), hit: __ph.carHitsBody ? 1 : 0 }; }""")
+    check(r['away'] and r['back'] and r['moved'] < 2, 'away from them they are put away, and back again they lie where they fell (%s)' % r)
 
     # ---- SMG crate ----
     print('before smg', ev("() => ({ fade: __ph.game.fade && __ph.game.fade.title, down: __ph.player.down, police: __ph.game.cars.filter(c => c.ai && c.ai.constructor.name === 'PoliceAI').length })"))

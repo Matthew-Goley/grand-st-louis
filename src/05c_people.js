@@ -127,7 +127,7 @@ function pedPay(p) {
 // ---------- moving people who are reacting (from Ped.update, 120 times a second) ----------
 function pedReact(p, dt) {
   const r = p.rx;
-  if (p.state === 'down') { p.rx = null; return false; } // knocked over: they get up and run off as usual
+  if (p.state === 'down') { p.rx = null; return false; } // knocked out: that is the end of it
   if (p.state !== 'react') { p.rx = null; return false; } // something else took over (scared off by a crash)
   r.t += dt;
   const dx = PP.x - p.x, dy = PP.y - p.y, d = Math.hypot(dx, dy) || 1, face = Math.atan2(dy, dx);
@@ -368,7 +368,7 @@ function animChoose(o, a, v, dt) {
   if (o === player) return animPlayer(a, v, dt);
   const spd = Math.hypot(o.vx, o.vy), r = o.rx;
   a.spd = spd;
-  if (o.state === 'down') { if (a.clip !== 'down') o.face = Math.random() < 0.3; a.want = 'down'; a.k = o.face ? 1 : 0; a.up = o.t < 1.1 ? 1 - o.t / 1.1 : 0; return; }
+  if (o.state === 'down') { if (a.clip !== 'down') o.face = Math.random() < 0.3; a.want = 'down'; a.k = o.face ? 1 : 0; a.up = 0; return; } // (down for good: they never get up)
   if (o.cop) {
     const d = Math.hypot(PP.x - o.x, PP.y - o.y);
     a.want = spd > 4 ? 'move' : 'idle';

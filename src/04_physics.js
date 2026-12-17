@@ -411,6 +411,7 @@ function carCar(c1, c2) {
 // pushes a walking body out of a car; returns impact speed when it gets knocked over
 function carHitsBody(c, p) {
   if (c.z > 18 || Math.abs(c.z - (p.z || 0)) > 18) return 0; // (or in a tunnel under them)
+  if (p.state === 'down') return 0; // (someone knocked out, lying in the road: driven over, not shoved along)
   const dx = p.x - c.x, dy = p.y - c.y;
   const reach = c.len / 2 + 18;
   if (Math.abs(dx) > reach || Math.abs(dy) > reach) return 0;

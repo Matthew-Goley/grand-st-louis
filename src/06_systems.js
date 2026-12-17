@@ -242,6 +242,10 @@ function spawnPed(fx, fy, anywhere) {
 // Online (09h_sync.js) the host spawns round every player, not only round itself: each player in turn is the focus,
 // and "out of sight" means nobody's camera sees it (SEE); what goes away must be far from everyone and seen by nobody.
 // Everyone else spawns nothing of the city (it comes from the host) and only clears away what is their own.
+// people knocked out lie where they fell for good (Ped.update's 'down'); the crowd round you is counted without them,
+// and at most BODIES_MAX are kept put away while nobody is near (game.bodies), the oldest going first past that
+const BODIES_MAX = 400;
+const livingPeds = () => { let n = 0; for (const p of game.peds) if (p.state !== 'down') n++; return n; };
 function manageWorld(dt) {
   game.mgrT -= dt;
   if (game.mgrT > 0) return;
@@ -278,13 +282,19 @@ function manageWorld(dt) {
   }
   for (let k = game.peds.length - 1; k >= 0; k--) {
     const p = game.peds[k];
-    if ((far(p.x, p.y) > pedR() + 650 || p.state === 'lost') && !seen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
+    if ((far(p.x, p.y) > pedR() + 650 || p.state === 'lost') && !seen(p.x, p.y, 60)) {
+      // (someone knocked out is put away, not forgotten: laid back down where they fell when someone comes near)
+      if (p.state === 'down') { game.bodies.push(p); if (game.bodies.length > BODIES_MAX) game.bodies.shift(); }
+      game.peds.splice(k, 1); continue;
+    }
+    if (p.state === 'down') continue; // (and they stay put even in a nuke's dead zone)
     // nobody stays in a nuke's dead zone (08zo_ruin.js): out of sight they are gone, in sight they run from it
     if (!(p instanceof CopPed) && ruinDead(p.x, p.y, true)) {
       if (!seen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
       if (p.state === 'walk' || p.state === 'idle' || p.state === 'busstop') { const S = RUIN.sites.reduce((a, b) => Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a); p.scare(S.x, S.y, rr(8, 12)); }
     }
   }
+  for (let k = game.bodies.length - 1; k >= 0; k--) { const b = game.bodies[k]; if (far(b.x, b.y) < pedR() + 500) { game.bodies.splice(k, 1); game.peds.push(b); } }
   if (spawner) for (const F of net ? SYNC.foci() : [null]) {
     const spawn = () => {
       const fx = game.fx, fy = game.fy;
@@ -305,7 +315,7 @@ function manageWorld(dt) {
       if (net) traffic = SYNC.countNear(fx, fy, viewR() + 700, game.cars.filter(c => c.ai instanceof TrafficAI), SYNC.carArr.filter(c => c.net.f & CF.tr));
       else for (const c of game.cars) if (c.ai instanceof TrafficAI) traffic++;
       for (let n = 0; n < 2 && traffic < game.trafficTarget; n++) if (spawnTraffic(fx, fy)) traffic++;
-      const peds = net ? SYNC.countNear(fx, fy, pedR() + 650, game.peds, SYNC.pedArr) : game.peds.length;
+      const peds = net ? SYNC.countNear(fx, fy, pedR() + 650, game.peds.filter(p => p.state !== 'down'), SYNC.pedArr.filter(p => p.state !== 'down')) : livingPeds();
       for (let n = 0, m = peds; n < 3 && m < game.pedTarget; n++) if (spawnPed(fx, fy, false)) m++;
     };
     if (F) SYNC.withFocus(F, spawn); else spawn();
@@ -554,7 +564,7 @@ function clearPolice() {
   game.heat = 0; game.arrest = 0; heli.on = false;
   Object.assign(game.disp, { eta: -1, nextT: 0, backupT: 0, heliT: -1, chasing: 0, freshT: 0, sent: 0, lvl: 0, pullT: 0 });
   for (let k = game.cars.length - 1; k >= 0; k--) { const c = game.cars[k]; if (c.ai instanceof PoliceAI && !c.player) game.cars.splice(k, 1); }
-  for (let k = game.peds.length - 1; k >= 0; k--) if (game.peds[k].cop) game.peds.splice(k, 1);
+  for (let k = game.peds.length - 1; k >= 0; k--) if (game.peds[k].cop && game.peds[k].state !== 'down') game.peds.splice(k, 1); // (officers knocked out stay where they lie)
 }
 // (a hospital or station a nuke has wrecked is passed over: ruinDead, 08zo_ruin.js)
 const nearestPlace = list => { let best = list[0], bd = 1e18; for (const p of list) { const d = Math.hypot(p.x - PP.x, p.y - PP.y) + (ruinDead(p.x, p.y) ? 1e9 : 0); if (d < bd) { bd = d; best = p; } } return best; };

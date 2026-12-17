@@ -5249,6 +5249,7 @@ function carCar(c1, c2) {
 // pushes a walking body out of a car; returns impact speed when it gets knocked over
 function carHitsBody(c, p) {
   if (c.z > 18 || Math.abs(c.z - (p.z || 0)) > 18) return 0; // (or in a tunnel under them)
+  if (p.state === 'down') return 0; // (someone knocked out, lying in the road: driven over, not shoved along)
   const dx = p.x - c.x, dy = p.y - c.y;
   const reach = c.len / 2 + 18;
   if (Math.abs(dx) > reach || Math.abs(dy) > reach) return 0;
@@ -5384,10 +5385,11 @@ class Ped {
         break;
       }
       case 'down': {
+        // knocked out for good: they slide to a stop where they fell and stay there (the owner's choice; manageWorld
+        // puts them away while nobody is near and lays them back down when someone comes again)
         const k = Math.max(0, 1 - 3.5 * dt);
         this.vx *= k; this.vy *= k; this.dir += this.spin * dt; this.spin *= k;
-        moveBody(this, this.vx * dt, this.vy * dt, 5);
-        if (this.t <= 0) { this.state = 'idle'; this.scare(PP.x, PP.y, 3); this.say = 1.6; this.sayText = pick(['Ow!', 'Seriously?', 'My back!']); }
+        if (this.vx * this.vx + this.vy * this.vy > 0.01) moveBody(this, this.vx * dt, this.vy * dt, 5);
         break;
       }
       default: this.vx = this.vy = 0;
@@ -5456,10 +5458,10 @@ class CopPed extends Ped {
     if (this.say > 0) this.say -= dt;
     this.t -= dt;
     if (this.state === 'down') {
+      // (an officer knocked out stays down for good too)
       const k = Math.max(0, 1 - 3.5 * dt);
       this.vx *= k; this.vy *= k; this.dir += this.spin * dt; this.spin *= k;
-      moveBody(this, this.vx * dt, this.vy * dt, 5);
-      if (this.t <= 0) { this.state = 'chase'; this.say = 1.2; this.sayText = pick(['Freeze!', 'Stop right there!']); }
+      if (this.vx * this.vx + this.vy * this.vy > 0.01) moveBody(this, this.vx * dt, this.vy * dt, 5);
       return;
     }
     if (game.heat < 1 || game.fade || game.state !== 'play') { this.vx = this.vy = 0; this.state = 'idle'; return; }
@@ -5965,7 +5967,7 @@ function scanAhead(c, inTurn) {
     if (gap < best) { best = gap; scanWho = w; }
   };
   for (const o of game.cars) if (o !== c && o.z < 20) test(o.x, o.y, o.wid * 0.5 + 4, o.player ? 'player' : 'car');
-  for (const p of game.peds) if (p.state !== 'flee') test(p.x, p.y, 6, 'ped');
+  for (const p of game.peds) if (p.state !== 'flee' && p.state !== 'down') test(p.x, p.y, 6, 'ped'); // (not someone lying in the road: they are driven over)
   if (!player.car && !player.plane && game.state !== 'title') test(player.x, player.y, 6, 'player');
   if (NET.on) SYNC.scan(test); // (online: other players, their cars, and the host's city's copies, 09h_sync.js)
   return best;
@@ -6877,7 +6879,7 @@ function pedPay(p) {
 // ---------- moving people who are reacting (from Ped.update, 120 times a second) ----------
 function pedReact(p, dt) {
   const r = p.rx;
-  if (p.state === 'down') { p.rx = null; return false; } // knocked over: they get up and run off as usual
+  if (p.state === 'down') { p.rx = null; return false; } // knocked out: that is the end of it
   if (p.state !== 'react') { p.rx = null; return false; } // something else took over (scared off by a crash)
   r.t += dt;
   const dx = PP.x - p.x, dy = PP.y - p.y, d = Math.hypot(dx, dy) || 1, face = Math.atan2(dy, dx);
@@ -7118,7 +7120,7 @@ function animChoose(o, a, v, dt) {
   if (o === player) return animPlayer(a, v, dt);
   const spd = Math.hypot(o.vx, o.vy), r = o.rx;
   a.spd = spd;
-  if (o.state === 'down') { if (a.clip !== 'down') o.face = Math.random() < 0.3; a.want = 'down'; a.k = o.face ? 1 : 0; a.up = o.t < 1.1 ? 1 - o.t / 1.1 : 0; return; }
+  if (o.state === 'down') { if (a.clip !== 'down') o.face = Math.random() < 0.3; a.want = 'down'; a.k = o.face ? 1 : 0; a.up = 0; return; } // (down for good: they never get up)
   if (o.cop) {
     const d = Math.hypot(PP.x - o.x, PP.y - o.y);
     a.want = spd > 4 ? 'move' : 'idle';
@@ -7428,6 +7430,10 @@ function spawnPed(fx, fy, anywhere) {
 // Online (09h_sync.js) the host spawns round every player, not only round itself: each player in turn is the focus,
 // and "out of sight" means nobody's camera sees it (SEE); what goes away must be far from everyone and seen by nobody.
 // Everyone else spawns nothing of the city (it comes from the host) and only clears away what is their own.
+// people knocked out lie where they fell for good (Ped.update's 'down'); the crowd round you is counted without them,
+// and at most BODIES_MAX are kept put away while nobody is near (game.bodies), the oldest going first past that
+const BODIES_MAX = 400;
+const livingPeds = () => { let n = 0; for (const p of game.peds) if (p.state !== 'down') n++; return n; };
 function manageWorld(dt) {
   game.mgrT -= dt;
   if (game.mgrT > 0) return;
@@ -7464,13 +7470,19 @@ function manageWorld(dt) {
   }
   for (let k = game.peds.length - 1; k >= 0; k--) {
     const p = game.peds[k];
-    if ((far(p.x, p.y) > pedR() + 650 || p.state === 'lost') && !seen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
+    if ((far(p.x, p.y) > pedR() + 650 || p.state === 'lost') && !seen(p.x, p.y, 60)) {
+      // (someone knocked out is put away, not forgotten: laid back down where they fell when someone comes near)
+      if (p.state === 'down') { game.bodies.push(p); if (game.bodies.length > BODIES_MAX) game.bodies.shift(); }
+      game.peds.splice(k, 1); continue;
+    }
+    if (p.state === 'down') continue; // (and they stay put even in a nuke's dead zone)
     // nobody stays in a nuke's dead zone (08zo_ruin.js): out of sight they are gone, in sight they run from it
     if (!(p instanceof CopPed) && ruinDead(p.x, p.y, true)) {
       if (!seen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
       if (p.state === 'walk' || p.state === 'idle' || p.state === 'busstop') { const S = RUIN.sites.reduce((a, b) => Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a); p.scare(S.x, S.y, rr(8, 12)); }
     }
   }
+  for (let k = game.bodies.length - 1; k >= 0; k--) { const b = game.bodies[k]; if (far(b.x, b.y) < pedR() + 500) { game.bodies.splice(k, 1); game.peds.push(b); } }
   if (spawner) for (const F of net ? SYNC.foci() : [null]) {
     const spawn = () => {
       const fx = game.fx, fy = game.fy;
@@ -7491,7 +7503,7 @@ function manageWorld(dt) {
       if (net) traffic = SYNC.countNear(fx, fy, viewR() + 700, game.cars.filter(c => c.ai instanceof TrafficAI), SYNC.carArr.filter(c => c.net.f & CF.tr));
       else for (const c of game.cars) if (c.ai instanceof TrafficAI) traffic++;
       for (let n = 0; n < 2 && traffic < game.trafficTarget; n++) if (spawnTraffic(fx, fy)) traffic++;
-      const peds = net ? SYNC.countNear(fx, fy, pedR() + 650, game.peds, SYNC.pedArr) : game.peds.length;
+      const peds = net ? SYNC.countNear(fx, fy, pedR() + 650, game.peds.filter(p => p.state !== 'down'), SYNC.pedArr.filter(p => p.state !== 'down')) : livingPeds();
       for (let n = 0, m = peds; n < 3 && m < game.pedTarget; n++) if (spawnPed(fx, fy, false)) m++;
     };
     if (F) SYNC.withFocus(F, spawn); else spawn();
@@ -7740,7 +7752,7 @@ function clearPolice() {
   game.heat = 0; game.arrest = 0; heli.on = false;
   Object.assign(game.disp, { eta: -1, nextT: 0, backupT: 0, heliT: -1, chasing: 0, freshT: 0, sent: 0, lvl: 0, pullT: 0 });
   for (let k = game.cars.length - 1; k >= 0; k--) { const c = game.cars[k]; if (c.ai instanceof PoliceAI && !c.player) game.cars.splice(k, 1); }
-  for (let k = game.peds.length - 1; k >= 0; k--) if (game.peds[k].cop) game.peds.splice(k, 1);
+  for (let k = game.peds.length - 1; k >= 0; k--) if (game.peds[k].cop && game.peds[k].state !== 'down') game.peds.splice(k, 1); // (officers knocked out stay where they lie)
 }
 // (a hospital or station a nuke has wrecked is passed over: ruinDead, 08zo_ruin.js)
 const nearestPlace = list => { let best = list[0], bd = 1e18; for (const p of list) { const d = Math.hypot(p.x - PP.x, p.y - PP.y) + (ruinDead(p.x, p.y) ? 1e9 : 0); if (d < bd) { bd = d; best = p; } } return best; };
@@ -21219,7 +21231,7 @@ CIVIC.board = (c, st) => {
   const ca = Math.cos(c.a), sa = Math.sin(c.a), dx = c.x + ca * c.len * 0.36 + st.rx * (c.wid / 2 + 6), dy = c.y + sa * c.len * 0.36 + st.ry * (c.wid / 2 + 6);
   for (const p of game.peds) if (p.stop === st && p.state === 'busstop') { p.state = 'board'; p.bus = c; p.door = [dx, dy]; }
   const n = Math.random() < 0.6 ? 1 + (Math.random() < 0.35 ? 1 : 0) : 0;
-  for (let k = 0; k < n && game.peds.length < game.pedTarget + 8; k++) {
+  for (let k = 0; k < n && livingPeds() < game.pedTarget + 8; k++) {
     const p = new Ped(clamp(Math.floor(st.x / T), 0, MAP - 1), clamp(Math.floor(st.y / T), 0, MAP - 1));
     p.x = dx + st.rx * 4 - ca * k * 8; p.y = dy + st.ry * 4 - sa * k * 8; p.state = 'alight'; p.t = 1.2; p.dir = Math.atan2(st.ry, st.rx);
     game.peds.push(p); CIVIC.alighted++;
@@ -21336,7 +21348,7 @@ function civicSpawn(doBus, doStop, doSt, F) {
     let made = 0;
     for (const st of CIVIC.stops) {
       if (made >= 3) break;
-      if (Math.abs(st.x - fx) > R || Math.abs(st.y - fy) > R || (waiting.get(st) || 0) >= st.want || game.peds.length >= game.pedTarget + 10 || ruinDead(st.x, st.y)) continue;
+      if (Math.abs(st.x - fx) > R || Math.abs(st.y - fy) > R || (waiting.get(st) || 0) >= st.want || livingPeds() >= game.pedTarget + 10 || ruinDead(st.x, st.y)) continue;
       if (game.state === 'play' && onScreen(st.x, st.y, 40) && st.seen) continue;
       st.seen = true;
       const n = waiting.get(st) || 0, p = new Ped(clamp(Math.floor(st.x / T), 0, MAP - 1), clamp(Math.floor(st.y / T), 0, MAP - 1));
@@ -21354,7 +21366,7 @@ function civicSpawn(doBus, doStop, doSt, F) {
     for (const st of world.stations) {
       const d = Math.hypot(st.x - PP.x, st.y - PP.y);
       if (d > viewR() + 600 || ruinDead(st.x, st.y)) continue; // (nobody posted at a station a nuke has wrecked)
-      st.cops = st.cops.filter(p => game.peds.includes(p));
+      st.cops = st.cops.filter(p => game.peds.includes(p) && p.state !== 'down'); // (one knocked out is replaced)
       if (st.cops.length < 2 && (d > 600 || !onScreen(st.door[0], st.door[1], 30)) && heat < 1) {
         const b = st.b, fx2 = -b.sa * Math.sign(b.front[0] * -b.sa + b.front[1] * b.ca), fy2 = b.ca * Math.sign(b.front[0] * -b.sa + b.front[1] * b.ca), side = st.cops.length ? -1 : 1;
         const p = new StationCop(st.door[0] + b.ca * side * 22 - fx2 * 6, st.door[1] + b.sa * side * 22 - fy2 * 6, st, Math.atan2(fy2, fx2));
@@ -43005,14 +43017,14 @@ FP.near = function () {
   if (!FP.inPark(PP.x, PP.y, 900)) return;
   let n = 0, jog = 0;
   for (const p of game.peds) {
-    if (p.cop || !FP.inPark(p.x, p.y)) continue;
+    if (p.cop || p.state === 'down' || !FP.inPark(p.x, p.y)) continue;
     n++;
     if (!p.fpSeen) { p.fpSeen = true; if (Math.random() < 0.34 && p.state === 'walk') { p.spd = rr(64, 82); p.jogger = true; } }
     if (p.jogger) jog++;
   }
   FP.joggers = jog;
   // (more people on the paths near you, put where nobody is looking)
-  for (let k = 0; k < 3 && n < 26 && game.peds.length < game.pedTarget + 20; k++) {
+  for (let k = 0; k < 3 && n < 26 && livingPeds() < game.pedTarget + 20; k++) {
     const path = FP.paths[Math.floor(Math.random() * FP.paths.length)], q = path.pts[Math.floor(Math.random() * path.pts.length)];
     if (path.kind === 'cart' || Math.hypot(q[0] - PP.x, q[1] - PP.y) > pedR() + 300 || onScreen(q[0], q[1], 40) || ruinDead(q[0], q[1])) continue;
     const tx = Math.floor(q[0] / T), ty = Math.floor(q[1] / T);
@@ -46816,7 +46828,7 @@ function buildPedMesh(wpn, inst) {
 }
 
 // ---------- drawing everyone ----------
-const PED_MAX = 180, PED_F = 40;
+const PED_MAX = 300, PED_F = 40; // (room for the people knocked out lying about, as well as the crowd)
 // the crowbar Renny pries bricks with in Story (09f_mission1.js): drawn as the player's weapon while player.tool is 'bar'
 const PED_BAR = { bar: true, len: 13, col: '#8d2219', tc: '#3b3d42' };
 function pedGLInit() {
@@ -51601,6 +51613,7 @@ const NET = {
   on: false, host: false, code: '', uid: '', slot: 0, name: '', info: null, phase: '', streams: [],
   sendT: 0, worldT: 0, beatT: 0, failT: 0, sent: 0, got: 0, bytes: 0, busyP: false, busyW: false, lastOk: 0, synced: false, syncT: 0,
   peers: new Map(), // uid -> { uid, off, seen, ev (the last event number handled) }
+  firstSeen: new Map(), // uid -> when this tab first saw them in the lobby's list
 };
 const NET_CODE_CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 NET.lobby = () => 'lobbies/' + NET.code;
@@ -51677,6 +51690,7 @@ NET.onInfo = (kind, path, data) => {
     for (const [u, n] of names) if (!NET.known.has(u)) toast(n + ' joined', 3);
     for (const [u, n] of NET.known) if (!names.has(u)) { toast(n + ' left', 3); SYNC.dropPeer(u); }
   }
+  if (NET.known) for (const u of NET.known.keys()) if (!names.has(u)) NET.firstSeen.delete(u); // (back later: timed afresh)
   NET.known = names;
   if (I.state === 'play' && !NET.on) NET.begin();
   if (!NET.on) renderLobby();
@@ -51771,7 +51785,9 @@ NET.tick = dt => {
     const pl = (NET.info && NET.info.pl) || {};
     for (const u in pl) {
       if (u === NET.uid) continue;
-      const P = NET.peers.get(u), quiet = now - (P ? P.seen : NET.watchT);
+      // (someone who has sent nothing yet is timed from when they first showed up in the list, not from when we did)
+      const first = NET.firstSeen.get(u) || (NET.firstSeen.set(u, now), now);
+      const P = NET.peers.get(u), quiet = now - (P ? P.seen : Math.max(first, NET.watchT));
       if (quiet < NET_QUIET) continue;
       if (NET.host) { FB.del(NET.lobby() + '/i/pl/' + u).catch(() => {}); FB.del(NET.lobby() + '/p/' + u).catch(() => {}); NET.peers.delete(u); }
       else if (NET.info && u === NET.info.host && now - NET.lastOk < 4000) NET.fail('Lost the host');
@@ -52311,7 +52327,7 @@ SYNC.claim = (o, why) => {
     for (const k of ['animForce', 'animUp', 'animSpd', 'animK', 'animUpK', 'animProp', 'animDroop']) delete o[k];
     { const dog = o.dog; pedMind(o); o.dog = dog; } // (a character of their own from here; their dog, or none, as they were)
     o.rx = null; o.cross = null; o.rt = null;
-    if (o.state === 'down') o.t = 1.4;
+    if (o.state === 'down') o.t = 0;
     else if (o.state === 'flee') { o.fvx = o.vx || 60; o.fvy = o.vy || 0; o.t = 2; }
     else { o.state = 'return'; o.t = 0; }
   }
@@ -52343,14 +52359,15 @@ SYNC.kick = () => {
 // a traffic car taken over: the nearest lane going its way, at its height, and a driver to drive it on
 SYNC.lane = c => {
   const W = world, gx = Math.floor(c.x / W.EG), gy = Math.floor(c.y / W.EG), ca = Math.cos(c.a), sa = Math.sin(c.a), q = [0, 0, 0, 0, 0];
-  let best = null, bd = 34;
+  // (out to 90 away: a car taken in the middle of a junction is off every lane, and drives on into the nearest)
+  let best = null, bd = 90;
   for (let cy = gy - 1; cy <= gy + 1; cy++) for (let cx = gx - 1; cx <= gx + 1; cx++) {
     if (cx < 0 || cy < 0 || cx >= W.EGN || cy >= W.EGN) continue;
     for (const id of W.eGrid[cy * W.EGN + cx]) {
       const e = W.edges[id], P = e.pts;
       for (let i = 0; i + 1 < P.length; i++) {
         const [d, t] = segDist(c.x, c.y, P[i][0], P[i][1], P[i + 1][0], P[i + 1][1]);
-        if (d > e.lanes * e.laneW + 30) continue;
+        if (d > e.lanes * e.laneW + 90) continue;
         const s = e.cum[i] + (e.cum[i + 1] - e.cum[i]) * t;
         edgeSample(e, s, q);
         if (Math.abs(q[4] - c.z) > 10) continue;
@@ -52524,7 +52541,7 @@ SYNC.collide = (cars, foot) => {
 // traffic looking ahead (scanAhead's test) sees the mirrors and the other players on foot too
 SYNC.scan = test => {
   for (const o of SYNC.carArr) if (o.z < 20) test(o.x, o.y, o.wid * 0.5 + 4, o.net && (o.net.f & CF.drv) ? 'player' : 'car');
-  for (const p of SYNC.pedArr) if (p.state !== 'flee') test(p.x, p.y, 6, 'ped');
+  for (const p of SYNC.pedArr) if (p.state !== 'flee' && p.state !== 'down') test(p.x, p.y, 6, 'ped');
   for (const o of SYNC.rps.values()) if (!o.car && !o.plane && !(o.f & MF.inside)) test(o.x, o.y, 6, 'player');
 };
 // the other players on foot, as targets and for shots (not inside, not in a vehicle)
@@ -52618,7 +52635,7 @@ SYNC.listHud = () => {
 const SUNSET_HOUR = 17.95, START_HOUR = 17.4, DAY_MINUTES = 24;
 const CYCLE = { run: true, speed: 1 };
 const game = {
-  state: 'title', mode: 'sandbox', time: 0, cars: [], peds: [], markers: [], decals: [], job: null,
+  state: 'title', mode: 'sandbox', time: 0, cars: [], peds: [], bodies: [], markers: [], decals: [], job: null,
   heat: 0, lastSeen: -99, seen: false, seenNow: false, arrest: 0, boost: 1, clock: 17.95, sky: null,
   policeT: 0, mgrT: 0, flowT: 0, markerT: 0, saveT: 10, tipT: 2, shopArmed: false, fade: null, jump: null,
   attract: { car: null }, trafficTarget: 32, pedTarget: 52, fx: 0, fy: 0,
