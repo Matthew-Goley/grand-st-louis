@@ -32,7 +32,7 @@ function copSeesPlayer() {
 }
 function crime(key) {
   const C = CRIMES[key];
-  if (!C || game.state !== 'play' || game.fade) return;
+  if (!C || game.state !== 'play' || game.fade || SYNC.remote) return; // (not for what another player did, online)
   pedWitness(key); // someone nearby may phone it in (05c_people.js)
   const seen = copSeesPlayer();
   addHeat(C.add * HEAT_GAIN[heatLevel()], Math.max(C.min || 0, seen ? 1 : 0));
@@ -48,7 +48,7 @@ function crime(key) {
 const BOUNTY = 20;
 const cashPops = [];
 function bounty(x, y) {
-  if (game.state !== 'play' || game.fade) return;
+  if (game.state !== 'play' || game.fade || SYNC.remote) return;
   save.cash += BOUNTY;
   cashPops.push({ x, y, t: 1.2 });
   if (cashPops.length > 16) cashPops.shift();
@@ -137,7 +137,8 @@ function lockScore(o, ox, oy) {
   if (o.iobj) return INT.score(o, ox, oy); // (a thing in the apartment, 08df_apartment.js)
   if (fjIn()) return fjLockScore(o);
   const [x, y] = lockPos(o);
-  return Math.hypot(x - ox, y - oy) + (o instanceof Car && !o.ai && !o.siren ? 260 : 0);
+  // (empty cars come last; online, so do the other players: K and L still reach them, the dot just does not jump to them)
+  return Math.hypot(x - ox, y - oy) + (o instanceof Car && !o.ai && !o.siren && !(o.net && (o.net.f & (CF.tr | CF.drv))) ? 260 : 0) + (SYNC.isRp(o) ? 240 : 0);
 }
 // a plane flying high enough that shots at it go up over the streets, like shots at the helicopter
 const planeUp = o => o instanceof Plane && o.z > 30;
@@ -145,8 +146,9 @@ function lockAlive(o) {
   if (o.iobj) return INT.on && o.room === INT.room && !o.broken;
   if (o === heli) return heli.on;
   if (o instanceof Plane) return !o.dead && o !== player.plane && (game.planes || []).includes(o);
-  if (o instanceof Ped) return o.state !== 'down' && game.peds.includes(o);
-  return !o.dead && o !== player.car && o.z < 60 && game.cars.includes(o);
+  if (o instanceof Ped) return o.state !== 'down' && SYNC.alive(o);
+  if (o instanceof Car) return !o.dead && o !== player.car && o.z < 60 && SYNC.alive(o);
+  return SYNC.alive(o); // (online: another player on foot)
 }
 function lockReach(o, ox, oy, range) {
   if (o.iobj) return INT.reach(o, ox, oy, Math.max(range, 60));
@@ -161,8 +163,9 @@ function lockCandidates(ox, oy, range) {
   INT.check();
   if (INT.on) return INT.lockCandidates(ox, oy, range); // (indoors: only the rooms' things)
   const out = [];
-  for (const p of game.peds) if (p.state !== 'down' && lockReach(p, ox, oy, range)) out.push(p);
-  for (const c of game.cars) if (!c.dead && c !== player.car && c.z < 60 && lockReach(c, ox, oy, range)) out.push(c);
+  for (const p of pedsAll()) if (p.state !== 'down' && lockReach(p, ox, oy, range)) out.push(p);
+  for (const c of carsAll()) if (!c.dead && c !== player.car && c.z < 60 && lockReach(c, ox, oy, range)) out.push(c);
+  if (NET.on) for (const o of SYNC.figures()) if (o.state !== 'down' && lockReach(o, ox, oy, range)) out.push(o); // (other players on foot)
   if (heli.on && lockReach(heli, ox, oy, range)) out.push(heli);
   for (const p of game.planes || []) if (!p.dead && p !== player.plane && lockReach(p, ox, oy, range)) out.push(p);
   const sc = new Map(out.map(o => [o, lockScore(o, ox, oy)]));
@@ -246,12 +249,18 @@ function shoot(x0, y0, ang, dmg, range, cop, ignore, upward, w) {
   // a shot aimed up at the helicopter passes over walls, cars and people on the street
   const wall = upward || (!cop && shotFrom.air) ? range : rayWall(x0, y0, dx, dy, range), hits = [];
   if (!upward) {
-    for (const c of game.cars) {
+    for (const c of carsAll()) {
       if (c === ignore || c.z > 60 || Math.abs(c.x - x0) > wall + 40 || Math.abs(c.y - y0) > wall + 40) continue;
       const t = rayOBB(x0, y0, dx, dy, c);
       if (t >= 0 && t < wall) hits.push({ t, o: c, kind: 'car' });
     }
-    for (const p of game.peds) {
+    // (online: other players on foot; the police after you never shoot at them)
+    if (!cop && NET.on) for (const o of SYNC.figures()) {
+      if (o.state === 'down') continue;
+      const t = rayCircle(x0, y0, dx, dy, o.x, o.y, 8);
+      if (t >= 0 && t < wall) hits.push({ t, o, kind: 'rp' });
+    }
+    for (const p of pedsAll()) {
       if (p.state === 'down' || Math.abs(p.x - x0) > wall + 10 || Math.abs(p.y - y0) > wall + 10) continue;
       const t = rayCircle(x0, y0, dx, dy, p.x, p.y, 7);
       if (t >= 0 && t < wall) hits.push({ t, o: p, kind: 'ped' });
@@ -278,6 +287,7 @@ function shoot(x0, y0, ang, dmg, range, cop, ignore, upward, w) {
   const ex = x0 + dx * end, ey = y0 + dy * end;
   const tr = addTracer(x0, y0, ex, ey, cop, w);
   if (tr && upward) tr.z1 = planeUp(lock.t) ? lock.t.z + 8 : heli.alt;
+  if (tr) SYNC.shot(x0, y0, ex, ey, tr.z0, tr.z1, w ? WEAPONS.indexOf(w) : -1, cop); // (online: the others see the shot)
   for (const h of struck) hitThing(h.o, h.kind, dmg, dx, dy, x0 + dx * h.t, y0 + dy * h.t, cop, w);
   if (!struck.length && end < range - 1) {
     addPart('smoke', ex, ey, rr(-20, 20), rr(-20, 20), 0.35, 2.5, '#d8cfbd', false, 12, 3);
@@ -301,6 +311,14 @@ function addTracer(x0, y0, x1, y1, cop, w, zap) {
 }
 // what happens to one thing a bullet, bolt or blast reaches; dx, dy is the direction it was travelling
 function hitThing(o, kind, dmg, dx, dy, ex, ey, cop, w) {
+  // online: another player, or something of someone else's that cannot be taken over (their car while they drive it,
+  // their police): its owner is told and does it (09h_sync.js); a thing of the host's city becomes ours first
+  if (kind === 'rp' || ((kind === 'car' || kind === 'ped') && o.net && !SYNC.claim(o, 'hit')) || (kind === 'plane' && o.net)) {
+    if (!cop) SYNC.hit(o, kind, dmg, dx, dy, w);
+    addPart('spark', ex, ey, -dx * 120 + rr(-60, 60), -dy * 120 + rr(-60, 60), 0.15, 1, '#ffe7a8', true);
+    if (game.time - lastPing > 0.05) { lastPing = game.time; sfxPing(ex, ey); }
+    return;
+  }
   if (kind === 'car') {
     o.damage(dmg);
     addPart('spark', ex, ey, -dx * 120 + rr(-60, 60), -dy * 120 + rr(-60, 60), 0.15, 1, w && w.stall ? '#bff3ff' : '#ffe7a8', true);
@@ -340,12 +358,12 @@ function chainZap(first, x, y, dmg, w) {
   let cx = x, cy = y;
   for (let k = 0; k < w.chain; k++) {
     let best = null, kind = null, bd = 150;
-    for (const p of game.peds) {
+    for (const p of pedsAll()) {
       if (p.state === 'down' || done.has(p)) continue;
       const d = Math.hypot(p.x - cx, p.y - cy);
       if (d < bd) { bd = d; best = p; kind = 'ped'; }
     }
-    for (const c of game.cars) {
+    for (const c of carsAll()) {
       if (c.dead || c === player.car || c.z > 60 || done.has(c)) continue;
       const d = Math.hypot(c.x - cx, c.y - cy);
       if (d < bd) { bd = d; best = c; kind = 'car'; }
@@ -361,11 +379,19 @@ function chainZap(first, x, y, dmg, w) {
 // Boom Tube grenades fly to the spot they were aimed at, arcing over cars and people, and stop at buildings
 const grenades = [];
 function launchGrenade(x, y, ang, dist, w) {
-  const sp = 560;
-  grenades.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, t: 0, T: Math.max(0.12, dist / sp), h: 0, w });
+  const sp = 560, g = { x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, t: 0, T: Math.max(0.12, dist / sp), h: 0, w };
+  grenades.push(g);
+  SYNC.emit('gr', 0, Math.round(x), Math.round(y), Math.round(g.vx), Math.round(g.vy), Math.round(g.T * 100) / 100); // (online: the others see it fly)
 }
 function updateGrenades(dt) {
   for (let k = grenades.length - 1; k >= 0; k--) {
+    // (online: another player's grenade or shell, only to look at: where it goes off comes with its blast)
+    if (grenades[k].ghost) {
+      const g = grenades[k]; g.t += dt; g.x += g.vx * dt; g.y += g.vy * dt;
+      if (g.shell) g.z += (g.vz || 0) * dt; else g.h = Math.sin(Math.PI * clamp(g.t / g.T, 0, 1)) * Math.min(60, 20 + g.T * 60);
+      if (g.t >= g.T || tileAt(g.x, g.y) === SOLID) grenades.splice(k, 1);
+      continue;
+    }
     if (grenades[k].shell) { if (tankShell(grenades[k], dt)) grenades.splice(k, 1); continue; } // (the tank's shell)
     const g = grenades[k], nx = g.x + g.vx * dt, ny = g.y + g.vy * dt, wall = tileAt(nx, ny) === SOLID;
     g.t += dt;
@@ -379,6 +405,7 @@ function updateGrenades(dt) {
 // it went off at (0 or left out: on the ground), size how big it looks (default from R)
 function blast(x, y, R, dmg, z, size) {
   z = z || 0;
+  SYNC.emit('bl', 0, Math.round(x), Math.round(y), Math.round(R), Math.round(dmg), Math.round(z), size ? Math.round(size * 100) / 100 : 0); // (online: everyone's own things feel it)
   fxBoom(x, y, z, size || clamp(R / 110, 0.5, 4));
   if (z < 20) { game.decals.push({ x, y, r: R * 0.32 }); if (game.decals.length > 30) game.decals.shift(); }
   sfxExplosion(x, y);
@@ -421,7 +448,8 @@ function heliDown() {
   heli.on = false; heli.cool = 50;
   crime('heli');
   bounty(hx, hy);
-  BADGES.award('heli');
+  SYNC.emit('fx', 0, Math.round(hx), Math.round(hy), Math.round(heli.alt || 230), 1.8);
+  if (!SYNC.remote) BADGES.award('heli');
 }
 function updateWeapons(dt) {
   updateLock(dt);
@@ -439,7 +467,7 @@ function updateWeapons(dt) {
   player.spin = clamp((player.spin || 0) + (held ? dt / 1.1 : -dt / 0.6), 0, 1);
   fjWeapons(dt); // (its engine sounds, and in the fighter its own weapons instead of the gun in your hand)
   if (fjIn()) return;
-  if (game.fade || player.down > 0 || !ctl.fire || player.fireT > 0 || (player.swim && !player.car && !player.plane)) return; // (not while swimming)
+  if (game.fade || game.state !== 'play' || player.down > 0 || !ctl.fire || player.fireT > 0 || (player.swim && !player.car && !player.plane)) return; // (not while swimming, nor behind a menu online)
   const i = player.weapon, tank = inTank();
   if (!tank && ammoOf(i) <= 0) { cycleWeapon(1, true); if (ammoOf(player.weapon) <= 0) player.weapon = 0; player.fireT = 0.25; return; }
   const w = tank ? TANK_GUN : WEAPONS[i], rate = w.spin ? w.spin + (w.rate - w.spin) * player.spin : w.rate;
@@ -482,7 +510,7 @@ function fireOnce(w, i) {
 // a punch: on foot only, at whatever is within arm's reach in front (or the locked target if it is that close)
 const PED_HP = 12;
 function punch(w) {
-  player.punchT = 0.22;
+  player.punchT = 0.22; player.punchN = (player.punchN || 0) + 1;
   if (player.car || player.plane) return;
   if (INT.on) { INT.punch(); return; } // (indoors a punch uses what is in front of you)
   const ox = player.x, oy = player.y;
@@ -491,12 +519,12 @@ function punch(w) {
   player.dir = ang;
   const dx = Math.cos(ang), dy = Math.sin(ang), hx = ox + dx * 12, hy = oy + dy * 12;
   let best = null, kind = null, bd = w.range;
-  for (const p of game.peds) {
+  for (const p of NET.on ? pedsAll().concat(SYNC.figures()) : game.peds) {
     if (p.state === 'down') continue;
     const d = Math.hypot(p.x - hx, p.y - hy);
-    if (d < bd && (p.x - ox) * dx + (p.y - oy) * dy > 0) { bd = d; best = p; kind = 'ped'; }
+    if (d < bd && (p.x - ox) * dx + (p.y - oy) * dy > 0) { bd = d; best = p; kind = SYNC.isRp(p) ? 'rp' : 'ped'; }
   }
-  for (const c of game.cars) {
+  for (const c of carsAll()) {
     if (c.dead || c.z > 20) continue;
     const t = rayOBB(ox, oy, dx, dy, c);
     if (t >= 0 && t < w.range + 4 && t < bd) { bd = t; best = c; kind = 'car'; }
@@ -540,6 +568,7 @@ function collectPickup(p) {
     msg = player.car ? 'Patched up the car' : 'Patched up';
   }
   p.t = 45;
+  SYNC.emit('pk', 0, game.pickups.indexOf(p), 45); // (online: gone for everyone until it comes back)
   toast(msg, 2.2); sfxPickup(); persist();
 }
 
@@ -626,6 +655,8 @@ function tankFire(c) {
   ang += rr(-w.spread, w.spread);
   const ce = Math.cos(el), sp = w.speed;
   grenades.push({ shell: true, x: m.x, y: m.y, z: m.z, vx: Math.cos(ang) * ce * sp, vy: Math.sin(ang) * ce * sp, vz: Math.sin(el) * sp, t: 0, T: w.range / sp, h: 0, w, from: c });
+  // (online: the others see the muzzle blast and the shell; where it lands comes with its blast)
+  SYNC.emit('tf', 0, SYNC.nid(c), Math.round(ang * 1000)); SYNC.emit('gr', 0, Math.round(m.x), Math.round(m.y), Math.round(Math.cos(ang) * ce * sp), Math.round(Math.sin(ang) * ce * sp), 0.6, Math.round(m.z), Math.round(Math.sin(el) * sp), 1);
   c.recoil = 1;
   // (the shot pushes back high up on the turret: the hull tips nose up away from the gun and rolls away from it)
   const rel = angNorm(ang - c.a);

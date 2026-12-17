@@ -6,6 +6,8 @@ A 3D open-world driving game set in a miniature St. Louis, from a house in St. C
 
 Open `index.html` in an up-to-date Chrome, Edge, Firefox or Safari (it needs WebGL 2). Progress saves in the browser. The graphics quality lowers itself automatically if frames run slow.
 
+Play offers three modes: Story, Online (the city with friends, in a lobby you make or join with a five-letter code) and Sandbox. Online needs a free Firebase project of your own: follow [ONLINE_SETUP.md](ONLINE_SETUP.md), which takes about fifteen minutes.
+
 Keyboard: W A S D drive or walk, Space handbrake, Shift boost, E get in or out, J shoot the red dot, K and L switch target, Q switch weapon, M map, R radio, H horn, V camera view, P pause. Drag the mouse to look around. The game is played with keyboard and mouse only. I opens your garage, B the gun store; Settings on the title screen or pause menu sets sound, volume, camera and graphics. Number key 1 is your fists. Cheats, typed during play: g u n for the Golden Gun, t a n k for a tank. Fly the Cessna through the rings in the sky for cash.
 
 ## Edit
@@ -28,6 +30,7 @@ Then run either suite. Each takes a few minutes:
 
     python tests/deep.py      # menus, traffic, jobs, shop, stunt jumps, arrests, flying
     python tests/combat.py    # wanted stars, weapons, lock-on, crates, roadblocks, zoom
+    python tests/online.py    # online play: two players in a lobby, against a stand-in for Firebase
 
 Each check prints PASS or FAIL, and the run ends with `FAILS: 0` when everything passes. Screenshots are saved in `tests/out/`. To use an installed Chrome instead of Playwright's browser, set the `CHROME_PATH` environment variable to its location.
 

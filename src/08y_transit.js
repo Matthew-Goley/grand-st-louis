@@ -453,13 +453,23 @@ function civicFrame(dt) {
       p.vx = dx / d * 34; p.vy = dy / d * 34; p.x += p.vx * dt; p.y += p.vy * dt; p.anim += dt * 9; p.dir = Math.atan2(dy, dx);
     }
   }
-  const fx = game.fx, fy = game.fy;
+  // (online, the city's buses, people at the stops and station officers are the host's: it puts them round every player)
+  if (NET.on && !NET.host) return;
+  CIVT.bus -= dt; CIVT.stop -= dt; CIVT.st -= dt;
+  const doBus = CIVT.bus <= 0 && CIVIC.stops.length, doStop = CIVT.stop <= 0, doSt = CIVT.st <= 0 && game.state !== 'title';
+  if (doBus) CIVT.bus = 1;
+  if (doStop) CIVT.stop = 0.7;
+  if (doSt) CIVT.st = 0.5;
+  if (doBus || doStop || doSt) for (const F of NET.on ? SYNC.foci() : [null]) { const run = () => civicSpawn(doBus, doStop, doSt, F); if (F) SYNC.withFocus(F, run); else run(); }
+}
+// round one player (F, or you offline): the buses, the people waiting at the stops, the police stations
+function civicSpawn(doBus, doStop, doSt, F) {
+  const fx = game.fx, fy = game.fy, other = !!(F && F.rp);
   // the buses: a few round you, each in a livery no other bus on the road is wearing
-  CIVT.bus -= dt;
-  if (CIVT.bus <= 0 && CIVIC.stops.length) {
-    CIVT.bus = 1;
-    const buses = game.cars.filter(c => c.bus && !c.dead), want = 4;
-    CIVT.used = new Set(buses.map(c => c.livery));
+  if (doBus) {
+    const all = carsAll().filter(c => c.bus && !c.dead), want = 4;
+    const buses = NET.on ? all.filter(c => Math.abs(c.x - fx) < viewR() + 700 && Math.abs(c.y - fy) < viewR() + 700) : all;
+    CIVT.used = new Set(all.map(c => c.livery));
     if (buses.length < want) {
       const R = viewR(), dMin = Math.max(650, R * 0.5), dMax = R + 700;
       // (it starts on a main road in the ring round you, out of sight, like the traffic: spawnTraffic)
@@ -489,9 +499,7 @@ function civicFrame(dt) {
     }
   }
   // people waiting at the stops near you (put there while nobody is looking)
-  CIVT.stop -= dt;
-  if (CIVT.stop <= 0) {
-    CIVT.stop = 0.7;
+  if (doStop) {
     const R = pedR() + 200, waiting = new Map();
     for (const p of game.peds) if (p.stop && p.state === 'busstop') waiting.set(p.stop, (waiting.get(p.stop) || 0) + 1);
     let made = 0;
@@ -510,21 +518,20 @@ function civicFrame(dt) {
   // the police stations near you: officers at the door, and the alarm if you come onto the lot while wanted (the
   // patrol cars parked there are filled in by manageWorld from world.copSlots, and the next car sent after you is
   // one of them, stationSpawn)
-  CIVT.st -= dt;
-  if (CIVT.st <= 0 && game.state !== 'title') {
-    CIVT.st = 0.5;
+  if (doSt) {
+    const heat = other ? F.rp.stars || 0 : game.heat;
     for (const st of world.stations) {
       const d = Math.hypot(st.x - PP.x, st.y - PP.y);
       if (d > viewR() + 600 || ruinDead(st.x, st.y)) continue; // (nobody posted at a station a nuke has wrecked)
       st.cops = st.cops.filter(p => game.peds.includes(p));
-      if (st.cops.length < 2 && (d > 600 || !onScreen(st.door[0], st.door[1], 30)) && game.heat < 1) {
+      if (st.cops.length < 2 && (d > 600 || !onScreen(st.door[0], st.door[1], 30)) && heat < 1) {
         const b = st.b, fx2 = -b.sa * Math.sign(b.front[0] * -b.sa + b.front[1] * b.ca), fy2 = b.ca * Math.sign(b.front[0] * -b.sa + b.front[1] * b.ca), side = st.cops.length ? -1 : 1;
         const p = new StationCop(st.door[0] + b.ca * side * 22 - fx2 * 6, st.door[1] + b.sa * side * 22 - fy2 * 6, st, Math.atan2(fy2, fx2));
         st.cops.push(p); game.peds.push(p);
       }
       // its patrol cars in their bays (out of sight, so none appears in front of you)
       for (const sl of st.slots) if (!sl.used && !onScreen(sl.x, sl.y, 40) && !game.cars.some(o => Math.abs(o.x - sl.x) < 36 && Math.abs(o.y - sl.y) < 36)) { const c = addParked('police', sl); c.slot = sl; sl.used = true; }
-      if (game.heat >= 1 && (inLot(st.lot, PP.x, PP.y, 16) || d < 200)) {
+      if (!other && game.heat >= 1 && (inLot(st.lot, PP.x, PP.y, 16) || d < 200)) {
         if (st.alarm < game.time) toastOnce('You drove onto a police station lot while wanted!', 6);
         st.alarm = game.time + 8;
       }

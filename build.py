@@ -17,6 +17,7 @@ ORDER = [
     '01_core.js',     # constants, math helpers, keyboard input, saving
     '01a_logo.js',    # the title logo as a WebP string (made from gsl.png by tools/make_logo.py)
     '01b_cards.js',   # the mode picker's two pictures, taken from the game (CARD_URI; made by tools/make_cards.py)
+    '01c_online.js',  # online play: your Firebase project's apiKey and databaseURL (ONLINE_SETUP.md)
     '02_world.js',    # St. Louis geography, road graph helpers, districts
     '02b_city.js',    # the map generator: roads, buildings, trees, places
     '02c_river.js',        # the rivers below the land: the beds, the banks, the water's surface (RIVER, bedAt)
@@ -82,6 +83,8 @@ ORDER = [
     '09d_badges.js',          # badges: thirty-odd things to do, each paying a reward once, and the Badges page (BADGES)
     '09e_story.js',           # Story mode's machinery: subtitles, objectives, cutscenes, checkpoints, the cast, the flatbed (STORY)
     '09f_mission1.js',        # Story's first mission, Load Bearing: the street, the gutted house, the bricks, Pembrook, Cal's yard (M1)
+    '09g_net.js',     # online play 1: Firebase (no library: its REST API and streams), lobbies, packets, the online screens
+    '09h_sync.js',    # online play 2: sharing the city: who owns what, mirrors, taking things over, events
     '10_main.js',     # game state, camera, main loop, test hooks, start-up
     '99_tail.html',   # closes the wrapper function and the page
 ]

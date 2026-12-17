@@ -429,6 +429,7 @@ function carHitsBody(c, p) {
   return 0;
 }
 function onImpact(c, imp, other, x, y, fx) {
+  if (c.net) return; // (another player's car, a mirror: its owner's game does its side of the crash, 09h_sync.js)
   if (c.sleep) c.sleep = false;
   c.idle = 0;
   if (imp < 25) return;
@@ -459,4 +460,6 @@ function physicsStep(dt) {
     for (const p of game.peds) { const hit = carHitsBody(c, p); if (hit) p.knock(c, hit); }
     if (foot && !(c === player.bailCar && game.time - player.bailT < 1.2)) { const hit = carHitsBody(c, player); if (hit > 90) { if (player.fling) flingHit(hit); else knockPlayer(c, hit); } }
   }
+  // (online: our cars against other players' cars and people, and theirs against us: 09h_sync.js)
+  if (SYNC.carArr.length || SYNC.pedArr.length) SYNC.collide(cars, foot);
 }

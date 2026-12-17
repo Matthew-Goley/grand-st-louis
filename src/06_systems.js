@@ -57,15 +57,15 @@ function carEffects(c, dt) {
   const burnK = c.drowned ? 0 : c.fire > 0 && !c.dead ? 0.8 : c.dead && c.deadAt ? 1.3 * (1 - (game.time - c.deadAt) / 25) : 0; // (a car drowned in a river does not burn)
   if (burnK > 0.05 && vis) { c.burnT = (c.burnT || 0) - dt; if (c.burnT <= 0) { c.burnT = 0.09; fxBurn(c.x, c.y, c.z, burnK); } }
   if (c.fire > 0 && !c.dead) {
-    c.fire -= dt;
+    if (!c.net) c.fire -= dt; // (a mirror burns as long as its owner says, 09h_sync.js)
     if (vis && Math.random() < dt * 34) addPart('fire', c.x + ca * c.len * 0.3 + rr(-6, 6), c.y + sa * c.len * 0.3 + rr(-6, 6), rr(-20, 20), rr(-20, 20), rr(0.3, 0.6), rr(5, 9), pick(['#ffd27a', '#ff9a3c', '#ff5a1f']), true, -6, 2);
-    if (c.fire <= 0) explode(c);
+    if (c.fire <= 0 && !c.net) explode(c);
   }
   if (c.boosting && vis && Math.random() < dt * 60) {
     const ex = c.x - ca * (c.len * 0.5 + 2), ey = c.y - sa * (c.len * 0.5 + 2);
     PZ = 4 + c.z; addPart('fire', ex + rr(-3, 3), ey + rr(-3, 3), -ca * 140 + c.vx * 0.6, -sa * 140 + c.vy * 0.6, rr(0.12, 0.22), rr(3, 6), pick(['#7fd0ff', '#ffd27a', '#ffffff']), true, -10, 3); PZ = null;
   }
-  if (!c.ai && !c.player && c.z <= 0) {
+  if (!c.ai && !c.player && c.z <= 0 && !c.net) {
     // (not while it is still sinking in a river)
     if (c.speed < 3 && Math.abs(c.w) < 0.05 && Math.abs(c.vz) < 1) { c.idle += dt; if (c.idle > 1.5) { c.sleep = true; c.vx = c.vy = c.w = 0; } }
     else c.idle = 0;
@@ -73,31 +73,41 @@ function carEffects(c, dt) {
 }
 function explode(c) {
   if (c.dead) return;
+  // (online: another player's car blows up on their own game; a car of the host's city is taken over first, 09h_sync.js)
+  if (c.net && !SYNC.claim(c, 'hit')) return;
   const crewed = !!c.ai; // someone was driving it (parked and empty cars have no driver)
   c.dead = true; c.fire = 0; c.health = 0; c.siren = false; c.ai = null;
   c.inThr = 0; c.inRev = 0; c.inBrake = 1; c.boosting = false; c.inBoost = false;
   c.vz = 140; c.z += 0.1; c.sleep = false; c.deadAt = game.time;
-  // the fireball, smoke, debris, flash and shake (06c_fx.js): a car goes up big, GTA style
-  fxBoom(c.x, c.y, c.z + 6, c.spec.mass > 3000 ? 1.8 : 1.3);
-  sfxExplosion(c.x, c.y);
-  game.decals.push({ x: c.x, y: c.y, r: rr(28, 38) });
-  if (game.decals.length > 30) game.decals.shift();
-  for (const o of game.cars) {
-    if (o === c) continue;
-    const dx = o.x - c.x, dy = o.y - c.y, d = Math.hypot(dx, dy);
-    if (d > 130 || d < 1) continue;
-    const f = 1 - d / 130;
-    o.sleep = false; o.damage(f * 75); o.vx += dx / d * f * 200; o.vy += dy / d * f * 200; o.w += rr(-2.5, 2.5) * f;
-  }
-  for (const p of game.peds) { const d = Math.hypot(p.x - c.x, p.y - c.y); if (d < 70) p.knock(null, 200); else if (d < 260) p.scare(c.x, c.y, rr(2.5, 4)); }
-  if (!player.car && !player.plane && player.z < 30 && Math.hypot(player.x - c.x, player.y - c.y) < 80) knockPlayer(c, 200);
-  if (player.car === c) knockOut({ x: c.x, y: c.y, z: c.z || 0, size: c.spec.mass > 3000 ? 1.8 : 1.3 });
+  const size = c.spec.mass > 3000 ? 1.8 : 1.3;
+  explodeArea(c.x, c.y, c.z, size, c);
+  SYNC.emit('bo', 0, Math.round(c.x), Math.round(c.y), Math.round(c.z), size); // (the others see it and feel it too)
+  if (player.car === c) knockOut({ x: c.x, y: c.y, z: c.z || 0, size });
   // a wrecked patrol car makes the next ones wait a little before they come
   if (c.cop && c !== player.car) game.disp.backupT = Math.max(game.disp.backupT, heatLevel() <= 2 ? 10 : 4);
   if (c !== player.car && game.time - c.playerHitT < 8) {
     crime(c.cop ? 'copwreck' : 'wreck');
     if (crewed) bounty(c.x, c.y);
   }
+}
+
+// what a car blowing up does round it (and, online, what another player's car blowing up does to what is ours, from
+// its event 'bo'): the fireball, smoke, debris, flash and shake (06c_fx.js; a car goes up big, GTA style), a scorch mark,
+// nearby cars damaged and shoved, people knocked over or sent running, and you knocked over if you are on foot close by
+function explodeArea(x, y, z, size, c) {
+  fxBoom(x, y, z + 6, size);
+  sfxExplosion(x, y);
+  game.decals.push({ x, y, r: rr(28, 38) });
+  if (game.decals.length > 30) game.decals.shift();
+  for (const o of game.cars) {
+    if (o === c) continue;
+    const dx = o.x - x, dy = o.y - y, d = Math.hypot(dx, dy);
+    if (d > 130 || d < 1) continue;
+    const f = 1 - d / 130;
+    o.sleep = false; o.damage(f * 75); o.vx += dx / d * f * 200; o.vy += dy / d * f * 200; o.w += rr(-2.5, 2.5) * f;
+  }
+  for (const p of game.peds) { const d = Math.hypot(p.x - x, p.y - y); if (d < 70) p.knock(null, 200); else if (d < 260) p.scare(x, y, rr(2.5, 4)); }
+  if (!player.car && !player.plane && player.z < 30 && Math.hypot(player.x - x, player.y - y) < 80) knockPlayer(c, 200);
 }
 
 // ---------- heat and police ----------
@@ -229,11 +239,17 @@ function spawnPed(fx, fy, anywhere) {
   }
   return false;
 }
+// Online (09h_sync.js) the host spawns round every player, not only round itself: each player in turn is the focus,
+// and "out of sight" means nobody's camera sees it (SEE); what goes away must be far from everyone and seen by nobody.
+// Everyone else spawns nothing of the city (it comes from the host) and only clears away what is their own.
 function manageWorld(dt) {
   game.mgrT -= dt;
   if (game.mgrT > 0) return;
   game.mgrT = 0.25;
+  const net = NET.on, spawner = !net || NET.host;
   const fx = game.fx, fy = game.fy;
+  // how far the nearest player is, and whether anyone can see a point (offline: you)
+  const far = net ? SYNC.nearD : (x, y) => Math.hypot(x - fx, y - fy), seen = net ? SYNC.seenAny : onScreen;
   for (let k = game.cars.length - 1; k >= 0; k--) {
     const c = game.cars[k];
     if (c.player || c.story) continue; // (Story's truck and cars: it keeps and clears them, 09f_mission1.js)
@@ -245,46 +261,55 @@ function manageWorld(dt) {
     // traffic does not drive on into a nuke's dead zone (08zo_ruin.js): out of sight it is gone, in sight it stops
     // where it is and is left there, like a parked car
     if (c.ai instanceof TrafficAI && !c.dead && ruinDead(c.x, c.y, true)) {
-      if (!onScreen(c.x, c.y, 60)) { game.cars.splice(k, 1); continue; }
+      if (!seen(c.x, c.y, 60)) { game.cars.splice(k, 1); continue; }
       c.ai = null; c.parked = true; c.slot = null; c.inThr = 0; c.inBrake = 1;
     }
     // a traffic car stuck for half a minute (a jam, a wall) goes once nobody is looking
-    if (c.ai instanceof TrafficAI && c.speed < 6) { c.stuckT = (c.stuckT || 0) + 0.25; if (c.stuckT > 30 && !onScreen(c.x, c.y, 100)) { game.cars.splice(k, 1); continue; } } else c.stuckT = 0;
+    if (c.ai instanceof TrafficAI && c.speed < 6) { c.stuckT = (c.stuckT || 0) + 0.25; if (c.stuckT > 30 && !seen(c.x, c.y, 100)) { game.cars.splice(k, 1); continue; } } else c.stuckT = 0;
     if (c.parked) {
-      if (!c.touched && c.health >= c.maxHp && Math.hypot(c.x - fx, c.y - fy) > viewR() + 500 && !onScreen(c.x, c.y, 100) && c !== game.startCar && c.garage === undefined) { if (c.slot) c.slot.used = false; game.cars.splice(k, 1); }
+      if (!c.touched && c.health >= c.maxHp && far(c.x, c.y) > viewR() + 500 && !seen(c.x, c.y, 100) && c !== game.startCar && c.garage === undefined) { if (c.slot) c.slot.used = false; game.cars.splice(k, 1); }
       continue;
     }
-    const d = Math.hypot(c.x - fx, c.y - fy), off = !onScreen(c.x, c.y, 140);
+    const d = far(c.x, c.y), off = !seen(c.x, c.y, 140);
     if ((d > viewR() + 700 && off) || (off && d > 700 && (c.dead || (c.ai && (c.ai.lost || c.ai.leave))))) {
       if (game.attract && game.attract.car === c) game.attract.car = null;
       game.cars.splice(k, 1);
     }
   }
-  // parked cars in driveways and car parks near the player, out of sight
-  let parked = 0;
-  for (const c of game.cars) if (c.parked) parked++;
-  for (let n = 0; n < 6 && parked < 46; n++) {
-    const slots = Math.random() < 0.15 ? world.copSlots : world.parkSlots, sl = slots[Math.floor(Math.random() * slots.length)];
-    if (!sl || sl.used || ruinDead(sl.x, sl.y)) continue;
-    const d = Math.hypot(sl.x - fx, sl.y - fy);
-    if (d > viewR() + 300 || d < 520 || onScreen(sl.x, sl.y, 60)) continue;
-    if (game.cars.some(o => Math.abs(o.x - sl.x) < 40 && Math.abs(o.y - sl.y) < 40)) continue;
-    const c = addParked(slots === world.copSlots ? 'police' : sl.type || pick(PARKED_MIX), sl); // (a slot may ask for its own type: a truck at a truck stop's diesel lane)
-    c.slot = sl; sl.used = true; parked++;
-  }
-  let traffic = 0;
-  for (const c of game.cars) if (c.ai instanceof TrafficAI) traffic++;
-  for (let n = 0; n < 2 && traffic < game.trafficTarget; n++) if (spawnTraffic(fx, fy)) traffic++;
   for (let k = game.peds.length - 1; k >= 0; k--) {
     const p = game.peds[k];
-    if ((Math.hypot(p.x - fx, p.y - fy) > pedR() + 650 || p.state === 'lost') && !onScreen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
+    if ((far(p.x, p.y) > pedR() + 650 || p.state === 'lost') && !seen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
     // nobody stays in a nuke's dead zone (08zo_ruin.js): out of sight they are gone, in sight they run from it
     if (!(p instanceof CopPed) && ruinDead(p.x, p.y, true)) {
-      if (!onScreen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
+      if (!seen(p.x, p.y, 60)) { game.peds.splice(k, 1); continue; }
       if (p.state === 'walk' || p.state === 'idle' || p.state === 'busstop') { const S = RUIN.sites.reduce((a, b) => Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a); p.scare(S.x, S.y, rr(8, 12)); }
     }
   }
-  for (let n = 0; n < 3 && game.peds.length < game.pedTarget; n++) spawnPed(fx, fy, false);
+  if (spawner) for (const F of net ? SYNC.foci() : [null]) {
+    const spawn = () => {
+      const fx = game.fx, fy = game.fy;
+      // parked cars in driveways and car parks near the player, out of sight
+      let parked = 0;
+      if (net) parked = SYNC.countNear(fx, fy, viewR() + 500, game.cars.filter(c => c.parked), SYNC.carArr.filter(c => c.parked));
+      else for (const c of game.cars) if (c.parked) parked++;
+      for (let n = 0; n < 6 && parked < 46; n++) {
+        const slots = Math.random() < 0.15 ? world.copSlots : world.parkSlots, sl = slots[Math.floor(Math.random() * slots.length)];
+        if (!sl || sl.used || ruinDead(sl.x, sl.y)) continue;
+        const d = Math.hypot(sl.x - fx, sl.y - fy);
+        if (d > viewR() + 300 || d < 520 || onScreen(sl.x, sl.y, 60)) continue;
+        if (game.cars.some(o => Math.abs(o.x - sl.x) < 40 && Math.abs(o.y - sl.y) < 40) || (net && SYNC.carArr.some(o => Math.abs(o.x - sl.x) < 40 && Math.abs(o.y - sl.y) < 40))) continue;
+        const c = addParked(slots === world.copSlots ? 'police' : sl.type || pick(PARKED_MIX), sl); // (a slot may ask for its own type: a truck at a truck stop's diesel lane)
+        c.slot = sl; sl.used = true; parked++;
+      }
+      let traffic = 0;
+      if (net) traffic = SYNC.countNear(fx, fy, viewR() + 700, game.cars.filter(c => c.ai instanceof TrafficAI), SYNC.carArr.filter(c => c.net.f & CF.tr));
+      else for (const c of game.cars) if (c.ai instanceof TrafficAI) traffic++;
+      for (let n = 0; n < 2 && traffic < game.trafficTarget; n++) if (spawnTraffic(fx, fy)) traffic++;
+      const peds = net ? SYNC.countNear(fx, fy, pedR() + 650, game.peds, SYNC.pedArr) : game.peds.length;
+      for (let n = 0, m = peds; n < 3 && m < game.pedTarget; n++) if (spawnPed(fx, fy, false)) m++;
+    };
+    if (F) SYNC.withFocus(F, spawn); else spawn();
+  }
 }
 
 // ---------- jobs ----------

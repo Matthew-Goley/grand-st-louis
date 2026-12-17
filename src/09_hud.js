@@ -259,6 +259,7 @@ function drawRadar(cx, cy, R) {
   const fl = Math.floor(game.time * 6) % 2;
   for (const c of game.cars) if (c.ai instanceof PoliceAI && !c.dead && !c.ai.leave) blip(c.x, c.y, fl ? '#ff4a3d' : '#3d7bff', 4, false);
   if (heli.on) blip(heli.x, heli.y, '#ffffff', 4, false);
+  if (NET.on) SYNC.radar(blip); // (online: the other players, in their colours, on the rim when far)
   if (player.plane && world.rings) {
     // sky rings still to fly: the nearest one stays on the rim so you can always head for it
     let near = null, nd = 1e9;
@@ -743,6 +744,12 @@ function drawBigMap(W, H) {
   if (SH.crates) for (const p of game.pickups) { const [qx, qy] = P(p.x, p.y); ctx.fillStyle = p.t > 0 ? 'rgba(246,246,240,0.25)' : PICKUPS[p.type].col; ctx.fillRect(qx - 3, qy - 3, 6, 6); ctx.strokeStyle = '#101612'; ctx.lineWidth = 1; ctx.strokeRect(qx - 3, qy - 3, 6, 6); }
   if (SH.jobs) for (const m of game.markers) icon(m.x, m.y, JOBS[m.type].col, JOBS[m.type].letter, 8);
   if (game.job) { const [px, py] = P(game.job.tx, game.job.ty); ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, py, 10 + Math.sin(game.time * 6) * 2, 0, TAU); ctx.stroke(); }
+  // (online: the other players, a dot in their colour with their name)
+  if (NET.on) for (const o of SYNC.rps.values()) {
+    const v = o.plane || o.car || o, [qx, qy] = P(v.x, v.y);
+    ctx.fillStyle = SLOT_COLS[o.slot % SLOT_COLS.length]; circle(qx, qy, 6); ctx.strokeStyle = '#101612'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.font = hudFont(800, 12); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(o.name, qx + 10, qy);
+  }
   {
     const [px, py] = P(PP.x, PP.y), a = player.car ? player.car.a : player.dir;
     ctx.save(); ctx.translate(px, py); ctx.rotate(a); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -7); ctx.lineTo(-3, 0); ctx.lineTo(-7, 7); ctx.closePath(); ctx.fill(); ctx.strokeStyle = '#101612'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();

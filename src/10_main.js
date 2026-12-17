@@ -41,7 +41,7 @@ async function boot(data) {
   if (!ok) { gl = null; $('nogl').hidden = false; bldSolidTops(); } // (without the 3D models the buildings' own sizes)
   // (WebGL 2 is there but the 3D engine still failed, a shader this graphics card refused: say so, with the error)
   if (!ok && window.__phErr && typeof WebGL2RenderingContext !== 'undefined') $('nogl').textContent = 'The 3D graphics could not start on this graphics card. Please report this: ' + String(window.__phErr).split('\n')[0].slice(0, 200);
-  try { const m = localStorage.getItem(SAVE_KEY + '-cam'); if (CAM_MODES.includes(m)) cam3.mode = m; } catch (e) { /* storage unavailable */ }
+  try { const m = localStorage.getItem(SAVE_KEY + '-cam'); if (CAM_MODES.includes(m)) cam3.mode = m; else if (m === 'close') cam3.mode = 'low'; } catch (e) { /* storage unavailable */ } // (the old Close camera became Close low)
   loadSettings(); applySettings(); syncSettings();
   // parked cars come and go near the player (manageWorld); your home car (the orange Kestrel to begin with)
   // waits on the driveway
@@ -88,13 +88,18 @@ function titleSelect(i, focus) {
 }
 function startTitle() {
   $('logo').src = LOGO_URI; $('loadlogo').src = LOGO_URI;
-  $('mimgs').src = CARD_URI.story; $('mimgb').src = CARD_URI.sandbox; // (the mode picker's pictures, 01b_cards.js)
+  $('mimgs').src = CARD_URI.story; $('mimgo').src = CARD_URI.online || CARD_URI.sandbox; $('mimgb').src = CARD_URI.sandbox; // (the mode picker's pictures, 01b_cards.js)
   const sh = $('tshine'); sh.style.webkitMaskImage = sh.style.maskImage = 'url(' + LOGO_URI + ')';
   TITLE_ITEMS.forEach((id, k) => $(id).addEventListener('mouseenter', () => titleSelect(k, true)));
   titleSelect(0);
   // up and down (or W and S) move through the menu; Enter or Space choose (a focused button clicks itself)
   addEventListener('keydown', e => {
     if (game.state !== 'title' || menuOpen || !$('title').classList.contains('on')) return;
+    // (the Online panel and the lobby: their own buttons and boxes; Esc goes back)
+    if (!$('online').hidden || !$('lobby').hidden || !$('netload').hidden) {
+      if (e.code === 'Escape' && $('netload').hidden) { e.preventDefault(); if (!$('lobby').hidden) $('lleave').click(); else closeOnline(); }
+      return;
+    }
     if (modes.open) {
       // (the mode picker: left and right, or A and D, move; Enter or Space choose; Esc goes back)
       const d = e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : 0;
@@ -115,12 +120,13 @@ function updateTitle(dt) {
   if (title.t > 2.2) $('title').classList.remove('loading');
 }
 // ---------- the mode picker ----------
-// Play opens two cards side by side over the title's live city: Story (Renny's story, told in missions, on a save
-// of its own: 09e_story.js) and Sandbox (the game as it always was: the whole city, $300 to start, the jobs, your
-// apartment, and your progress kept). Each card carries a picture taken from the game (CARD_URI, 01b_cards.js);
-// left and right (or A and D) move between them, Enter or Space or a click choose, Esc goes back to the title's
-// menu. (The tests skip it: window.__phQuickPlay starts Sandbox at once, or Story when it is 'story', tests/common.py.)
-const MODE_ITEMS = ['mstory', 'msandbox'], MODE_OF = { mstory: 'story', msandbox: 'sandbox' };
+// Play opens three cards side by side over the title's live city: Story (Renny's story, told in missions, on a save
+// of its own: 09e_story.js), Online (the city with friends, in a lobby made or joined by its code: 09g_net.js) and
+// Sandbox (the game as it always was: the whole city, $300 to start, the jobs, your apartment, and your progress
+// kept). Each card carries a picture taken from the game (CARD_URI, 01b_cards.js); left and right (or A and D) move
+// between them, Enter or Space or a click choose, Esc goes back to the title's menu. (The tests skip it:
+// window.__phQuickPlay starts Sandbox at once, or Story when it is 'story', tests/common.py.)
+const MODE_ITEMS = ['mstory', 'monline', 'msandbox'], MODE_OF = { mstory: 'story', monline: 'online', msandbox: 'sandbox' };
 const modes = { open: false, sel: 0 };
 function modeSelect(i, focus) {
   modes.sel = (i + MODE_ITEMS.length) % MODE_ITEMS.length;
@@ -140,9 +146,11 @@ function closeModes() {
 function startGame(mode) {
   if (game.state !== 'title' || !game.ready) return; // (not until the loading screen is done)
   // the mode: Sandbox plays on the progress loaded at start, as the game always did; Story swaps to its own save
-  // and sets the city up for its mission (STORY.start, 09e_story.js). A mode is chosen once a page load: Main menu
-  // in the pause menu reloads the page, so the city Story changed never reaches Sandbox
-  game.mode = mode === 'story' ? 'story' : 'sandbox';
+  // and sets the city up for its mission (STORY.start, 09e_story.js); Online plays on Sandbox's progress (your money,
+  // cars and guns) in the city a lobby shares (NET.begin starts it, 09g_net.js). A mode is chosen once a page load:
+  // Main menu in the pause menu reloads the page, so the city Story changed never reaches Sandbox
+  if (mode === 'online' && !NET.code) return;
+  game.mode = mode === 'story' ? 'story' : mode === 'online' ? 'online' : 'sandbox';
   modes.open = false;
   initAudio();
   // the title fades out over half a second (it no longer takes clicks meanwhile)
@@ -150,6 +158,8 @@ function startGame(mode) {
   setTimeout(() => T.classList.remove('on', 'out'), 500);
   game.state = 'play'; game.clock = START_HOUR;
   if (game.mode === 'story') STORY.start();
+  // online, everyone begins on the street by the apartment tower, their home car beside them (09h_sync.js)
+  else if (game.mode === 'online') SYNC.start();
   // you begin at home, in your apartment high over Ballpark Village (08df_apartment.js)
   else if (!game.outside) INT.enter('apt', INT.ROOMS.apt.start, true);
   updatePP();
@@ -158,15 +168,18 @@ function startGame(mode) {
   computeView();
   // (Story opens at two in the morning: hardly anyone about)
   const few = game.mode === 'story';
-  for (let k = 0; k < (few ? 3 : 10); k++) spawnTraffic(PP.x, PP.y, true);
-  for (let k = 0; k < (few ? 4 : 24); k++) spawnPed(PP.x, PP.y, true);
+  if (game.mode !== 'online' || NET.host) { // (online, only the host's game makes the city)
+    for (let k = 0; k < (few ? 3 : 10); k++) spawnTraffic(PP.x, PP.y, true);
+    for (let k = 0; k < (few ? 4 : 24); k++) spawnPed(PP.x, PP.y, true);
+  }
   game.tipT = 1.2; lastT = 0;
   try { canvas.focus({ preventScroll: true }); } catch (e) { /* focus is optional */ }
 }
 let resetArmed = 0, homeArmed = 0, menuArmed = 0;
 function pauseGame() {
   game.state = 'paused';
-  resetArmed = 0; $('reset').textContent = 'Reset progress'; menuArmed = 0; $('menub').textContent = 'Main menu';
+  resetArmed = 0; $('reset').textContent = 'Reset progress'; menuArmed = 0; $('menub').textContent = NET.on ? (NET.host ? 'Close the lobby' : 'Leave the lobby') : 'Main menu';
+  $('plobby').hidden = !NET.on; if (NET.on) $('plobby').textContent = 'Online: lobby ' + NET.code + '. The game goes on while you are in this menu.';
   $('pause').classList.add('on');
   try { $('resume').focus({ preventScroll: true }); } catch (e) { /* optional */ }
 }
@@ -528,10 +541,13 @@ function handleEdges() {
 function update(dt) {
   game.time += dt;
   updatePP();
-  if (game.state === 'play') {
+  // (online the game goes on behind the pause menu, the map and the shops: you just let go of the controls)
+  const hold = NET.on && game.state !== 'play';
+  if (game.state === 'play' || NET.on) {
     const c = player.car;
+    if (hold) { ctl.up = ctl.down = ctl.steer = ctl.mx = ctl.my = 0; ctl.hand = ctl.boost = ctl.fire = false; }
     if (c) {
-      if (game.fade) { c.inThr = 0; c.inRev = 0; c.inSteer = 0; c.inHand = false; c.inBoost = false; c.inBrake = 0.5; }
+      if (game.fade || hold) { c.inThr = 0; c.inRev = 0; c.inSteer = 0; c.inHand = false; c.inBoost = false; c.inBrake = 0.5; }
       else { c.inThr = ctl.up; c.inRev = ctl.down; c.inSteer = ctl.steer; c.inHand = ctl.hand; c.inBoost = ctl.boost; c.inBrake = 0; }
       if (c.boosting) game.boost = Math.max(0, game.boost - dt / 3.2);
       else game.boost = Math.min(1, game.boost + dt * (0.045 + (c.z <= 0 && c.speed > 120 ? c.slip * 0.22 : 0)));
@@ -547,7 +563,7 @@ function update(dt) {
   FILL.update(dt); // (the trains and the crossing gates, 08z_fill.js)
   physicsStep(dt);
   for (const p of game.peds) p.update(dt);
-  if (game.state === 'play') updateHeli(dt);
+  if (game.state === 'play' || NET.on) updateHeli(dt);
   updatePP();
 }
 function frameLogic(dt) {
@@ -562,11 +578,11 @@ function frameLogic(dt) {
   civicFrame(dt); // buses and their stops, the police stations (08y_transit.js)
   // (fire, smoke and sparks slow down with the rest in the wasted moment)
   const fxDt = dt * (wastedK() >= 0 ? WASTED_SLOW : 1);
-  for (const c of game.cars) carEffects(c, fxDt);
+  for (const c of carsAll()) carEffects(c, fxDt); // (online, other players' cars smoke, skid and burn here too)
   updateParts(fxDt); updateFx(fxDt);
   NUKE.update(fxDt); // (a nuke going off, 08zn_nuke.js)
   updateMessages(dt);
-  if (game.state !== 'play') return;
+  if (game.state !== 'play' && !NET.on) return;
   pedDanger();
   updatePeople(dt); // people reacting to you: hold-ups, crowds, chats (05c_people.js)
   updateWeapons(dt);
@@ -577,6 +593,7 @@ function frameLogic(dt) {
   updateHeat(dt);
   updateArrest(dt);
   updateJob(dt);
+  if (game.state !== 'play') return; // (online, behind a menu: the rest waits for you to come back)
   STORY.frame(dt); // (Story's mission: only while playing, so a pause holds it where it is; 09e_story.js)
   checkMarkers();
   checkShop();
@@ -643,7 +660,7 @@ const TIPS = [
   'Car stores ($ on the map) sell every car. Drive into the open bay and stop, or press E at the door',
 ];
 function updateTips(dt) {
-  if (save.tips >= TIPS.length || game.fade || game.mode === 'story') return; // (Story teaches as it goes)
+  if (save.tips >= TIPS.length || game.fade || game.mode !== 'sandbox') return; // (Story teaches as it goes; online starts out on the street)
   game.tipT -= dt;
   if (game.tipT > 0) return;
   if (save.tips === 1 && !player.car) return;
@@ -660,7 +677,7 @@ function frame(now) {
   runFrame(now);
 }
 // one frame of the game; the tests can also call it through __ph.tick when the page gets no animation frames
-function runFrame(now) {
+function runFrame(now, bg) {
   try {
     if (!lastT) lastT = now;
     let dt = (now - lastT) / 1000;
@@ -673,9 +690,10 @@ function runFrame(now) {
     handleEdges();
     syncGunButton();
     NAV.frame(dt); NAV.syncButton(); // (the route: its search, progress, arrival and End route button)
-    if (game.state === 'play' || game.state === 'title') {
+    SYNC.frame(dt); // (online: the other players and everything of theirs moved to where they are, 09h_sync.js)
+    if (game.state === 'play' || game.state === 'title' || NET.on) {
       // judge the frame rate over about a second and a half, after a settling-in pause
-      if (perf.wait > 0) perf.wait -= raw;
+      if (bg) { /* (a hidden tab's frames are not judged) */ } else if (perf.wait > 0) perf.wait -= raw;
       else { perf.t += raw; perf.n++; }
       if (perf.n >= 90 || (perf.t >= 1.5 && perf.n >= 4)) {
         const avg = perf.t / perf.n;
@@ -686,12 +704,14 @@ function runFrame(now) {
         perf.t = 0; perf.n = 0;
       }
       wastedTick(dt);
-      acc += dt * (wastedK() >= 0 ? WASTED_SLOW : 1); // (the wasted moment plays in slow motion)
+      acc += dt * (wastedK() >= 0 && !NET.on ? WASTED_SLOW : 1); // (the wasted moment plays in slow motion; online the city cannot wait)
       let n = 0;
       while (acc >= STEP && n < 14) { update(STEP); acc -= STEP; n++; }
       if (n >= 14) acc = 0;
       frameLogic(dt);
     }
+    NET.tick(dt); SYNC.listHud(); // (online: sending what we have and do, and the list of players while Tab is held)
+    if (bg) { pressed.clear(); return; } // (a hidden tab online: the city runs on for the others, nothing is drawn)
     DEALER.frame(dt); // (the store's turntable and showroom camera while its menu is open)
     MOUSE.frame(dt);
     updateCamera(dt);
@@ -869,10 +889,15 @@ addEventListener('keydown', e => {
 
 // ---------- page wiring ----------
 addEventListener('resize', resize);
-document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'play') pauseGame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'play') pauseGame(); if (!document.hidden && NET.on) lastT = 0; });
 $('play').addEventListener('click', openModes);
-MODE_ITEMS.forEach((id, k) => { $(id).addEventListener('click', () => startGame(MODE_OF[id])); $(id).addEventListener('mouseenter', () => modeSelect(k, true)); });
+MODE_ITEMS.forEach((id, k) => { $(id).addEventListener('click', () => MODE_OF[id] === 'online' ? openOnline() : startGame(MODE_OF[id])); $(id).addEventListener('mouseenter', () => modeSelect(k, true)); });
+// (online, a hidden tab gets no animation frames: a worker's timer runs the game on, undrawn, so the city does not
+// stop for the others; Tab shows who is in the lobby instead of moving the keyboard's focus)
+NET.bg = (() => { try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' }))); w.onmessage = () => { if (document.hidden && NET.on) runFrame(performance.now(), true); }; return w; } catch (e) { return null; } })();
+addEventListener('keydown', e => { if (e.code === 'Tab' && NET.on && game.state === 'play') e.preventDefault(); });
 $('mback').addEventListener('click', closeModes);
+netWire(); // (the Online panel's and the lobby's buttons, 09g_net.js)
 $('resume').addEventListener('click', resumeGame);
 $('snd').addEventListener('click', () => { save.sound = save.sound ? 0 : 1; persist(); syncSettings(); });
 $('vol').addEventListener('input', () => { SETTINGS.vol = clamp(+$('vol').value || 0, 0, 100); saveSettings(); });
@@ -967,6 +992,7 @@ $('reset').addEventListener('click', () => {
 // city as it was built (Story's changes never reach Sandbox); in the middle of a Story mission a second click is
 // asked for, since it picks up again at the mission's last checkpoint
 $('menub').addEventListener('click', () => {
+  if (NET.on) { persist(); game.state = 'leaving'; $('pause').classList.remove('on'); netLoad(NET.host ? 'Closing the lobby' : 'Leaving the lobby', true, true); NET.leave(); return; } // (online: out of the lobby, then the title)
   if (STORY.busy() && (!menuArmed || performance.now() - menuArmed > 3000)) { menuArmed = performance.now(); $('menub').textContent = 'Click again: back to the last checkpoint'; return; }
   persist(); game.state = 'leaving'; $('pause').classList.remove('on');
   const LS = $('loading'); if (LS) { LS.hidden = false; LS.classList.remove('done'); }
@@ -1000,7 +1026,7 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { NET, SYNC, FB, carsAll, pedsAll, persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, CAM_MODES, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

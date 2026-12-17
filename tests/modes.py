@@ -1,6 +1,7 @@
-"""The mode picker and the two modes. Play opens two cards side by side over the title (Story and Sandbox), each with
-its picture from the game and its name along the bottom; the arrow keys and the mouse move between them, Esc goes
-back. Sandbox is the game as it always was, on the progress saved as always (the apartment, the jobs, $300 for a new
+"""The mode picker and the modes. Play opens three cards side by side over the title (Story, Online and Sandbox), each
+with its picture from the game and its name along the bottom; the arrow keys and the mouse move between them, the card
+you are on never grows, its black border turns white sweeping across it and a glint keeps running round it, Esc goes
+back. (Online play itself is tried by tests/online.py.) Sandbox is the game as it always was, on the progress saved as always (the apartment, the jobs, $300 for a new
 game); Story plays a save of its own (Renny's: $60 and a flatbed, its first mission from the start) and never touches
 Sandbox's progress, nor Sandbox Story's. tests/story.py tries Story's mission itself. Screenshots go to
 tests/out/modes_*.png. Ends with FAILS: 0 when everything passes."""
@@ -33,23 +34,45 @@ with sync_playwright() as p:
         ev = page.evaluate
         if run == 'picker':
             check(ev("() => document.getElementById('modes').hidden"), 'the picker is hidden until Play')
-            page.click('#play')
+            # (Play by its key: a click would leave the mouse over the middle card, which then picks itself out)
+            page.mouse.move(4, 4)
+            page.keyboard.press('Enter')
             page.wait_for_timeout(700)
-            r = ev("""() => { const M = document.getElementById('modes'), a = document.getElementById('mstory').getBoundingClientRect(), b = document.getElementById('msandbox').getBoundingClientRect();
+            r = ev("""() => { const M = document.getElementById('modes'), a = document.getElementById('mstory').getBoundingClientRect(), b = document.getElementById('msandbox').getBoundingClientRect(), o = document.getElementById('monline').getBoundingClientRect();
               const img = id => { const i = document.getElementById(id); return i.complete && i.naturalWidth > 0 ? [i.naturalWidth, i.naturalHeight] : null; };
               const lab = id => { const c = document.getElementById(id), l = c.querySelector('.m-label'), lr = l.getBoundingClientRect(), ir = c.querySelector('.m-img').getBoundingClientRect(); return { text: l.textContent, below: lr.top >= ir.bottom - 1 }; };
-              return { open: !M.hidden, state: __ph.game.state, side: Math.abs(a.top - b.top) < 30 && a.right < b.left, a: [a.left, a.top, a.width], b: [b.left, b.top, b.width],
-                imgS: img('mimgs'), imgB: img('mimgb'), labS: lab('mstory'), labB: lab('msandbox'), menuGone: getComputedStyle(document.querySelector('.t-main')).display === 'none',
+              return { open: !M.hidden, state: __ph.game.state, side: Math.abs(a.top - b.top) < 30 && Math.abs(o.top - a.top) < 30 && a.right < o.left && o.right < b.left, a: [a.left, a.top, a.width], o: [o.left, o.width], b: [b.left, b.top, b.width],
+                imgS: img('mimgs'), imgO: img('mimgo'), imgB: img('mimgb'), labS: lab('mstory'), labO: lab('monline'), labB: lab('msandbox'), menuGone: getComputedStyle(document.querySelector('.t-main')).display === 'none',
                 sel: document.getElementById('mstory').classList.contains('sel') }; }""")
             check(r['open'] and r['state'] == 'title' and r['menuGone'], 'Play opens the mode picker over the title, in place of its menu', r)
-            check(r['side'], 'the two cards stand side by side', r)
-            check(r['imgS'] and r['imgB'] and r['imgS'][0] >= 400, 'each card shows its picture from the game', r)
-            check(r['labS']['text'] == 'Story' and r['labB']['text'] == 'Sandbox' and r['labS']['below'] and r['labB']['below'], 'Story and Sandbox are written along the bottom, under the pictures', r)
+            check(r['side'], 'the three cards stand side by side, Online in the middle', r)
+            check(r['imgS'] and r['imgO'] and r['imgB'] and r['imgS'][0] >= 400, 'each card shows its picture from the game', r)
+            check(r['labS']['text'] == 'Story' and r['labO']['text'] == 'Online' and r['labB']['text'] == 'Sandbox' and r['labS']['below'] and r['labB']['below'], 'Story, Online and Sandbox are written along the bottom, under the pictures', r)
             check(r['sel'], 'Story is chosen first', r)
             page.screenshot(path=OUT + 'modes_picker.png')
+            # (the card you are on never grows; its border turns white across it, then a glint runs round it)
+            border = """id => { const e = document.getElementById(id), r = e.getBoundingClientRect(), a = getComputedStyle(e, '::after');
+              return { w: r.width, h: r.height, mp: parseFloat(a.getPropertyValue('--mp')), ma: parseFloat(a.getPropertyValue('--ma')), mg: parseFloat(a.getPropertyValue('--mg')), tf: getComputedStyle(e).transform }; }"""
+            s0 = ev(border, 'monline')
+            # (the sweep watched from inside the page, every frame for a second and a half)
+            ev("""() => { const e = document.getElementById('monline'), out = window.__sweep = []; const t0 = performance.now();
+              const look = () => { out.push(parseFloat(getComputedStyle(e, '::after').getPropertyValue('--mp'))); if (performance.now() - t0 < 1500) requestAnimationFrame(look); };
+              requestAnimationFrame(look); }""")
+            page.keyboard.press('ArrowRight')
+            page.wait_for_timeout(1700)
+            sweep = ev("() => window.__sweep")
+            s2 = ev(border, 'monline')
+            page.wait_for_timeout(400)
+            s3 = ev(border, 'monline')
+            s1 = {'mp': next((v for v in sweep if -15 < v < 116), None)}
+            check(ev("() => document.getElementById('monline').classList.contains('sel') && !document.getElementById('mstory').classList.contains('sel')"), 'the right arrow moves to Online')
+            check(abs(s2['w'] - s0['w']) < 0.5 and abs(s2['h'] - s0['h']) < 0.5 and s2['tf'] == 'none', 'the card you are on does not grow', [s0, s2])
+            check(s0['mp'] < 0 and s1['mp'] is not None and s2['mp'] > 100, 'its border turns white, sweeping across the card', [s0['mp'], s1['mp'], s2['mp'], len(sweep)])
+            check(s0['ma'] < 0.05 and s2['ma'] > 0.9 and abs(s3['mg'] - s2['mg']) > 20, 'then a glint keeps running round the border', [s2, s3])
+            page.screenshot(path=OUT + 'modes_online_sel.png')
             page.keyboard.press('ArrowRight')
             page.wait_for_timeout(300)
-            check(ev("() => document.getElementById('msandbox').classList.contains('sel') && !document.getElementById('mstory').classList.contains('sel')"), 'the right arrow moves to Sandbox')
+            check(ev("() => document.getElementById('msandbox').classList.contains('sel') && !document.getElementById('monline').classList.contains('sel')"), 'and on to Sandbox')
             page.screenshot(path=OUT + 'modes_sandbox_sel.png')
             page.keyboard.press('ArrowLeft')
             page.hover('#msandbox')
@@ -60,6 +83,7 @@ with sync_playwright() as p:
             check(r['hidden'] and r['menu'] and r['state'] == 'title', 'Esc goes back to the title menu', r)
             page.click('#play')
             page.wait_for_timeout(400)
+            page.keyboard.press('ArrowLeft')
             page.keyboard.press('ArrowLeft')
             page.keyboard.press('Enter')
             page.wait_for_timeout(900)

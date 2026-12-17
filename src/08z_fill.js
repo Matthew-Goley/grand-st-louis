@@ -1420,6 +1420,8 @@ FILL.update = function (dt) {
     if (want && audio.ready && (S.bellT = (S.bellT || 0) - dt) <= 0) { S.bellT = 0.42; const v = vol3d(S.x, S.y) * 0.08; if (v > 0.004) tone(audio.ctx.currentTime, 1250, 1240, 0.12, v, 'triangle'); }
   }
   const tmp = [0, 0, 0, 0];
+  // (online, everyone else's trains keep to the host's: where each is and how fast, 09h_sync.js)
+  if (NET.on && !NET.host) { SYNC.trainsHere(dt); return; }
   for (const t of F.trains) {
     if (t.main) { F.updateMain(t, dt); continue; }
     const L = t.tr.line, front = t.dir > 0 ? t.s0 + t.total : t.s0;
@@ -1465,9 +1467,10 @@ FILL.blockAhead = function (t, front, far) {
     const [s, off] = L.near(x, y), d = (s - front) * t.dir;
     if (d > -10 && d < far && Math.abs(off) < 17 + r) best = Math.min(best, Math.max(0, d - r - 6));
   };
-  for (const c of game.cars) test(c.x, c.y, c.len * 0.5);
+  for (const c of carsAll()) test(c.x, c.y, c.len * 0.5);
   if (!player.car && !player.plane && player.z < 20) test(player.x, player.y, 8);
-  for (const p of game.peds) test(p.x, p.y, 6);
+  for (const p of pedsAll()) test(p.x, p.y, 6);
+  if (NET.on) for (const o of SYNC.figures()) test(o.x, o.y, 8); // (online: the other players on the track too)
   // (and the other train, should their tracks ever touch)
   return best;
 };

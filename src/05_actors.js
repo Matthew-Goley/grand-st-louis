@@ -215,8 +215,8 @@ function moveBody(o, dx, dy, r) {
 }
 const onBank = (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); return tx >= 0 && ty >= 0 && tx < MAP && ty < MAP && world.bank && world.bank[ty * MAP + tx] === 1; };
 function pedDanger() {
-  for (const c of game.cars) {
-    if (c.dead || c.z > 20 || !(c.player || c.siren)) continue;
+  for (const c of carsAll()) {
+    if (c.dead || c.z > 20 || !(c.player || c.siren || (c.net && (c.net.f & CF.drv)))) continue; // (online: other players' cars too)
     const sp = c.speed;
     if (sp < 140) continue;
     const ux = c.vx / sp, uy = c.vy / sp;
@@ -379,8 +379,9 @@ function knockPlayer(c, imp) {
 }
 function nearestEnterable() {
   let best = null, bd = 34;
-  for (const c of game.cars) {
+  for (const c of carsAll()) {
     if (c.dead || Math.abs(c.z - player.z) > 14 || c.speed > 120) continue; // (at your height: up on a deck too)
+    if (c.net && !SYNC.canClaim(c, 'enter')) continue; // (online: not one another player is driving, nor their own)
     const ca = Math.cos(c.a), sa = Math.sin(c.a), dx = player.x - c.x, dy = player.y - c.y;
     if (Math.abs(dx) > 80 || Math.abs(dy) > 80) continue;
     const lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
@@ -390,6 +391,7 @@ function nearestEnterable() {
   return best;
 }
 function enterCar(c) {
+  if (c.net && !SYNC.claim(c, 'enter')) return; // (online: a car from the host's city becomes yours to drive, 09h_sync.js)
   INT.leave(); // (never indoors at the wheel)
   if (c.ai) {
     const ped = new Ped(clamp(Math.floor(c.x / T), 0, MAP - 1), clamp(Math.floor(c.y / T), 0, MAP - 1));
@@ -484,11 +486,12 @@ function spawnPlanes() {
 }
 function nearestPlane() {
   let best = null, bd = 1e9;
-  for (const p of game.planes || []) { if (p.dead || Math.abs(p.v) > 30 || p.air) continue; const d = Math.hypot(player.x - p.x, player.y - p.y); if (d < p.T.reach && d < bd) { bd = d; best = p; } }
+  for (const p of game.planes || []) { if (p.dead || Math.abs(p.v) > 30 || p.air || SYNC.planeBusy(p)) continue; const d = Math.hypot(player.x - p.x, player.y - p.y); if (d < p.T.reach && d < bd) { bd = d; best = p; } }
   return best;
 }
 function enterPlane(p) {
   INT.leave();
+  if (NET.on) SYNC.claimPlane(p); // (online: yours to fly, and everyone sees it move)
   player.plane = p; p.pilot = true; player.vx = player.vy = 0; player.aimT = 0;
   sfxDoor();
   if (p.type === 'fighter') { toastOnce('W and S throttle, Shift afterburner, A and D roll, the arrows pitch. Space guns, J fires, Q weapons, V cockpit', 7); return; }
@@ -536,7 +539,7 @@ function updatePlane(p, dt) {
   if (p.dead) {
     // the wreck is cleared away after a while, and a fresh plane waits on the apron again
     p.deadT += dt;
-    if (p.deadT > 30 && Math.hypot(p.home.x - PP.x, p.home.y - PP.y) > 1500) p.reset();
+    if (p.deadT > 30 && Math.hypot(p.home.x - PP.x, p.home.y - PP.y) > 1500) { p.reset(); if (p.own) { p.own = false; SYNC.emit('ph', 0, game.planes.indexOf(p)); } }
     return;
   }
   const flying = player.plane === p;
@@ -602,7 +605,7 @@ function updatePlane(p, dt) {
   if (p.type === 'jet') { const hgt = p.z - groundAt(p.x, p.y, p.z + 5); p.gear = clamp(p.gear + (p.air && hgt > 60 ? -dt : hgt < 45 ? dt : 0) * 0.6, 0, 1); }
   if (flying) { player.x = p.x; player.y = p.y; player.z = p.z; player.dir = p.a; }
 }
-function updatePlanes(dt) { for (const p of game.planes || []) updatePlane(p, dt); updateRings(); }
+function updatePlanes(dt) { for (const p of game.planes || []) if (!p.net) updatePlane(p, dt); updateRings(); } // (p.net: another player is flying it)
 
 // ---------- rings in the sky ----------
 // RING_N rings hang in a loop over St. Charles, the river and the airport, at different heights, each
@@ -661,6 +664,7 @@ function scanAhead(c, inTurn) {
   for (const o of game.cars) if (o !== c && o.z < 20) test(o.x, o.y, o.wid * 0.5 + 4, o.player ? 'player' : 'car');
   for (const p of game.peds) if (p.state !== 'flee') test(p.x, p.y, 6, 'ped');
   if (!player.car && !player.plane && game.state !== 'title') test(player.x, player.y, 6, 'player');
+  if (NET.on) SYNC.scan(test); // (online: other players, their cars, and the host's city's copies, 09h_sync.js)
   return best;
 }
 // Traffic drives along the road graph: down its lane of the current edge, through the junction on a smooth
@@ -937,7 +941,7 @@ class PoliceAI {
   avoid(c) {
     const ca = Math.cos(c.a), sa = Math.sin(c.a), L = 40 + Math.max(0, c.u) * 0.35;
     let best = 1e9, side = 0;
-    for (const o of game.cars) {
+    for (const o of carsAll()) {
       if (o === c || o.player || o.z > 20) continue;
       const dx = o.x - c.x, dy = o.y - c.y;
       if (Math.abs(dx) > 180 || Math.abs(dy) > 180) continue;

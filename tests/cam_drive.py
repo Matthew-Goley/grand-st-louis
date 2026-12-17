@@ -44,7 +44,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(500)
     ev = page.evaluate
     ev("() => { __ph.INT.exitToStreet && __ph.INT.exitToStreet(); __ph.CYCLE.run = false; __ph.game.clock = 13; }")
-    modes = ['chase', 'close', 'low'] if ev("() => __ph.setCamMode.toString().includes('CAM_MODES')") else ['chase', 'close']
+    modes = [m for m in ['chase', 'close', 'low'] if ev('m => !__ph.CAM_MODES || __ph.CAM_MODES.includes(m)', m)]
     # the places: each an edge and a stretch of it (s0 to s1) to drive
     places = ev("""() => { const W = __ph.world, t = [0, 0, 0, 0, 0], out = {};
       const at = (e, s) => __ph.edgeSample(e, s, t);

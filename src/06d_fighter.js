@@ -591,12 +591,12 @@ function fjSweep(x0, y0, z0, x1, y1, z1, skip, things) {
   let best = 2, kind = '', obj = null;
   if (things !== false) {
     if (Math.min(z0, z1) < 200) {
-      for (const c of game.cars) {
+      for (const c of carsAll()) {
         if (c.x < mx0 || c.x > mx1 || c.y < my0 || c.y > my1 || c === player.car) continue;
         const h = (typeof C3 !== 'undefined' && C3[c.type] ? C3[c.type][1] : 16) + 2, f = fjSegBox(x0, y0, z0, dx, dy, dz, c.x, c.y, c.a, c.len / 2 + 1, c.wid / 2 + 1, c.z || 0, (c.z || 0) + h);
         if (f >= 0 && f < best) { best = f; kind = 'car'; obj = c; }
       }
-      for (const q of game.peds) {
+      for (const q of pedsAll()) {
         if (q.state === 'down' || q.x < mx0 || q.x > mx1 || q.y < my0 || q.y > my1) continue;
         const f = fjSegBox(x0, y0, z0, dx, dy, dz, q.x, q.y, 0, 5, 5, -2, 19);
         if (f >= 0 && f < best) { best = f; kind = 'ped'; obj = q; }
@@ -636,8 +636,8 @@ function fjRoundHit(h, x, y, z, ux, uy) {
     if (Math.random() < 0.6) fxImpact(x, y, z, 'ground');
     // each round is high explosive: a little burst knocks over anyone right beside it and scuffs cars
     if (z < 120) {
-      for (const q of game.peds) if (q.state !== 'down' && Math.abs(q.x - x) < 11 && Math.abs(q.y - y) < 11) hitThing(q, 'ped', W.dmg, ux, uy, q.x, q.y, false, null);
-      for (const c of game.cars) if (!c.dead && Math.abs(c.x - x) < c.len / 2 + 8 && Math.abs(c.y - y) < c.len / 2 + 8 && Math.hypot(c.x - x, c.y - y) < c.len / 2 + 6) hitThing(c, 'car', W.dmg * 0.3, ux, uy, x, y, false, null);
+      for (const q of pedsAll()) if (q.state !== 'down' && Math.abs(q.x - x) < 11 && Math.abs(q.y - y) < 11) hitThing(q, 'ped', W.dmg, ux, uy, q.x, q.y, false, null);
+      for (const c of carsAll()) if (!c.dead && Math.abs(c.x - x) < c.len / 2 + 8 && Math.abs(c.y - y) < c.len / 2 + 8 && Math.hypot(c.x - x, c.y - y) < c.len / 2 + 6) hitThing(c, 'car', W.dmg * 0.3, ux, uy, x, y, false, null);
     }
   }
   if (game.time - lastPing > 0.05 && h.kind !== 'ground') { lastPing = game.time; sfxPing(x, y); }
@@ -738,8 +738,8 @@ function fjProjectiles(dt) {
 function lockAliveFor(o) {
   if (o === heli) return heli.on;
   if (o instanceof Plane) return !o.dead && (game.planes || []).includes(o);
-  if (o instanceof Ped) return game.peds.includes(o);
-  return !o.dead && game.cars.includes(o);
+  if (o instanceof Ped) return SYNC.alive(o);
+  return !o.dead && SYNC.alive(o);
 }
 // a short glowing streak for every third round, drawn with the other tracers
 function fjTracer(x0, y0, z0, x1, y1, z1) {

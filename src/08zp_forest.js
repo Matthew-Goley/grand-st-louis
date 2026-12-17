@@ -736,7 +736,13 @@ FP.map = function (g, P, s) {
 FP.t = 0; FP.joggers = 0;
 FP.update = function (dt) {
   if (!FP.ready || game.state === 'title') return;
+  if (NET.on && !NET.host) return; // (online, the park's people are the host's, put round every player: 09h_sync.js)
   FP.t -= dt; if (FP.t > 0) return; FP.t = 0.6;
+  if (NET.on) { for (const F of SYNC.foci()) SYNC.withFocus(F, FP.near); return; }
+  FP.near();
+};
+// round you (or, online, round each player in turn)
+FP.near = function () {
   if (!FP.inPark(PP.x, PP.y, 900)) return;
   let n = 0, jog = 0;
   for (const p of game.peds) {

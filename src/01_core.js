@@ -52,6 +52,7 @@ const pressed = new Set();
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight']);
 addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'BUTTON' && e.code !== 'Escape' && e.code !== 'KeyP') return;
+  if (e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range') return; // (typing a name or a lobby code)
   if (GAME_KEYS.has(e.code)) e.preventDefault();
   if (!keys[e.code]) pressed.add(e.code);
   keys[e.code] = true;

@@ -4,3 +4,6 @@ __pycache__/
 .DS_Store
 .snapshot-before-autonomous/
 .claude/worktrees/
+# (the Firebase emulator's and tools' logs and hosting cache)
+*-debug.log
+.firebase/

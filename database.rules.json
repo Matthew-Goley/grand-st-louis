@@ -1,0 +1,24 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "lobbies": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && (!data.exists() || data.child('i/host').val() === auth.uid || data.child('i/t').val() < now - 1800000) && (!newData.exists() || newData.child('i/host').val() === auth.uid)",
+        "i": {
+          "pl": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid && data.parent().parent().child('host').exists()"
+            }
+          }
+        },
+        "p": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('lobbies').child($code).child('i/host').exists()"
+          }
+        }
+      }
+    }
+  }
+}

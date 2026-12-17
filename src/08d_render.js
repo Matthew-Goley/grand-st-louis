@@ -1,6 +1,6 @@
 // ---------- the 3D view: camera, lighting, drawing every frame, and overlays ----------
-// Camera modes: 'chase' sits behind the car or the player (the default), 'close' is the same but half as far
-// back and lower, 'low' close behind a car and low enough to pass under decks and through tunnels without moving,
+// Camera modes: 'chase' sits behind the car or the player (the default), 'low' (Close low) close behind a car and
+// low enough to pass under decks and through tunnels without moving (on foot, the chase camera half as far back),
 // 'top' looks down at the city from high up with north at the top, like the original game. V switches between
 // them (CAM_MODES, in that order). Driving or on foot the camera keeps out of the road and under any roof by the
 // room it has along the whole line from the car back to it, now and over the next CAM_AHEAD seconds (a limit coming
@@ -12,7 +12,7 @@ const cam3 = {
   view: new Float32Array(16), proj: new Float32Array(16), vp: new Float32Array(16),
   right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1], tanX: 1, tanY: 1,
 };
-const CAM_MODES = ['chase', 'close', 'low', 'top'], CAM_NAME = { chase: 'Chase', close: 'Close', low: 'Close low', top: 'Overhead' };
+const CAM_MODES = ['chase', 'low', 'top'], CAM_NAME = { chase: 'Chase', low: 'Close low', top: 'Overhead' };
 const CAM_AHEAD = 0.9, CAM_EASE = 6, CAM_VMAX = 55;
 const FR = new Float32Array(24), SFR = new Float32Array(24);
 const LT = { sunDir: [0, 1, 0], sunCol: [0, 0, 0], ambSky: [0.5, 0.5, 0.5], ambGnd: [0.4, 0.4, 0.4], fog: [0.7, 0.8, 0.9], zen: [0.3, 0.5, 0.8], tint: [1, 1, 1], night: 0, shadowOn: 0, stars: 0, glow: [1, 1, 1], lmOn: 0, refl: [0.6, 0.7, 0.8], skySun: [0, 1, 0], fogSun: [0.7, 0.8, 0.9], clouds: 0 };
@@ -273,12 +273,12 @@ function updateCam3(dt) {
       fov += C.speedFx * 7;
     }
     else { dist = 74; hgt = 42; look = 24; fov = player.aimT > 0 ? 53 : 57; }
-    // the close camera, and the chase camera down in a highway tunnel (eased in and out): half as far back, lower
+    // on foot in Close low, and the chase camera down in a highway tunnel (eased in and out): half as far back, lower
     if (!title && !player.plane) {
       // (in a highway tunnel, or about to be: the car's way half a second on is looked at too, so it starts to come in
       // before the mouth)
       const qz = c ? c.z : player.z, tvx = c ? c.vx : player.vx, tvy = c ? c.vy : player.vy;
-      const inTun = (qz < -20 && hwRoofAt(px, py)) || (qz < -8 && hwRoofAt(px + tvx * 0.5, py + tvy * 0.5)), want = C.mode === 'close' || (C.mode === 'low' && !c) || (inTun && !(C.mode === 'low' && c)) ? 1 : 0;
+      const inTun = (qz < -20 && hwRoofAt(px, py)) || (qz < -8 && hwRoofAt(px + tvx * 0.5, py + tvy * 0.5)), want = (C.mode === 'low' && !c) || (inTun && !(C.mode === 'low' && c)) ? 1 : 0;
       C.closeK = (C.closeK || 0) + (want - (C.closeK || 0)) * (1 - Math.exp(-dt * 3));
       dist *= 1 - 0.5 * C.closeK; hgt *= 1 - 0.5 * C.closeK; look *= 1 - 0.3 * C.closeK;
     }
@@ -393,7 +393,7 @@ function updateCam3(dt) {
 // the direction walking controls are relative to: where the chase camera looks, or north in the overhead view
 function camYaw() { if (STORY.yaw !== null) return STORY.yaw; return cam3.mode !== 'top' ? cam3.yaw + cam3.orbit : -Math.PI / 2; } // (STORY.yaw: a Story mission's own camera)
 function setCamMode(m) {
-  cam3.mode = m || CAM_MODES[(CAM_MODES.indexOf(cam3.mode) + 1) % CAM_MODES.length] || 'chase'; // V goes chase, close, low, overhead
+  cam3.mode = m || CAM_MODES[(CAM_MODES.indexOf(cam3.mode) + 1) % CAM_MODES.length] || 'chase'; // V goes chase, close low, overhead
   cam3.trans = 0.9; cam3.orbit = 0;
   if (cam3.mode !== 'top') cam3.yaw = player.car ? player.car.a : player.dir;
   try { localStorage.setItem(SAVE_KEY + '-cam', cam3.mode); } catch (e) { /* storage unavailable */ }
@@ -442,8 +442,11 @@ function computeView() {
   VB.x0 = x0; VB.x1 = x1; VB.y0 = y0; VB.y1 = y1;
   C.reach = C.mode === 'top' && game.state !== 'title' ? Math.hypot(x1 - x0, y1 - y0) / 2 : (C.fogBase || C.fogE) * 0.85; // (traffic spawns at the normal distance, whatever the render distance)
 }
-// true when a point near the ground (with margin m) is in view and not lost in the haze
+// true when a point near the ground (with margin m) is in view and not lost in the haze. Online, while the host
+// spawns round a player (SYNC.withFocus), SEE.any makes it true when any player at all could see it (SYNC.seenAny)
+const SEE = { any: false };
 function onScreen(x, y, m) {
+  if (SEE.any) { SEE.any = false; const r = SYNC.seenAny(x, y, m); SEE.any = true; return r; }
   m = m || 0;
   const r = m + 22, E = cam3.eye, F = FR;
   const dx = x - E[0], dy = 10 - E[1], dz = y - E[2];
@@ -766,7 +769,7 @@ function renderShadows() {
   }
   gl.uniform1f(P.u.uNkMode, 0);
   RUIN.shadow(P); // (a nuke's crater and rubble, 08zo_ruin.js)
-  for (const c of game.cars) {
+  for (const c of carsAll()) {
     if (Math.abs(c.x - cx) > S + 400 || Math.abs(c.y - cz) > S + 400) continue;
     carMatrix(c); gl.uniformMatrix4fv(P.u.uModel, false, R3.m);
     if (c.type === 'tank') tankUniforms(P.u, c); // (its turret and gun cast their shadows where they point)
@@ -777,6 +780,7 @@ function renderShadows() {
   STORY.shadow(P); // (Story's truck load, 09f_mission1.js)
   gl.uniform1f(P.u.uNkMode, 4); OWN.shadow(P); gl.uniform1f(P.u.uNkMode, 0); // (the car stores and the apartment tower)
   if (heli.on) { heliMatrix(); gl.uniformMatrix4fv(P.u.uModel, false, R3.m); gl.bindVertexArray(MESH.heli.vao); gl.drawElements(gl.TRIANGLES, MESH.heli.count, gl.UNSIGNED_INT, 0); }
+  if (SYNC.helis.size) SYNC.drawHelis(P.u, true); // (online: the other players' police helicopters)
   const PI = R3.prog.depthI; gl.useProgram(PI.p); gl.uniformMatrix4fv(PI.u.uVP, false, R3.shVP);
   gl.uniform4fv(PI.u.uNk, RUIN.u);
   gl.uniform1f(PI.u.uNkMode, 3); drawProps(SFR, cx, cz, S * 1.45, 0, PI.u);
@@ -933,7 +937,7 @@ function renderLightMap() {
   }
   // the city's buildings' own light on the ground: shopfronts, car parks, yard lights, porch lights
   if (lampA > 0) for (const s of world.spills) if (inR(s.x, s.y, s.r)) Lst.add(1, s.x, 0, s.y, 0, 0, 0, 0, s.r, s.r, s.c[0], s.c[1], s.c[2], s.a * lampA, UV.blob);
-  for (const c of game.cars) {
+  for (const c of carsAll()) {
     if (c.dead || !inR(c.x, c.y, 300)) continue;
     const ca = Math.cos(c.a), sa = Math.sin(c.a), off = c.len * 0.42 + 125;
     Lst.add(1, c.x + ca * off, 0, c.y + sa * off, 0, 0, 0, c.a, 125, 64, 1, 0.94, 0.82, 0.58, UV.cone);
@@ -1173,7 +1177,7 @@ function carMatrix(c) {
 }
 function drawCars(M) {
   const u = M.u, E = cam3.eye, far = cam3.fogE + 60;
-  for (const c of game.cars) {
+  for (const c of carsAll()) {
     const dx = c.x - E[0], dz = c.y - E[2];
     if (dx * dx + dz * dz > far * far || !onScreen(c.x, c.y, c.len + c.z)) { c._rt = game.time; c._pu = c.u; continue; }
     if (c._col !== c.color) { c._col = c.color; c._rgb = colOf(c.color); const s = hex2rgb(c.color); c._str = c.stripe ? colOf(c.stripe) : s[0] + s[1] + s[2] > 420 ? [0.08, 0.08, 0.08] : [0.96, 0.96, 0.94]; } // (a bus's livery sets its own, c.stripe)
@@ -1198,6 +1202,7 @@ function heliMatrix() {
   return R3.m;
 }
 function drawHeli(M) {
+  if (SYNC.helis.size) SYNC.drawHelis(M.u, false); // (online: the other players' police helicopters)
   if (!heli.on) return;
   heliMatrix();
   const u = M.u;
@@ -1260,12 +1265,13 @@ function collectSprites() {
   B.length = 0;
   const near = (x, y, r) => (x - E[0]) ** 2 + (y - E[2]) ** 2 < r * r;
   // soft shadows under every car and person
-  for (const c of game.cars) {
+  for (const c of carsAll()) {
     if (!near(c.x, c.y, 1500) || !onScreen(c.x, c.y, c.len)) continue;
     const lift = c.z > 1 ? clamp(1 - c.z / 160, 0, 1) : 1;
     G.add(1, c.x, groundAt(c.x, c.y, c.z) + 0.3, c.y, 0, 0, 0, c.a, c.len * 0.64, c.wid * 0.8, 0, 0, 0, 0.55 * lift, UV.blob);
   }
-  for (const p of game.peds) if (near(p.x, p.y, 700) && onScreen(p.x, p.y, 10)) G.add(1, p.x, 0.3, p.y, 0, 0, 0, 0, 7, 7, 0, 0, 0, 0.4, UV.blob);
+  for (const p of pedsAll()) if (near(p.x, p.y, 700) && onScreen(p.x, p.y, 10)) G.add(1, p.x, 0.3, p.y, 0, 0, 0, 0, 7, 7, 0, 0, 0, 0.4, UV.blob);
+  if (NET.on) for (const p of SYNC.figures()) if (near(p.x, p.y, 700) && onScreen(p.x, p.y, 10)) G.add(1, p.x, 0.3 + groundAt(p.x, p.y, (p.z || 0) + 2), p.y, 0, 0, 0, 0, 8, 8, 0, 0, 0, 0.45, UV.blob);
   for (const p of game.planes || []) if (!p.dead && onScreen(p.x, p.y, 80)) G.add(1, p.x, 0.3 + groundAt(p.x, p.y, p.z + 5), p.y, 0, 0, 0, 0, p.T.shadow, p.T.shadow, 0, 0, 0, clamp(0.45 - (p.z - groundAt(p.x, p.y, p.z + 5)) / 900, 0.08, 0.45), UV.blob);
   if (!player.car && !player.plane && game.state !== 'title') G.add(1, player.x, 0.3 + (INT.on ? INT.floor : groundAt(player.x, player.y, player.z + 2)), player.y, 0, 0, 0, 0, 8, 8, 0, 0, 0, 0.45, UV.blob);
   // skid marks and scorch marks
@@ -1337,7 +1343,7 @@ function collectSprites() {
     else D.add(3, r.x0 + (r.x1 - r.x0) * f, z0 + (z1 - z0) * f, r.y0 + (r.y1 - r.y0) * f, r.x1, z1, r.y1, 0, wd, 0, c[0], c[1], c[2], al, UV.line);
   }
   // lights: car lamps, sirens, street lamps and traffic signals
-  for (const c of game.cars) {
+  for (const c of carsAll()) {
     if (c.dead || !near(c.x, c.y, 1400) || !onScreen(c.x, c.y, c.len)) continue;
     // the lamps' places come from the car's model (CAR_LAMP: front x, height, half spread, then the same at the back)
     const ca = Math.cos(c.a), sa = Math.sin(c.a), C3t = C3[c.type], Lp = CAR_LAMP[c.type] || [c.len / 2, C3t[0] - 2.4, c.wid / 2 - 4.2, -c.len / 2, C3t[0] - 2.4, c.wid / 2 - 3.6];
@@ -1402,7 +1408,7 @@ function drawWorldOverlay() {
   ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '700 ' + Math.round(12 * s) + 'px Overpass, system-ui, sans-serif';
   const E = cam3.eye;
-  for (const p of game.peds) {
+  for (const p of pedsAll()) {
     if (p.say <= 0 || Math.hypot(p.x - E[0], p.y - E[2]) > 650 || !onScreen(p.x, p.y, 10)) continue;
     const q = w2s(p.x, 25, p.y);
     if (q[2] <= 0) continue;
@@ -1411,6 +1417,7 @@ function drawWorldOverlay() {
     ctx.beginPath(); ctx.moveTo(x - 4 * s, y + h / 2 - 0.5); ctx.lineTo(x, y + h / 2 + 5 * s); ctx.lineTo(x + 4 * s, y + h / 2 - 0.5); ctx.fill();
     ctx.fillStyle = '#1a1a1a'; ctx.fillText(p.sayText, x, y + 0.5);
   }
+  SYNC.drawNames(); // (online: the other players' names over them, 09h_sync.js)
   // (in a Story cutscene nothing is drawn over the picture but the story's own; while a mission's own prompt uses E,
   // no car offers itself for E)
   if (STORY.cineOn) return;

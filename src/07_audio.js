@@ -211,7 +211,7 @@ function updateAudio(dt) {
     audio.rpm = rpm;
   } else { audio.eG.gain.setTargetAtTime(0, t, 0.08); audio.sqG.gain.setTargetAtTime(0, t, 0.05); audio.rpm = 0; }
   let nd = 1e9;
-  for (const o of game.cars) if (o.siren && !o.dead) { const d = Math.hypot(o.x - cam.x, o.y - cam.y); if (d < nd) nd = d; }
+  for (const o of carsAll()) if (o.siren && !o.dead) { const d = Math.hypot(o.x - cam.x, o.y - cam.y); if (d < nd) nd = d; }
   audio.sirG.gain.setTargetAtTime(playing && nd < 1100 ? 0.075 * (1 - nd / 1100) : 0, t, 0.1);
   const lvl = heatLevel();
   audio.sirL.frequency.setTargetAtTime(lvl >= 3 ? 3.2 : 0.4, t, 0.2); audio.sirD.gain.setTargetAtTime(lvl >= 3 ? 240 : 320, t, 0.2);

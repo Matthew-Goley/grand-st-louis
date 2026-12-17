@@ -109,16 +109,18 @@ function nkShape(b) {
 }
 
 // ---------- going off ----------
-// x, y on the map and z the height it struck at (the ground, a road deck or a roof)
-NUKE.boom = (x, y, z) => {
+// x, y on the map and z the height it struck at (the ground, a road deck or a roof). remote: online, another player
+// dropped it (09h_sync.js): it goes off here too, the same, but the stars and the crime are theirs
+NUKE.boom = (x, y, z, remote) => {
   const gz = Math.max(0, Math.min(z || 0, groundAt(x, y, (z || 0) + 5) + 2));
-  const b = { x, y, z: gz, t: 0, done: new Set(), fires: [], pops: [], heard: false, hitMe: false, roll: 0, sroll: 0 };
+  const b = { x, y, z: gz, t: 0, done: new Set(), fires: [], pops: [], heard: false, hitMe: false, roll: 0, sroll: 0, remote: !!remote };
+  if (!remote) SYNC.emit('nk', 0, Math.round(x), Math.round(y), Math.round(z || 0));
   NUKE.list.push(b);
   if (NUKE.list.length > 2) NUKE.list.shift();
   NUKE.prepare();
   NUKE.stats.cars = 0; NUKE.stats.peds = 0; NUKE.stats.hitJet = 0; NUKE.stats.maxShake = 0;
   // the worst crime there is: straight to five stars
-  if (game.state === 'play' && !game.fade) {
+  if (game.state === 'play' && !game.fade && !remote) {
     addHeat(0, 5); game.lastSeen = game.time;
     game.crime = { label: 'Nuclear detonation', t: 5, rank: 99 };
   }
@@ -145,7 +147,7 @@ NUKE.update = dt => {
     b.roll += dt * (0.05 + 0.32 * Math.exp(-b.t / 14)) * nkS(1.1, 7, b.t);
     b.sroll += dt * (0.08 + 0.4 * Math.exp(-b.t / 8));
     const r1 = NUKE.front(b.t);
-    nkFront(b, r0, r1);
+    SYNC.remote = true; nkFront(b, r0, r1); SYNC.remote = false; // (online: each player's game does this to its own things; nobody is told)
     nkAfter(b, dt);
     if (b.t > NUKE.LIFE) NUKE.list.splice(i, 1);
   }
@@ -187,7 +189,7 @@ function nkFront(b, r0, r1) {
     if (d <= r1) { D.add(heli); if (d < R * 1.5) hitHeli(heli.hp + 1e4, heli.x, heli.y); }
   }
   for (const p of game.planes || []) {
-    if (p.dead || D.has(p) || p === player.plane) continue;
+    if (p.dead || D.has(p) || p === player.plane || p.net) continue; // (p.net: another player's, which their game brings down)
     const d = Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z);
     if (d > r1 || d < lo) continue;
     D.add(p);

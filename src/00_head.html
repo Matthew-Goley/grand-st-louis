@@ -200,8 +200,20 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
 .t-modes[hidden]{display:none}
 .m-head{margin:0;font:900 clamp(16px,2.4vh,22px)/1 Overpass,system-ui,sans-serif;letter-spacing:.32em;text-transform:uppercase;color:rgba(255,244,230,.8);text-shadow:0 2px 14px rgba(0,0,0,.8)}
 .m-cards{display:flex;justify-content:center;gap:clamp(14px,3.2vw,44px);width:100%}
-.m-card{appearance:none;position:relative;display:flex;flex-direction:column;width:min(40vw,62vh,560px);padding:0;border:0;border-radius:18px;overflow:hidden;background:#140c24;color:var(--white);text-align:left;cursor:pointer;box-shadow:0 18px 44px rgba(0,0,0,.6),0 0 0 2px rgba(255,244,230,.12);transform:scale(.96);filter:saturate(.75) brightness(.78);transition:transform .25s cubic-bezier(.2,.8,.2,1),filter .25s,box-shadow .25s}
-.m-card.sel{transform:scale(1.02);filter:none;box-shadow:0 22px 60px rgba(0,0,0,.65),0 0 0 3px rgba(255,244,230,.9),0 0 38px rgba(255,86,190,.45),0 0 70px rgba(70,214,255,.25)}
+.m-card{appearance:none;position:relative;display:flex;flex-direction:column;width:min(29vw,50vh,440px);padding:0;border:0;border-radius:18px;overflow:hidden;background:#140c24;color:var(--white);text-align:left;cursor:pointer;box-shadow:0 18px 44px rgba(0,0,0,.6);filter:saturate(.78) brightness(.8);transition:filter .3s,box-shadow .3s}
+/* the border: black, and on the card you are on it turns white, sweeping across the card from left to right, then a
+   pink and cyan glint keeps running round it. The card never grows. (--mp is how far across the white has come, --mg
+   where the glint is, --ma how bright the glint is: registered with @property so they animate) */
+@property --mp{syntax:'<percentage>';inherits:false;initial-value:-15%}
+@property --mg{syntax:'<angle>';inherits:false;initial-value:0deg}
+@property --ma{syntax:'<number>';inherits:false;initial-value:0}
+.m-card::after{content:'';position:absolute;inset:0;z-index:3;border-radius:18px;padding:3px;pointer-events:none;
+  background:conic-gradient(from var(--mg),rgba(255,86,190,0) 0deg,rgba(255,86,190,calc(.95*var(--ma))) 34deg,rgba(132,96,255,calc(.95*var(--ma))) 52deg,rgba(70,214,255,calc(.95*var(--ma))) 70deg,rgba(70,214,255,0) 104deg,rgba(70,214,255,0) 360deg),linear-gradient(90deg,#fff calc(var(--mp) - 12%),#08050f calc(var(--mp) + 4%));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
+  transition:--mp .55s cubic-bezier(.45,0,.2,1),--ma .4s ease .35s;animation:mglint 2.6s linear infinite}
+.m-card.sel{filter:none;box-shadow:0 22px 60px rgba(0,0,0,.65),0 0 34px rgba(255,86,190,.3),0 0 64px rgba(70,214,255,.18)}
+.m-card.sel::after{--mp:116%;--ma:1}
+@keyframes mglint{to{--mg:360deg}}
 .m-card:focus-visible{outline:none}
 .m-img{display:block;position:relative;aspect-ratio:16/10;background:#241640}
 .m-img img{display:block;width:100%;height:100%;object-fit:cover}
@@ -216,7 +228,50 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
 .t-foot .tf-modes{display:none}
 #title.modes .t-foot .tf-menu{display:none}
 #title.modes .t-foot .tf-modes{display:inline}
-@media (max-width:700px){.m-cards{flex-direction:column;align-items:center}.m-card{width:min(86vw,46vh)}}
+@media (max-width:900px){.m-cards{flex-direction:column;align-items:center}.m-card{width:min(86vw,40vh)}.m-sub{display:none}}
+/* ---- online: the Online panel (name, Create lobby, a code to Join), the lobby (its code, who is in, Start), and the
+   loading overlay while signing in, joining and getting the city (09g_net.js) ---- */
+#title.online .t-main{display:none}
+.t-online{position:relative;display:flex;flex-direction:column;align-items:center;gap:clamp(12px,2.6vh,24px);width:100%;padding:0 16px;margin-top:-2vh;animation:menuIn .45s ease both}
+.t-online[hidden]{display:none}
+.o-panel{position:relative;width:min(520px,90vw);padding:26px 28px 24px;border-radius:18px;background:linear-gradient(180deg,rgba(29,18,50,.94),rgba(16,10,30,.94));box-shadow:0 22px 60px rgba(0,0,0,.6),0 0 0 3px #fff,0 0 34px rgba(255,86,190,.3)}
+.o-panel::before{content:'';position:absolute;left:0;right:0;top:0;height:4px;border-radius:18px 18px 0 0;background:linear-gradient(90deg,#ff56be,#8460ff 50%,#46d6ff)}
+.o-panel label{display:block;font-weight:800;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+.o-panel input{width:100%;box-sizing:border-box;padding:12px 14px 10px;border-radius:10px;border:2px solid rgba(255,244,230,.22);background:rgba(8,5,16,.7);color:#fff;font:800 20px/1 Overpass,system-ui,sans-serif;outline:none}
+.o-panel input:focus{border-color:#fff}
+.o-panel .btn{width:100%}
+.o-or{display:flex;align-items:center;gap:12px;margin:18px 0 14px;color:var(--dim);font-weight:800;font-size:13px;letter-spacing:.16em;text-transform:uppercase}
+.o-or::before,.o-or::after{content:'';flex:1;height:2px;background:rgba(255,244,230,.14)}
+.o-join{display:flex;gap:10px}
+.o-join input{flex:1;text-align:center;letter-spacing:.38em;text-transform:uppercase;font-size:26px}
+.o-join .btn{width:auto;min-width:110px}
+.o-msg{margin:14px 0 0;color:#ffb08a;font-weight:700;line-height:1.35}
+.o-off{margin:0;line-height:1.5;color:var(--white)}
+.o-off b{color:#fff}
+.o-code{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.o-code span{font-weight:800;font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+.o-code .btn{width:auto;flex:none;min-width:84px}
+#title.online .t-foot .tf-modes,#title.online .t-foot .tf-menu{display:none}
+.o-code b{flex:1;font:900 44px/1 Overpass,system-ui,sans-serif;letter-spacing:.32em;color:#fff;text-shadow:0 0 22px rgba(255,86,190,.45)}
+#lplayers{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:6px}
+#lplayers li{display:flex;align-items:center;gap:12px;padding:10px 14px 8px;border-radius:10px;background:rgba(255,244,230,.07);font-weight:800;font-size:18px}
+#lplayers li em{margin-left:auto;font-style:normal;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#1a1026;background:#fff;padding:4px 8px 2px;border-radius:6px}
+#lplayers li.lempty{color:rgba(255,244,230,.35);font-weight:700;font-size:15px;background:rgba(255,244,230,.03)}
+.ldot{width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.4)}
+#lmsg{margin:10px 0 16px;color:var(--dim);font-weight:700}
+.o-row{display:flex;gap:12px}.o-row .btn{flex:1}
+#netload{position:fixed;inset:0;z-index:45;display:grid;place-items:center;background:rgba(10,6,20,.72);backdrop-filter:blur(3px)}
+#netload.play{background:radial-gradient(ellipse at 50% 70%,#3a2550 0%,#1d1530 60%,#120c1e 100%)}
+#netload[hidden]{display:none}
+#netload .nlbox{display:grid;justify-items:center;gap:18px;padding:0 20px;text-align:center}
+#netload .nlrow{display:flex;align-items:center;gap:14px;font-weight:800;font-size:20px;color:var(--white)}
+#netload .lring{width:24px;height:24px;border-radius:50%;border:3px solid rgba(255,179,71,.25);border-top-color:var(--yellow);animation:lspin .9s linear infinite}
+#netload .btn{min-width:140px}
+#onlinehud{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:6;min-width:260px;padding:12px 16px 10px;border-radius:12px;background:rgba(14,10,26,.78);color:var(--white);font-weight:800;pointer-events:none}
+#onlinehud[hidden]{display:none}
+#onlinehud h4{margin:0 0 8px;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+#onlinehud div{display:flex;align-items:center;gap:10px;padding:3px 0;font-size:16px}
+#onlinehud div i{margin-left:auto;font-style:normal;color:#ffd23f;font-size:14px}
 @media (max-height:520px){.t-foot{display:none}}
 </style>
 <div id="title" class="ov on loading" role="dialog" aria-label="Grand St Louis">
@@ -274,12 +329,40 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
     <h2 class="m-head">Choose how to play</h2>
     <div class="m-cards">
       <button class="m-card sel" id="mstory" type="button" role="menuitem"><span class="m-img"><img id="mimgs" alt=""></span><span class="m-text"><span class="m-label">Story</span><span class="m-sub">Renny pulls bricks off the north side's empty houses for a man across the river. Mission 1: Load Bearing.</span></span></button>
+      <button class="m-card" id="monline" type="button" role="menuitem"><span class="m-img"><img id="mimgo" alt=""></span><span class="m-text"><span class="m-label">Online</span><span class="m-sub">The city with your friends. Make a lobby and share its code, or join one. Your Sandbox money, cars and guns come with you.</span></span></button>
       <button class="m-card" id="msandbox" type="button" role="menuitem"><span class="m-img"><img id="mimgb" alt=""></span><span class="m-text"><span class="m-label">Sandbox</span><span class="m-sub">The whole city, free to roam. Start with $300, take jobs, and earn your cars and guns. Your progress is saved.</span></span></button>
     </div>
     <button class="m-back" id="mback" type="button">Back</button>
   </div>
+  <div class="t-online" id="online" role="dialog" aria-label="Online" hidden>
+    <h2 class="m-head">Online</h2>
+    <div class="o-panel">
+      <p class="o-off" id="onoff">Online play is not set up yet. It needs a free Firebase project of your own: follow <b>ONLINE_SETUP.md</b> (next to index.html), paste your project's two values into <b>src/01c_online.js</b>, and run <b>python build.py</b>.</p>
+      <div id="onform">
+        <label for="oname">Your name</label>
+        <input id="oname" maxlength="16" autocomplete="off" spellcheck="false">
+        <div style="height:14px"></div>
+        <button class="btn" id="ocreate" type="button">Create lobby</button>
+        <div class="o-or">or join with a code</div>
+        <div class="o-join"><input id="ocode" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Lobby code"><button class="btn" id="ojoin" type="button">Join</button></div>
+        <p class="o-msg" id="omsg" hidden></p>
+      </div>
+    </div>
+    <button class="m-back" id="oback" type="button">Back</button>
+  </div>
+  <div class="t-online" id="lobby" role="dialog" aria-label="Lobby" hidden>
+    <h2 class="m-head">Lobby</h2>
+    <div class="o-panel">
+      <div class="o-code"><span>Code</span><b id="lcode">-----</b><button class="btn alt sm" id="lcopy" type="button">Copy</button></div>
+      <ul id="lplayers"></ul>
+      <p id="lmsg"></p>
+      <div class="o-row"><button class="btn" id="lstart" type="button">Start</button><button class="btn alt" id="lleave" type="button">Leave</button></div>
+    </div>
+  </div>
   <div class="t-foot" aria-hidden="true"><span class="tf-menu"><kbd>↑</kbd><kbd>↓</kbd>Choose</span><span class="tf-modes"><kbd>←</kbd><kbd>→</kbd>Choose</span><span><kbd>Enter</kbd>Select</span><span><kbd>Esc</kbd>Back</span></div>
 </div>
+<div id="netload" role="status" aria-live="polite" hidden><div class="nlbox"><div class="nlrow"><span class="lring" aria-hidden="true"></span><span id="nltxt">Connecting</span></div><button class="btn alt" id="nlcancel" type="button">Cancel</button></div></div>
+<div id="onlinehud" aria-hidden="true" hidden></div>
 <div id="settings" class="ov" role="dialog" aria-label="Settings">
   <div class="sign">
     <h2>Settings</h2>
@@ -318,7 +401,7 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
       <div class="k"><kbd>N</kbd> End the route</div>
       <div class="k"><kbd>R</kbd> Car radio</div>
       <div class="k"><kbd>H</kbd> Horn</div>
-      <div class="k"><kbd>V</kbd> Camera view (chase, close, close low, overhead)</div>
+      <div class="k"><kbd>V</kbd> Camera view (chase, close low, overhead)</div>
       <div class="k"><kbd>G</kbd> <kbd>G</kbd> Go home</div>
       <div class="k"><kbd>I</kbd> Your garage</div>
       <div class="k"><kbd>Drag</kbd> Look around (indoors, up and down too)</div>
@@ -344,6 +427,7 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
 <div id="pause" class="ov" role="dialog" aria-label="Paused">
   <div class="sign menu">
     <h2>Paused</h2>
+    <p class="note" id="plobby" hidden></p>
     <div class="stack">
       <button class="btn" id="resume" type="button">Resume</button>
       <button class="btn alt" id="psetb" type="button">Settings</button>

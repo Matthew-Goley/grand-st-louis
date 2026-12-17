@@ -252,7 +252,7 @@ function writePed(d, o, p, h) {
 function drawPeds() {
   const P = R3.prog.ped, d = R3.pedData, E = cam3.eye;
   let n = 0;
-  for (const p of game.peds) {
+  for (const p of pedsAll()) {
     if (n >= PED_MAX) break;
     const dx = p.x - E[0], dz = p.y - E[2];
     if (dx * dx + dz * dz > 1500 * 1500 || !onScreen(p.x, p.y, 20)) continue;
@@ -280,6 +280,7 @@ function drawPeds() {
     gl.uniform3fv(P.u.uGunCol, gc); gl.uniform3fv(P.u.uGunTip, tc);
     gl.bindVertexArray(MESH.player[w].vao); gl.drawElementsInstanced(gl.TRIANGLES, MESH.player[w].count, gl.UNSIGNED_INT, 0, 1);
   }
+  if (NET.on && game.state !== 'title') SYNC.drawFigures(P); // (online: the other players on foot, 09h_sync.js)
 }
 // a dog (see DOG_RIG in 05b_anim.js): colour slots 1 its coat, 3 its darker patches (ears, paws), 11 nose and eyes
 function buildDogMesh(inst) {
@@ -306,7 +307,7 @@ function buildDogMesh(inst) {
 function drawDogs(P) {
   const d = R3.dogData, E = cam3.eye;
   let n = 0;
-  for (const p of game.peds) {
+  for (const p of pedsAll()) {
     const g = p.dog;
     if (!g || n >= 48) continue;
     const dx = g.x - E[0], dz = g.y - E[2];

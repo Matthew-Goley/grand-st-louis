@@ -49,8 +49,8 @@ function pedMind(p) {
   const m = p.mind = { brave: Math.random(), temper: Math.random(), armed: Math.random() < Math.min(0.35, gun), nosy: Math.random(), texter: Math.random() < 0.1, mem: -99, chatT: -99, again: false };
   // some walk a dog, mostly in the neighbourhoods
   if (!p.cop && !m.texter && Math.random() < (DOG_AREAS[ar] !== undefined ? DOG_AREAS[ar] : ar ? 0.02 : 0.08)) {
-    const c = pick(DOG_COLS), s = rr(0.75, 1.2);
-    p.dog = { x: p.x - Math.cos(p.dir) * 9, y: p.y - Math.sin(p.dir) * 9, dir: p.dir, vx: 0, vy: 0, seed: Math.random() * 9, hs: s, girth: s * rr(0.9, 1.15), cols: [packCol(c[0]), packCol(c[0]), packCol(c[1]), packCol(c[1])] };
+    const ci = Math.floor(Math.random() * DOG_COLS.length), c = DOG_COLS[ci], s = rr(0.75, 1.2);
+    p.dog = { x: p.x - Math.cos(p.dir) * 9, y: p.y - Math.sin(p.dir) * 9, dir: p.dir, vx: 0, vy: 0, seed: Math.random() * 9, hs: s, girth: s * rr(0.9, 1.15), ci, cols: [packCol(c[0]), packCol(c[0]), packCol(c[1]), packCol(c[1])] };
   }
   return m;
 }
@@ -104,6 +104,7 @@ function pedThreat(p, fists) {
   startReact(p, k);
   pedSay(p, again && k !== 'gun' ? 'again' : k, 2);
   // people standing close by take it badly too
+  if (!fists && NET.on) SYNC.claimNear(p.x, p.y, 130);
   if (!fists) for (const o of game.peds) {
     if (o === p || o.cop || o.rx || o.state === 'down' || o.state === 'flee' || o.state === 'idle') continue;
     if (Math.abs(o.x - p.x) > 130 || Math.abs(o.y - p.y) > 130) continue;
@@ -264,7 +265,9 @@ function updatePeople(dt) {
   PEO.look = lock.lookT;
   // who is being aimed at
   const pointing = playerPointing() || (player.aimT > 0 && !player.car && !player.plane);
-  const t = pointing && lock.t instanceof Ped && !lock.t.cop && lock.t.state !== 'down' ? lock.t : null;
+  // (online: someone from the host's city you point at is yours from now on, so they answer you at once: 09h_sync.js)
+  if (pointing && lock.t instanceof Ped && lock.t.net && Math.hypot(lock.t.x - player.x, lock.t.y - player.y) < 320) SYNC.claim(lock.t, 'aim');
+  const t = pointing && lock.t instanceof Ped && !lock.t.net && !lock.t.cop && lock.t.state !== 'down' ? lock.t : null;
   const fists = !!WEAPONS[player.weapon].melee;
   PEO.aimed = t; PEO.fists = fists;
   if (t && Math.hypot(t.x - player.x, t.y - player.y) < (fists ? 140 : 320)) {
