@@ -4,15 +4,26 @@
 // inside the arches.
 // The shape: the 911's: the round headlamps standing up at the front of the front fenders with the bonnet lower
 // between them, a high, rounded roof falling in one arc to the tail, wide rear haunches with the Turbo's tall
-// intake in each ahead of the rear wheel; black intakes with upright slats in the front corners; at the back the
-// light strip right across the tail, the active spoiler over the louvred engine lid, the plate in the bumper, two
-// oval exhausts in the black lower bumper. Many-spoke centre-lock wheels.
-// From photos (2025 Turbo S coupes at the IAA, Wikimedia Commons); guessed: the overhangs, the tracks.
+// intake in each ahead of the rear wheel; black intakes with upright slats in the front corners; the tail (below).
+// Many-spoke centre-lock wheels.
+// The tail: behind the rear window the engine lid carries a black grille whose slats run fore and aft, the third
+// brake light across its back edge, and the active spoiler raised over the grille's back half, a wide body-coloured
+// blade on two dark pylons; the lid ends in a body-coloured lip. Under it the light bar runs right across: a smoked
+// black band with a slim red line along its top and PORSCHE in widely spaced silver letters in it, the lamps at its
+// ends growing taller toward the corners and wrapping round onto the haunches; the 911 Turbo S script under it. The
+// bumper below is body colour with the plate in it; under that a black valance from corner vent to corner vent holds
+// two big oval tailpipes and the diffuser's fins, and each lower corner has a black vent with a red reflector strip
+// along its top. The bumper's foot tucks under a little more than the old generic tail did.
+// From photos (2025 Turbo S coupes at the IAA for the body; for the back: "2023 Porsche 992 Turbo S in Peridot
+// Metallic, rear left", "A white 911 992 Turbo S Porsche FOS21 rear" (spoiler up), "Porsche 911 992.1 Turbo S
+// (US-spec) Arctic Grey 03" (spoiler down) and "Porsche 992 Turbo in Kuala Belait, Brunei (rear)", Wikimedia
+// Commons); guessed: the overhangs, the tracks, the heights of the bar, plate, valance and tips (no photo straight
+// from behind), how high the spoiler stands, the letters' shapes (blocky, from strokes).
 exoModel('turbos', {
   ax: [11.91, -11.11], wr: 3.23, wrR: 3.40, tw: 2.4, twR: 2.96, track: [8.6, 8.95], gap: 0.5, follow: true, crease: true,
   rim: { k: 0.76, col: [62, 64, 68], n: 10, pairs: 0.06, thin: true, dish: 0.2, lock: [40, 40, 44], cal: [60, 62, 66] },
-  bot: [[-21.31, 2.8], [-20.7, 1.9], [-19, 1.45], [-14, 1.35], [16, 1.3], [19.5, 1.4], [20.8, 1.8], [21.31, 2.6]],
-  top: [[-21.31, 7.9], [-20.4, 8.7], [-18, 8.9], [-15, 8.95], [-11, 8.9], [-8, 8.55], [-4, 8.15], [0, 7.9], [5, 7.8], [8, 7.85], [12, 7.85], [16, 7.5], [19, 7.0], [20.7, 6.4], [21.31, 5.6]],
+  bot: [[-21.31, 2.3], [-21.0, 1.6], [-20.3, 1.3], [-19, 1.3], [-14, 1.35], [16, 1.3], [19.5, 1.4], [20.8, 1.8], [21.31, 2.6]],
+  top: [[-21.31, 8.15], [-20.9, 8.65], [-20.2, 8.8], [-18, 8.9], [-15, 8.95], [-11, 8.9], [-8, 8.55], [-4, 8.15], [0, 7.9], [5, 7.8], [8, 7.85], [12, 7.85], [16, 7.5], [19, 7.0], [20.7, 6.4], [21.31, 5.6]],
   plan: [[-21.31, 7.6], [-20.6, 8.35], [-17, 8.65], [-12, 8.75], [-8, 8.6], [-4, 8.2], [2, 8.1], [7, 8.2], [11.9, 8.35], [16, 8.2], [19.4, 7.6], [20.8, 6.7], [21.31, 5.9]],
   rcF: 2.4, rcR: 1.6, flare: 0.25, sill: 1.8, bulge: 0.15, under: 1.0,
   crown: [[-21, -0.3], [-18, -0.45], [-14, -0.5], [-10, -0.2], [-5, 0.2], [5, 0.1], [9, -0.3], [13, -0.6], [17, -0.8], [21, -0.5]],
@@ -54,15 +65,49 @@ exoModel('turbos', {
     K.handles([-1.6], q => top(q) - 1.2);
     K.sill(q => YB(q) + 0.75, -7.4, 8.0);
     K.mirrorX({ x: 5.4, y: base(5.4) + 1.0, l: 1.6, h: 1.0, w: 2.0, zo: W(5.4) + 1.5, stalk: [4.6, base(4.6) + 0.5, zb(4.6) + 0.1] });
-    // the tail: the light strip across, the louvred engine lid under the spoiler, the plate, the black lower bumper
-    // with its red reflectors and the two oval exhausts
-    K.lampP('rear', [[-0.1, 8.0], [8.2, 7.85], [8.6, 8.25], [-0.1, 8.32]], 6, [210, 20, 30], { wrap: 0.35, bez: 0.12 });
-    K.louvres(-14.4, -18.8, 0, 3.4, 8, EXK.mesh, ct);
-    K.wing({ x: -17.6, y: K.yAt(-18.6, 0) + 0.25, c: 3.2, span: 7.4, t: 0.32, aoa: 0.12, col: P, mat: 4, posts: [-2.0, 2.0], postAt: 0.5, postL: 1.0, postW: 0.2, postCol: EXK.sat });
-    K.plateR(5.6, 4.3, 1.0);
-    K.poly('rear', [[-8.4, 2.3], [8.4, 2.3], [8.6, 4.0], [-8.6, 4.0]], [70, 72, 76], 0, 0.06, 1, { wrap: 0.15 });
-    K.both(sd => K.poly('rear', [[5.6, 4.6], [8.0, 4.5], [8.0, 4.75], [5.6, 4.85]], [200, 20, 24], 0, 0.1, sd, { wrap: 0.2 }));
-    for (const z of [-4.4, 4.4]) K.hexTip(3.1, z, 2.2, 0.9, [170, 170, 176], true);
-    K.diffuser({ x0: -18.0, w: 6.0, y0: 1.1, y1: 2.6, fins: [-2.0, 0, 2.0], col: EXK.sat });
+    // ---- the tail (see the header) ----
+    // the engine lid's grille behind the rear window: black, its slats running fore and aft, the third brake light
+    // across its back edge
+    const gr = [[-14.7, -3.3], [-18.5, -3.9], [-18.5, 3.9], [-14.7, 3.3]];
+    K.poly('top', gr, EXK.mesh, 0, 0.07, 1, { tris: ct });
+    for (let k = -7; k <= 7; k++) { const z = k * 0.5; K.poly('top', [[-14.85, z - 0.07], [-18.35, z * 1.17 - 0.07], [-18.35, z * 1.17 + 0.07], [-14.85, z + 0.07]], [44, 45, 49], 0, 0.1, 1, { tris: ct, step: 0.6 }); }
+    K.poly('top', [[-18.1, -1.5], [-18.5, -1.5], [-18.5, 1.5], [-18.1, 1.5]], [190, 18, 26], 6, 0.12, 1, { tris: ct });
+    // the active spoiler, up: a wide body-coloured blade over the grille's back half on two dark pylons
+    K.wing({ x: -16.9, y: K.yAt(-18.4, 0) + 0.4, c: 3.3, span: 7.5, t: 0.34, aoa: 0.07, col: P, mat: 4, posts: [-2.2, 2.2], postAt: 0.45, postL: 1.2, postW: 0.18, postCol: EXK.sat });
+    // the light bar right across under the lip: a smoked black band, the slim red line along its top, and the lamps at
+    // its ends, taller toward the corners and wrapping round onto the haunches
+    K.poly('rear', [[-6.0, 6.85], [6.0, 6.85], [6.0, 7.62], [-6.0, 7.62]], CK.dlo, 0, 0.08, 1, { wrap: 0.25 });
+    K.poly('rear', [[-6.0, 7.4], [6.0, 7.4], [6.0, 7.52], [-6.0, 7.52]], [196, 18, 26], 6, 0.11, 1, { wrap: 0.25 });
+    K.lampP('rear', [[5.6, 6.85], [7.6, 6.62], [8.5, 6.8], [8.5, 7.5], [7.6, 7.72], [5.6, 7.62]], 6, [176, 16, 24], { wrap: 0.6, bez: 0.1 });
+    K.both(sd => K.poly('rear', [[6.4, 7.38], [8.2, 7.36], [8.2, 7.48], [6.4, 7.52]], [236, 30, 36], 6, 0.14, sd, { wrap: 0.6 }));
+    // PORSCHE in silver letters in the band, widely spaced, and the 911 Turbo S script under it
+    const glyph = {
+      P: [[0, 0, 0.2, 1], [0, 0.82, 1, 1], [0, 0.42, 1, 0.6], [0.8, 0.42, 1, 1]],
+      O: [[0, 0, 0.2, 1], [0.8, 0, 1, 1], [0, 0.82, 1, 1], [0, 0, 1, 0.18]],
+      R: [[0, 0, 0.2, 1], [0, 0.82, 1, 1], [0, 0.42, 1, 0.6], [0.8, 0.42, 1, 1], [0.8, 0, 1, 0.45]],
+      S: [[0, 0.82, 1, 1], [0, 0.42, 1, 0.6], [0, 0, 1, 0.18], [0, 0.42, 0.2, 1], [0.8, 0, 1, 0.6]],
+      C: [[0, 0, 0.2, 1], [0, 0.82, 1, 1], [0, 0, 1, 0.18]],
+      H: [[0, 0, 0.2, 1], [0.8, 0, 1, 1], [0, 0.42, 1, 0.6]],
+      E: [[0, 0, 0.2, 1], [0, 0.82, 1, 1], [0, 0.42, 0.85, 0.6], [0, 0, 1, 0.18]],
+    };
+    const lw = 0.32, lh = 0.3, pitch = 0.66, ly = 7.0;
+    [...'PORSCHE'].forEach((ch, i) => {
+      const z0 = (i - 3) * pitch - lw / 2;
+      for (const [a, b2, c, d] of glyph[ch]) K.poly('rear', [[z0 + a * lw, ly + b2 * lh], [z0 + c * lw, ly + b2 * lh], [z0 + c * lw, ly + d * lh], [z0 + a * lw, ly + d * lh]], CK.chr, 3, 0.13, 1, { step: 0.5 });
+    });
+    K.poly('rear', [[-1.3, 6.38], [0.4, 6.5], [0.4, 6.62], [-1.3, 6.5]], CK.chr, 3, 0.1, 1);
+    // the plate in the body-coloured bumper
+    K.plateR(4.35, 4.3, 1.0);
+    // the black lower valance between the corners, its top edge straight across, holding the two big oval tailpipes
+    // and the diffuser's fins
+    K.poly('rear', [[-5.5, 1.3], [5.5, 1.3], [5.9, 1.7], [5.6, 2.95], [5.2, 3.1], [-5.2, 3.1], [-5.6, 2.95], [-5.9, 1.7]], EXK.sat, 0, 0.07, 1, { wrap: 0.15 });
+    // the corner vents in the bumper, black, each with its red reflector strip along the top
+    K.both(sd => {
+      K.poly('rear', [[6.4, 1.75], [8.1, 1.95], [8.2, 3.05], [6.4, 3.05]], EXK.mesh, 0, 0.08, sd, { wrap: 0.35 });
+      K.poly('rear', [[6.4, 3.2], [8.2, 3.2], [8.2, 3.52], [6.4, 3.52]], [168, 20, 26], 0, 0.1, sd, { wrap: 0.35 });
+    });
+    for (const z of [-4.25, 4.25]) K.tip(2.1, z, 0.66, 1.45, [168, 168, 174]);
+    K.diffuser({ x0: -18.6, w: 5.6, y0: 1.0, y1: 2.5, out: 0.2, fins: [-2.4, -1.2, 0, 1.2, 2.4], col: EXK.sat });
+    K.lamps.rear = [7.4, 7.2];
   },
 }, [4535, 1900]);
