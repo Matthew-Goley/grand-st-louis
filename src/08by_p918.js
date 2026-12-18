@@ -6,8 +6,8 @@
 // middle; behind the seats two humps over the roll bars running back to the tail. Many-spoke centre-lock wheels.
 // The tail: the deck runs back to a crisp edge over a near-upright, body-coloured tail. Just inboard of each hump
 // at the front of the deck stands a top pipe, the exhausts coming up through the deck: a short chrome pipe leaning
-// back, dark inside, in a silver housing (the boost flames leave from inside them but stream straight back along
-// the deck, as every car's do). The wing, raised: a slim carbon blade nearly the tail's full width on two big
+// back, dark inside, in a silver housing (the boost flames and backfires leave from their mouths along their lean,
+// up and back, K.pipe). The wing, raised: a slim carbon blade nearly the tail's full width on two big
 // carbon pylons that flare out as they rise, the dark recess it folds into along the deck's edge under it. Slim
 // red lamps in the upper corners right under the edge, wrapping a little onto the sides, a dark blade across each;
 // under each a big black outlet with a mesh filling the lower corner and running round onto the side; PORSCHE in
@@ -71,9 +71,8 @@ exoModel('p918', {
       const M = [PX + ux * 0.35, d + 0.42, z], B = [M[0] - ux * 1.4, M[1] - uy * 1.4, z];
       carTube(K.mb, [B, M], PR, [196, 198, 204], 3, 14);
       carTube(K.mb, [B, [M[0] + ux * 0.02, M[1] + uy * 0.02, z]], PR * 0.78, [10, 10, 12], 0, 14);
-      // (the boost flame's pipe: a thin tip hidden down inside the chrome one, so the flame leaves from the top
-      // pipe, though it streams straight back along the deck rather than up)
-      K.tip(M[1] - 0.85, z, 0.12, 1, [10, 10, 12], M[0] - K.xR + 0.3);
+      // (the boost flame and backfires leave from the top pipe's mouth, along its lean: up and back)
+      K.pipe(M[0], M[1], z, PR * 0.78, [ux, uy, 0]);
     });
     // the wing: a slim carbon blade nearly the tail's full width, raised on two big carbon pylons that flare out as
     // they rise; under it the dark recess it folds down into, along the deck's trailing edge

@@ -1156,6 +1156,9 @@ function buildCarMesh(type, raw) {
         else for (const sd of [-1, 1]) K.topd([[xa, sd * z0], [xb, sd * z0], [xb, sd * z1], [xa, sd * z1]], col || CK.dlo, 0, 0.06, tris);
       }
     },
+    // a pipe's open end for the boost flame and backfires alone, drawing nothing: at x, y, z with bore r, pointing
+    // along d ([x, y, z] in the car's own frame, any length; the plume follows it, so a pipe may point up or out)
+    pipe(x, y, z, r, d) { const l = Math.hypot(d[0], d[1], d[2]) || 1; pipes.push([x, y, z, r, d[0] / l, d[1] / l, d[2] / l]); },
     // an exhaust tip through the tail at height y, z across, radius r (oval: wider than tall by k). dx: its mouth
     // that far forward of where it would be, in a housing of the car's own (the Chiron's stacked pairs; then it is
     // not checked against the body, which may not reach back there)

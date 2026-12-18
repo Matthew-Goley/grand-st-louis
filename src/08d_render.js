@@ -1209,12 +1209,14 @@ function carPlumes(c, M) {
   if (!P) return;
   const t = game.time, boost = c.boosting ? 1 : 0, pop = c.bfT > 0 ? c.bfK * clamp(c.bfT / 0.05, 0, 1) : 0;
   if (!boost && pop < 0.02) return;
-  // (the pipes point straight out of the back: the model's -x, put through M and made a unit vector)
-  let bx = -M[0], by = -M[1], bz = -M[2];
-  const bl = Math.hypot(bx, by, bz) || 1; bx /= bl; by /= bl; bz /= bl;
+  // (a pipe points straight out of the back, the model's -x, unless it carries its own way (K.pipe: q[4], q[5],
+  // q[6]); either is put through M and made a unit vector)
   const E = cam3.eye, tank = c.type === 'tank';
   for (let i = 0; i < P.length; i++) {
-    const q = P[i], wx = M[0] * q[0] + M[4] * q[1] + M[8] * q[2] + M[12], wy = M[1] * q[0] + M[5] * q[1] + M[9] * q[2] + M[13], wz = M[2] * q[0] + M[6] * q[1] + M[10] * q[2] + M[14];
+    const q = P[i], dx = q.length > 4 ? q[4] : -1, dy = q.length > 4 ? q[5] : 0, dz = q.length > 4 ? q[6] : 0;
+    let bx = M[0] * dx + M[4] * dy + M[8] * dz, by = M[1] * dx + M[5] * dy + M[9] * dz, bz = M[2] * dx + M[6] * dy + M[10] * dz;
+    const bl = Math.hypot(bx, by, bz) || 1; bx /= bl; by /= bl; bz /= bl;
+    const wx = M[0] * q[0] + M[4] * q[1] + M[8] * q[2] + M[12], wy = M[1] * q[0] + M[5] * q[1] + M[9] * q[2] + M[13], wz = M[2] * q[0] + M[6] * q[1] + M[10] * q[2] + M[14];
     const fl = 1 + Math.sin(t * 37 + i * 2.1 + c.id) * 0.07 + Math.sin(t * 61 + i) * 0.06;
     // its size: from the pipe's own bore, a little wider than it as the gas leaves; boost runs long, a pop is short
     const R0 = clamp(q[3] * 1.35, 0.85, tank ? 2.2 : 1.6);
