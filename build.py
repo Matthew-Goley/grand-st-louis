@@ -31,6 +31,7 @@ ORDER = [
     '06c_fx.js',           # explosions and impacts: fxBoom, fxImpact
     '06d_fighter.js',      # the F/A-18: flight model, weapons, rearming, its sounds and cameras
     '07_audio.js',    # sound effects and car radio, all generated in code
+    '07b_engine.js',  # the engines' sound: firing pulses through exhaust pipes, an AudioWorklet
     '08a_surf.js',    # building materials painted by the shader (GLSL_SURF): brick, stone, concrete, roofs, weathering
     '08_gl.js',       # 3D engine core: WebGL context, matrices, shaders, mesh building
     '08b_models.js',  # 3D models: cars, people, helicopter, and the static city in chunks

@@ -5,6 +5,8 @@
     python tests/exo_photo.py --paint '#9aa4b0' svj   in another paint (default: each car's own show colour)
     python tests/exo_photo.py --noon svj      flat midday light (default), --dusk for the game's sunset light
     python tests/exo_photo.py --side svj      only the long-lens side view (a little larger), for tests/ref_overlay.py
+    python tests/exo_photo.py --rear chiron   only the back, close up: tests/out/exo/<type>_rear.png, from behind at
+                                              both quarters, high and low, straight on, from the side and from above
 
 Each type gets tests/out/exo/<type>.png: front and rear three-quarter views and, through a long lens (near
 orthographic, for judging proportions and finding anything poking through), the side, front, rear and top. The
@@ -30,6 +32,7 @@ if '--paint' in argv:
     i = argv.index('--paint'); PAINT = argv[i + 1]; del argv[i:i + 2]
 HOUR = 17.9 if '--dusk' in argv else 12.5
 SIDE_ONLY = '--side' in argv
+REAR_ONLY = '--rear' in argv
 args = [a for a in argv if not a.startswith('--')]
 VW, VH = 960, 600
 
@@ -80,6 +83,21 @@ with sync_playwright() as p:
         info = place([[t, x0, y0, HA, 0.3]])[0]
         L, H = info['len'], info['roof']
         mid = H * 0.45
+        if REAR_ONLY:
+            # (each view looks at the tail; fx back along the car from its middle, sz to its right, h up)
+            xt = -L / 2
+            views = [('rear quarter, left', W(xt - 34, 17, -40), W(xt + 6, 5, 0), 34), ('straight from behind', W(xt - 62, 8, 0), W(xt, 5, 0), 24),
+                     ('rear quarter, right, high', W(xt - 28, 27, 34), W(xt + 6, 4.5, 0), 34), ('low, from behind', W(xt - 34, 2.5, 13), W(xt + 2, 4, 0), 32),
+                     ('the tail from the side', W(xt + 9, 6, 46), W(xt + 9, 5, 0), 30), ('the tail from above', W(xt + 9, 58, 0.1), W(xt + 9, 0, 0), 32)]
+            sheet = Image.new('RGB', (VW * 9 // 4, VH * 3 // 2 + 24), (16, 16, 20))
+            for i, (name, e, tg, fov) in enumerate(views):
+                im = shoot(page, e, tg, fov).resize((VW * 3 // 4, VH * 3 // 4))
+                ImageDraw.Draw(im).text((8, 6), name, fill=(240, 240, 240))
+                sheet.paste(im, ((i % 3) * VW * 3 // 4, 24 + (i // 3) * VH * 3 // 4))
+            ImageDraw.Draw(sheet).text((8, 6), '%s (%s): the back, %d vertices' % (info['name'], t, info['verts']), fill=(240, 240, 240))
+            sheet.save(D + t + '_rear.png')
+            print(t, 'rear views')
+            continue
         if SIDE_ONLY:
             far, fov = 450.0, 6.0
             side = shoot(page, W(0, mid, far), W(0, mid, 0), fov)

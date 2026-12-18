@@ -215,6 +215,8 @@ function moveBody(o, dx, dy, r) {
   }
 }
 const onBank = (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); return tx >= 0 && ty >= 0 && tx < MAP && ty < MAP && world.bank && world.bank[ty * MAP + tx] === 1; };
+// how fast people run out of the way of a fast car (sideways from its path; it was 130, a little quick)
+const PED_CAR_FLEE = 100;
 function pedDanger() {
   for (const c of carsAll()) {
     if (c.dead || c.z > 20 || !(c.player || c.siren || (c.net && (c.net.f & CF.drv)))) continue; // (online: other players' cars too)
@@ -229,7 +231,7 @@ function pedDanger() {
       if (Math.abs(lat) < 30) {
         if (pedDive(p, ux, uy, lat, f, sp)) continue; // right in its path: a dive out of the way (05c_people.js)
         const side = lat >= 0 ? 1 : -1;
-        p.state = 'flee'; p.t = rr(1.2, 2); p.fvx = -uy * side * 130 + ux * 20; p.fvy = ux * side * 130 + uy * 20;
+        p.state = 'flee'; p.t = rr(1.2, 2); p.fvx = -uy * side * PED_CAR_FLEE + ux * 15; p.fvy = ux * side * PED_CAR_FLEE + uy * 15;
         if (p.say <= 0) { p.say = 1.4; p.sayText = pick(PEDL.nearmiss); }
       }
     }

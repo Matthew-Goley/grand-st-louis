@@ -18,6 +18,8 @@ function initAudio() {
   const eg = ac.createGain(); eg.gain.value = 0; ef.connect(eg); eg.connect(master);
   const mk = (type, gain) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = 40; const g = ac.createGain(); g.gain.value = gain; o.connect(g); g.connect(ef); o.start(); return o; };
   audio.e1 = mk('sawtooth', 0.5); audio.e2 = mk('square', 0.32); audio.e3 = mk('sawtooth', 0.16); audio.eF = ef; audio.eG = eg;
+  // (that is only the fallback: the real engine sound is the worklet in 07b_engine.js, once it has loaded)
+  engineStart(ac, master);
   // tyre squeal
   const sq = ac.createBufferSource(); sq.buffer = nb; sq.loop = true;
   const sf = ac.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 1700; sf.Q.value = 2.2;
@@ -206,12 +208,17 @@ function updateAudio(dt) {
     const rpm = 0.14 + clamp((sp - lo) / (hi - lo), 0, 1) * 0.86 + c.slip * c.inThr * 0.12;
     if (audio.shift > 0) audio.shift -= dt;
     const thr = st === 'play' ? c.inThr : 0, f = 30 + rpm * 165;
-    audio.e1.frequency.setTargetAtTime(f, t, 0.03); audio.e2.frequency.setTargetAtTime(f * 0.5, t, 0.03); audio.e3.frequency.setTargetAtTime(f * 2.02, t, 0.03);
-    audio.eF.frequency.setTargetAtTime(280 + rpm * 1600 + thr * 1200, t, 0.05);
-    audio.eG.gain.setTargetAtTime((0.05 + thr * 0.07 + rpm * 0.03) * (audio.shift > 0 ? 0.45 : 1), t, 0.04);
+    // (the engine: the worklet, given the revs, the throttle (cut for a moment at each gear change) and the volume;
+    // the old oscillators only if it is not there)
+    if (engineFrame(c, rpm, audio.shift > 0 ? 0.04 : thr, ENGINE_VOL * (0.8 + 0.2 * thr), t)) audio.eG.gain.setTargetAtTime(0, t, 0.04);
+    else {
+      audio.e1.frequency.setTargetAtTime(f, t, 0.03); audio.e2.frequency.setTargetAtTime(f * 0.5, t, 0.03); audio.e3.frequency.setTargetAtTime(f * 2.02, t, 0.03);
+      audio.eF.frequency.setTargetAtTime(280 + rpm * 1600 + thr * 1200, t, 0.05);
+      audio.eG.gain.setTargetAtTime((0.05 + thr * 0.07 + rpm * 0.03) * (audio.shift > 0 ? 0.45 : 1), t, 0.04);
+    }
     audio.sqG.gain.setTargetAtTime(c.z <= 0 && c.speed > 50 && st === 'play' ? c.slip * 0.11 : 0, t, 0.05);
     audio.rpm = rpm;
-  } else { audio.eG.gain.setTargetAtTime(0, t, 0.08); audio.sqG.gain.setTargetAtTime(0, t, 0.05); audio.rpm = 0; }
+  } else { audio.eG.gain.setTargetAtTime(0, t, 0.08); engineFrame(null, 0.14, 0, 0, t); audio.sqG.gain.setTargetAtTime(0, t, 0.05); audio.rpm = 0; }
   let nd = 1e9;
   for (const o of carsAll()) if (o.siren && !o.dead) { const d = Math.hypot(o.x - cam.x, o.y - cam.y); if (d < nd) nd = d; }
   audio.sirG.gain.setTargetAtTime(playing && nd < 1100 ? 0.075 * (1 - nd / 1100) : 0, t, 0.1);

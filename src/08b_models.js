@@ -1156,10 +1156,14 @@ function buildCarMesh(type, raw) {
         else for (const sd of [-1, 1]) K.topd([[xa, sd * z0], [xb, sd * z0], [xb, sd * z1], [xa, sd * z1]], col || CK.dlo, 0, 0.06, tris);
       }
     },
-    // an exhaust tip through the tail at height y, z across, radius r (oval: wider than tall by k)
-    tip(y, z, r, k, col) {
-      K.tipCheck(y, z); pipes.push([xR - 0.3, y, z, r * 0.82]);
-      const pts = []; for (let i = 0; i < 12; i++) { const an = i / 12 * TAU; pts.push([xR - 0.3, y + Math.sin(an) * r, z + Math.cos(an) * r * (k || 1)]); }
+    // an exhaust tip through the tail at height y, z across, radius r (oval: wider than tall by k). dx: its mouth
+    // that far forward of where it would be, in a housing of the car's own (the Chiron's stacked pairs; then it is
+    // not checked against the body, which may not reach back there)
+    tip(y, z, r, k, col, dx) {
+      const x0 = xR - 0.3 + (dx || 0);
+      if (dx === undefined) K.tipCheck(y, z);
+      pipes.push([x0, y, z, r * 0.82]);
+      const pts = []; for (let i = 0; i < 12; i++) { const an = i / 12 * TAU; pts.push([x0, y + Math.sin(an) * r, z + Math.cos(an) * r * (k || 1)]); }
       const ring = (dx, s) => pts.map(p => [p[0] + dx, y + (p[1] - y) * s, z + (p[2] - z) * s]);
       carLoft(mb, [ring(1.8, 1), ring(0, 1), ring(-0.02, 0.82), ring(1.0, 0.8)], j => j === 0 ? [col || [150, 150, 156], 3, 0] : j === 1 ? [col || [150, 150, 156], 3, 1] : [CK.dlo, 0, 2], { closed: true, flip: true, capB: [CK.dlo, 0] });
     },
