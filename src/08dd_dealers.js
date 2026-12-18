@@ -123,7 +123,8 @@ DEALER.update = dt => {
   for (const s of DEALER.stores) if (Math.abs(c.x - s.x) < 400 && Math.abs(c.y - s.y) < 400 && DEALER.inBay(s, c.x, c.y, 4) && !RUIN.wrecked(s.b, 40)) st = s;
   if (!st) { DEALER.bayT = 0; if (DEALER.armT > 0) DEALER.armT -= dt; else DEALER.armed = true; return; }
   if (!DEALER.armed) return;
-  if (heatLevel() >= 1) { toastOnce('The store is closed while the police are on you', 4); return; }
+  // (wanted: the bay only resprays, once a visit, 06p_police.js)
+  if (heatLevel() >= 1) { DEALER.armed = false; DEALER.armT = 1; polRespray(); return; }
   DEALER.bayT += dt; // (at any speed: half a second in the bay is enough, and opening the store stops the car)
   if (DEALER.bayT > 0.5) DEALER.open(st, 'car');
 };
@@ -166,6 +167,7 @@ DEALER.open = (st, how) => {
   if (game.state !== 'play' || game.fade) return;
   if (heatLevel() >= 1) { toastOnce('The store is closed while the police are on you', 4); return; }
   const c = player.car;
+  if (c && how === 'car') c.flat = false; // (the store's bay changes a flat tyre)
   if (c) { c.vx = c.vy = c.w = 0; c.inThr = 0; c.inRev = 0; }
   game.boost = Math.max(game.boost, 0.5);
   DEALER.cur = st; DEALER.how = how; DEALER.armed = false; DEALER.armT = 1; DEALER.bayT = 0; DEALER.bought = -1;

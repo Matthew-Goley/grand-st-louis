@@ -6,12 +6,13 @@ const SUNSET_HOUR = 17.95, START_HOUR = 17.4, DAY_MINUTES = 24;
 const CYCLE = { run: true, speed: 1 };
 const game = {
   state: 'title', mode: 'sandbox', time: 0, cars: [], peds: [], bodies: [], decals: [],
-  heat: 0, lastSeen: -99, seen: false, seenNow: false, arrest: 0, boost: 1, clock: 17.95, sky: null,
+  heat: 0, seen: false, seenNow: false, arrest: 0, boost: 1, clock: 17.95, sky: null,
   policeT: 0, mgrT: 0, flowT: 0, saveT: 10, tipT: 2, shopArmed: false, fade: null,
   attract: { car: null }, trafficTarget: 32, pedTarget: 52, fx: 0, fy: 0,
   crime: null, starPop: 0, roadT: 6, district: { name: '', t: 0, max: 1, chk: 0 },
   // police dispatch: eta until the first unit, nextT until the next backup, backupT holds backup up, heliT the helicopter
-  disp: { eta: -1, nextT: 0, backupT: 0, heliT: -1, footT: 0, chasing: 0, freshT: 0, sent: 0, lvl: 0, pullT: 0 }, startCar: null,
+  disp: { eta: -1, nextT: 0, backupT: 0, heliT: -1, heli2T: -1, footT: 0, chasing: 0, freshT: 0, sent: 0, lvl: 0, pullT: 0 }, startCar: null,
+  police: POL, // (the police's state: none, reported, pursuit or search, the stars and meter, what they know; 06p_police.js)
 };
 const $ = id => document.getElementById(id);
 function addParked(type, s, color) { const c = new Car(type, s.x, s.y, s.a, color); c.parked = true; c.sleep = true; game.cars.push(c); return c; }
@@ -286,7 +287,7 @@ function renderShop() {
 function openShop() {
   const c = player.car;
   if (!c) return;
-  c.vx = c.vy = c.w = 0; c.inThr = 0;
+  c.vx = c.vy = c.w = 0; c.inThr = 0; c.flat = false; // (the shop changes a flat tyre)
   game.boost = 1; game.state = 'shop';
   renderShop(); $('shop').classList.add('on'); sfxJob();
 }
@@ -303,7 +304,7 @@ function buyItem(k) {
 // Garage in the pause menu) to take one out: at home it rolls out onto the driveway, anywhere else it is
 // brought to the nearest street. Each garage car exists once, so taking it out again moves it to you.
 // Tune shop upgrades apply to whichever car you drive; each car keeps its own damage.
-const GARAGE_MAX = 40, GARAGE_NO = { police: 1, riot: 1, tank: 1 };
+const GARAGE_MAX = 40, GARAGE_NO = { police: 1, riot: 1, interceptor: 1, swat: 1, tank: 1 };
 // where cars go into your garage and come out of it: your apartment's parking bay (world.places.startCar, where the
 // home car waits) and your house's driveway in St. Charles (world.places.houseCar); the nearest of them to x, y
 const garageSpots = () => [world.places.startCar, world.places.houseCar].filter(Boolean);
@@ -533,6 +534,8 @@ function handleEdges() {
   if (has('KeyR')) { if (player.car) radioNext(); else toastOnce('Get in a car to use the radio', 3); }
   if (has('KeyX') && !fjIn() && !gsIn()) c4Detonate(); // (sets off every C4 charge you have thrown, 06f_c4.js)
   if (has('KeyN') && NAV.on) NAV.end(); // (end the route)
+  if (has('KeyY')) polSurrender(); // (give yourself up at one or two stars, 06p_police.js)
+  if (has('F8')) { POL.debug = !POL.debug; toast('Police debug ' + (POL.debug ? 'on' : 'off'), 1.5); }
   if (has('KeyG')) {
     // G twice goes home to St. Charles
     if (performance.now() - homeArmed < 3000) { homeArmed = 0; goHome(); } else { homeArmed = performance.now(); toast('Press G again to go home', 3); }
@@ -598,11 +601,11 @@ function frameLogic(dt) {
   pedDanger();
   updatePeople(dt); // people reacting to you: hold-ups, crowds, chats (05c_people.js)
   updateWeapons(dt);
-  game.flowT -= dt;
-  if (game.flowT <= 0 && game.heat >= 1) { updateFlow(PP.x, PP.y); game.flowT = 0.35; }
+  polFlow(dt); // (the police's path field, from where they think you are, 06p_police.js)
   managePolice(dt);
-  updateHeat(dt);
+  policeFrame(dt); // (reported, pursuit, search, escape)
   updateArrest(dt);
+  polRadioFrame(dt); // (the radio's lines, 06q_police_ui.js)
   if (game.state !== 'play') return; // (online, behind a menu: the rest waits for you to come back)
   STORY.frame(dt); // (Story's mission: only while playing, so a pause holds it where it is; 09e_story.js)
   checkShop();
@@ -710,7 +713,10 @@ function runFrame(now, bg) {
         perf.t = 0; perf.n = 0;
       }
       wastedTick(dt);
-      acc += dt * (wastedK() >= 0 && !NET.on ? WASTED_SLOW : 1); // (the wasted moment plays in slow motion; online the city cannot wait)
+      // (the wasted moment plays in slow motion, and a PIT for a moment; online the city cannot wait)
+      const pitSlow = POL.slowT > 0 && !NET.on && game.state === 'play';
+      if (POL.slowT > 0) POL.slowT -= dt;
+      acc += dt * (wastedK() >= 0 && !NET.on ? WASTED_SLOW : pitSlow ? POLICE.pit.slow : 1);
       let n = 0;
       while (acc >= STEP && n < 14) { update(STEP); acc -= STEP; n++; }
       if (n >= 14) acc = 0;
@@ -1044,7 +1050,7 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { audio, ENGINE_WORKLET, ENGINE_PROFILES, ENGINE_VOL, engineProfile, CAR_PIPES, NKCAM, garageFee, shotAtMe, SHOT, NET, SYNC, FB, carsAll, pedsAll, persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, C4, c4Throw, c4Detonate, c4Clear, weaponText, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, CAM_MODES, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { POL, POLICE, ceilingAt, WITNESSED, polEscape, unitSees, polScan, policeFrame, polReport, polRespray, polSurrender, polAddSpike, polSpikes, polFlatten, polPitApply, polPitFrame, polRoute, polEnterCar, polNoise, polArmed, polCoverAt, polTarget, polBox, polYield, managePolice, HELIS, heli2, SwatCop, RADIO, polRadio, isHeli, audio, ENGINE_WORKLET, ENGINE_PROFILES, ENGINE_VOL, engineProfile, CAR_PIPES, NKCAM, garageFee, shotAtMe, SHOT, NET, SYNC, FB, carsAll, pedsAll, persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, C4, c4Throw, c4Detonate, c4Clear, weaponText, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, CAM_MODES, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

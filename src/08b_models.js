@@ -799,6 +799,45 @@ const CAR_DEF = {
     },
   },
 };
+// the police's two newer vehicles (06p_police.js): the Interceptor, a Patrol in near-black with no white doors, a
+// low light bar and black wheels; the SWAT van, a Boxcar in dark grey with a light bar, a push bar and side steps
+CAR_DEF.interceptor = {
+  ...CAR_DEF.police,
+  rim: { k: 0.68, col: [26, 26, 30], n: 5 },
+  cab: { ...CAR_DEF.police.cab, roofCol: undefined },
+  more(K) {
+    const k = 23 / 22, X = v => v * k, { mb, xF } = K;
+    carSedanMore(K, k, 22 / 21, { plain: true });
+    // a slim light bar, lower than the Patrol's, and lights hidden in the grille
+    const rx = X(-3.6), y0 = K.roofTop(rx) - 0.1;
+    carBox(mb, rx - 1.0, y0, -5.6, rx + 1.0, y0 + 0.4, 5.6, 0.2, CK.blk, 0);
+    carBox(mb, rx - 0.85, y0 + 0.35, -5.4, rx + 0.85, y0 + 0.95, -0.4, 0.3, CK2.red, 7, true);
+    carBox(mb, rx - 0.85, y0 + 0.35, 0.4, rx + 0.85, y0 + 0.95, 5.4, 0.3, CK2.blu, 8, true);
+    carBox(mb, xF - 0.6, 5.0, -5.0, xF + 0.25, 5.8, -2.6, 0.15, CK2.red, 7, true);
+    carBox(mb, xF - 0.6, 5.0, 2.6, xF + 0.25, 5.8, 5.0, 0.15, CK2.blu, 8, true);
+    for (const z of [-3.6, 3.6]) carTube(mb, [[xF - 1.2, 3.0, z], [xF + 1.2, 3.2, z], [xF + 1.4, 5.8, z], [xF - 0.6, 6.4, z * 0.9]], 0.26, CK.blk, 0, 6);
+    for (const y of [4.0, 5.4]) carTube(mb, [[xF + 1.3, y, -4.2], [xF + 1.3, y, 4.2]], 0.24, CK.blk, 0, 6);
+    carTube(mb, [[X(-17), K.top(X(-17)) + 0.4, 3], [X(-17.6), K.top(X(-17)) + 7, 3]], 0.07, CK.blk, 0, 4);
+  },
+};
+CAR_DEF.swat = {
+  ...CAR_DEF.van,
+  rim: { k: 0.64, col: [30, 30, 34], style: 'steel' },
+  roofTop: 23.6,
+  more(K) {
+    CAR_DEF.van.more(K);
+    const { mb, xF } = K, y0 = K.roofTop(12) - 0.05;
+    // the light bar over the cab, a roof rack, the push bar and a step along each side
+    carBox(mb, 11.0, y0, -8.6, 13.6, y0 + 0.5, 8.6, 0.2, CK.blk, 0);
+    carBox(mb, 11.2, y0 + 0.45, -8.4, 13.4, y0 + 1.5, -0.6, 0.4, CK2.red, 7, true);
+    carBox(mb, 11.2, y0 + 0.45, 0.6, 13.4, y0 + 1.5, 8.4, 0.4, CK2.blu, 8, true);
+    for (const z of [-8.6, 8.6]) carTube(mb, [[-20, y0 + 0.9, z], [6, y0 + 0.9, z]], 0.2, CK.blk, 0, 5);
+    for (const x of [-18, -8, 2]) carTube(mb, [[x, y0 + 0.9, -8.6], [x, y0 + 0.9, 8.6]], 0.18, CK.blk, 0, 5);
+    for (const z of [-5, 5]) carTube(mb, [[xF - 1.0, 3.2, z], [xF + 1.6, 3.4, z], [xF + 1.8, 7.0, z], [xF - 0.4, 7.6, z * 0.9]], 0.32, CK.blk, 0, 6);
+    for (const y of [4.4, 6.2]) carTube(mb, [[xF + 1.7, y, -5.6], [xF + 1.7, y, 5.6]], 0.3, CK.blk, 0, 6);
+    for (const sd of [-1, 1]) mb.box(-18, 3.4, sd > 0 ? 11.0 : -12.4, 14, 4.0, sd > 0 ? 12.4 : -11.0, [36, 36, 40], 0);
+  },
+};
 // a pickup's bed, from its tail (x0) to the cab (x1): walls with a rail on top, the lined floor (y floor) and
 // the tailgate. It is a loft like the body, its bottom edge rising round the rear wheel.
 function carBed(K, x0, x1, yTop, yFloor, th) {

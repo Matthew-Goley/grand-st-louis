@@ -172,7 +172,7 @@ with sync_playwright() as p:
       const got = __ph.BADGES.has('arch'); __ph.player.plane = null; pl.pilot = false; P.x = A.x + 2000; P.y = A.y; P.z = 0; return { got }; }""")
     check(st['got'], 'flying a plane under the Arch earns its badge', st)
     ev("() => __ph.pauseGame()"); page.click('#badgeb'); page.wait_for_timeout(200)
-    st = ev("() => ({ state: __ph.game.state, cards: document.querySelectorAll('#bgrid .badge').length, earned: document.querySelectorAll('#bgrid .badge:not(.off)').length, n: __ph.BADGES.LIST.length, saved: JSON.parse(localStorage.getItem('port-halcyon-save-v1')).badges.length })")
+    st = ev("() => ({ state: __ph.game.state, cards: document.querySelectorAll('#bgrid .badge').length, earned: document.querySelectorAll('#bgrid .badge:not(.off)').length, n: __ph.BADGES.LIST.filter(b => !b.gone).length, saved: JSON.parse(localStorage.getItem('port-halcyon-save-v1')).badges.length })")
     check(st['state'] == 'badges' and st['cards'] == st['n'] and st['n'] >= 25 and st['earned'] >= 2 and st['saved'] >= 2, 'the Badges page lists every badge, the earned ones lit, and they are saved', st)
     page.screenshot(path=OUT + 'move_badges.png')
     page.keyboard.press('Escape'); page.wait_for_timeout(150)

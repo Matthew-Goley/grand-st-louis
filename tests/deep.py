@@ -108,9 +108,10 @@ with sync_playwright() as p:
     # ---- arrest on foot ----
     ev("() => { __ph.addHeat(2.2); }")
     # police now take about 12 s to arrive at two stars, then officers walk in
-    t0 = time.time(); arrested = False
-    while time.time() - t0 < 45:
-        page.wait_for_timeout(1000)
+    # (stepped by hand, half a second at a time, so a slow machine cannot run out the clock)
+    arrested = False
+    for _ in range(90):
+        ev("() => __ph.tick(30)")
         st = ev("() => ({ fade: __ph.game.fade && __ph.game.fade.title, heat: __ph.game.heat, arrest: __ph.game.arrest, px: __ph.player.x, py: __ph.player.y, pol: __ph.world.places.police })")
         if st['fade'] == 'Arrested': arrested = True; break
     page.screenshot(path=OUT + '15_arrest.png')

@@ -47,6 +47,7 @@ SYNC.tables = () => {
   for (const L of [CAR_COLORS, PAINTS, SKIN, SHIRT, PANTS, HAIR, SLOT_COLS]) L.forEach(add);
   for (const k in TYPE_COLORS) TYPE_COLORS[k].forEach(add);
   [POLICE_COLOR, TAXI_COLOR, PLAYER_COLOR, COP_SHIRT, COP_PANTS, COP_CAP, '#262a33', '#c2ab80', player.skin, player.pants, player.hair].forEach(add);
+  [...Object.values(COP_COLORS), POLICE.swat.shirt, POLICE.swat.pants, POLICE.swat.cap].forEach(add); // (the police revamp's cars and SWAT, 06p_police.js)
   if (typeof BUS_LIVERIES !== 'undefined') for (const L of BUS_LIVERIES) { add(L.paint); add(L.stripe); }
   if (typeof SHOP_PAINTS !== 'undefined') for (const x of SHOP_PAINTS) add(typeof x === 'string' ? x : x && (x.c || x.col || x.hex));
   SYNC.PAL = pal; SYNC.PALI = new Map(pal.map((c, i) => [c, i]));
@@ -553,7 +554,7 @@ SYNC.onEvent = (uid, type, a) => {
         break;
       }
       case 'hpl': { const p = game.planes[a[0]]; if (p && p.own && !p.dead) { p.hp = (p.hp === undefined ? 70 : p.hp) - a[1]; if (p.hp <= 0) crashPlane(p); } break; }
-      case 'hh': if (heli.on) hitHeli(a[0], heli.x, heli.y); break;
+      case 'hh': if (HELIS.some(h => h.on)) hitHeli(a[0], a[1] === undefined ? PP.x : a[1], a[2] === undefined ? PP.y : a[2]); break;
       case 'bo': explodeArea(a[0], a[1], a[2], a[3], null); break;
       case 'bl': blast(a[0], a[1], a[2], a[3], a[4], a[5], a[6]); break;
       case 'fx': fxBoom(a[0], a[1], a[2], a[3]); sfxExplosion(a[0], a[1]); break;

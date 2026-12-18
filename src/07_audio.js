@@ -226,8 +226,10 @@ function updateAudio(dt) {
   for (const o of carsAll()) if (o.siren && !o.dead) { const d = Math.hypot(o.x - cam.x, o.y - cam.y); if (d < nd) nd = d; }
   audio.sirG.gain.setTargetAtTime(playing && nd < 1100 ? 0.075 * (1 - nd / 1100) : 0, t, 0.1);
   const lvl = heatLevel();
-  audio.sirL.frequency.setTargetAtTime(lvl >= 3 ? 3.2 : 0.4, t, 0.2); audio.sirD.gain.setTargetAtTime(lvl >= 3 ? 240 : 320, t, 0.2);
-  const hd = heli.on ? Math.hypot(heli.x - cam.x, heli.y - cam.y) : 1e9;
+  const fast = lvl >= POLICE.siren.fastStars;
+  audio.sirL.frequency.setTargetAtTime(fast ? POLICE.siren.fast : POLICE.siren.slow, t, 0.2); audio.sirD.gain.setTargetAtTime(fast ? 240 : 320, t, 0.2);
+  let hd = 1e9; for (const h of HELIS) if (h.on) hd = Math.min(hd, Math.hypot(h.x - cam.x, h.y - cam.y));
+  polMusic(dt, playing);
   audio.heliG.gain.setTargetAtTime(playing && hd < 1300 ? 0.22 * (1 - hd / 1300) : 0, t, 0.15);
   const hornOn = st === 'play' && !!c && ctl.horn;
   audio.hornG.gain.setTargetAtTime(hornOn ? 0.08 : 0, t, 0.02);

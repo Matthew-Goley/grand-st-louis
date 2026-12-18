@@ -100,7 +100,7 @@ with sync_playwright() as p:
     gain = ev("() => __ph.save.cash") - cash0
     print('hold-up', r, 'gain', gain)
     check(r['paid'] and gain > 0, 'holding them up hands over their wallet (+$%d)' % gain)
-    check(r['crime'] == 'Armed robbery' and r['heat'] > 0.3, 'a hold-up is a crime (%s)' % r)
+    check(r['crime'] == 'Armed robbery' and r['heat'] < 1, 'a hold-up is a crime, and with no officer seeing it no star comes at once (%s)' % r)
     check(r['raise'] > 1.2, 'their arms are still up while held at gunpoint (%.2f)' % r['raise'])
     ev(UNAIM)
     tick(240)

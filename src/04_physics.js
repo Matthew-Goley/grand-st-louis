@@ -8,8 +8,12 @@ const CAR_TYPES = {
   pickup: { name: 'Prairie', len: 50, wid: 23, mass: 1900, accel: 72, vmax: 425, grip: 0.92, steer: 0.52, hp: 150, drive: 'rwd', offroad: true },
   van: { name: 'Boxcar', len: 54, wid: 24, mass: 2300, accel: 58, vmax: 365, grip: 0.88, steer: 0.5, hp: 170, drive: 'rwd' },
   taxi: { name: 'Meridian Cab', len: 44, wid: 21, mass: 1320, accel: 76, vmax: 440, grip: 0.98, steer: 0.58, hp: 115, drive: 'fwd' },
-  police: { name: 'Patrol', len: 46, wid: 22, mass: 1500, accel: 108, vmax: 555, grip: 1.06, steer: 0.56, hp: 150, drive: 'awd' },
-  riot: { name: 'Riot truck', len: 58, wid: 26, mass: 3600, accel: 74, vmax: 470, grip: 1, steer: 0.48, hp: 420, drive: 'awd' },
+  police: { name: 'Patrol', len: 46, wid: 22, mass: 1500, accel: 108, vmax: 555, grip: 1.06, steer: 0.56, hp: 150, drive: 'awd', cop: true },
+  // the police's pursuit cars from three stars (06p_police.js): the Interceptor, a near-black patrol car that is
+  // quicker than most, and the SWAT van, heavy and tough, carrying four officers in armour
+  interceptor: { name: 'Interceptor', len: 46, wid: 22, mass: 1450, accel: 130, vmax: 680, grip: 1.2, steer: 0.58, hp: 170, drive: 'awd', cop: true },
+  swat: { name: 'SWAT van', len: 54, wid: 25, mass: 3000, accel: 78, vmax: 480, grip: 1.0, steer: 0.5, hp: 380, drive: 'awd', cop: true },
+  riot: { name: 'Riot truck', len: 58, wid: 26, mass: 3600, accel: 74, vmax: 470, grip: 1, steer: 0.48, hp: 420, drive: 'awd', cop: true },
   suv: { name: 'Ozark', len: 47, wid: 22, mass: 1900, accel: 74, vmax: 440, grip: 0.95, steer: 0.53, hp: 145, drive: 'awd', offroad: true },
   wagon: { name: 'Lakeshore', len: 46, wid: 21, mass: 1450, accel: 74, vmax: 440, grip: 0.98, steer: 0.57, hp: 115, drive: 'fwd' },
   luxury: { name: 'Regalia', len: 49, wid: 22, mass: 1850, accel: 92, vmax: 520, grip: 1.0, steer: 0.54, hp: 135, drive: 'rwd' },
@@ -27,7 +31,7 @@ const TRAFFIC_MIX = ['sedan', 'sedan', 'sedan', 'sedan', 'sedan', 'compact', 'co
 const PARKED_MIX = ['sedan', 'sedan', 'compact', 'compact', 'suv', 'suv', 'pickup', 'van', 'minivan', 'wagon', 'luxury', 'sports', 'muscle', 'rally', 'taxi', 'classic'];
 const CAR_COLORS = ['#e9e9e4', '#e9e9e4', '#1c1d20', '#1c1d20', '#9ea4aa', '#9ea4aa', '#5c636b', '#24406b', '#a3262a', '#6b1e24', '#c9b99a', '#2f4f3a', '#7fa6c9', '#e2b23b', '#d9621f', '#3d6e8f'];
 const PAINTS = ['#ff6a1f', '#1f8fff', '#e8e8e2', '#1c1d20', '#c4162a', '#2fae5f', '#ffd23f', '#8a4fff'];
-const POLICE_COLOR = '#1d2a44', TAXI_COLOR = '#f2c230', PLAYER_COLOR = '#ff6a1f';
+const POLICE_COLOR = '#1d2a44', COP_COLORS = { police: POLICE_COLOR, riot: '#262a33', interceptor: '#17181c', swat: '#23262c' }, TAXI_COLOR = '#f2c230', PLAYER_COLOR = '#ff6a1f';
 // paints a type is more often seen in (any other type picks from CAR_COLORS)
 const TYPE_COLORS = {
   classic: ['#8fc6c0', '#e8a0a8', '#f0e2b6', '#b8302c', '#2f4f7a', '#e9e9e4', '#1c1d20'],
@@ -42,7 +46,7 @@ class Car {
   constructor(type, x, y, a, color) {
     const s = CAR_TYPES[type];
     this.id = ++carSerial; this.type = type; this.spec = s;
-    this.color = color || (type === 'police' ? POLICE_COLOR : type === 'riot' ? '#262a33' : type === 'tank' ? '#c2ab80' : type === 'taxi' ? TAXI_COLOR : pick(TYPE_COLORS[type] || CAR_COLORS));
+    this.color = color || (COP_COLORS[type] ? COP_COLORS[type] : type === 'tank' ? '#c2ab80' : type === 'taxi' ? TAXI_COLOR : pick(TYPE_COLORS[type] || CAR_COLORS));
     this.x = x; this.y = y; this.a = a; this.vx = 0; this.vy = 0; this.w = 0; this.z = 0; this.vz = 0; this.gv = 0;
     this.len = s.len; this.wid = s.wid; this.mass = s.mass;
     this.inertia = s.mass * (s.len * s.len + s.wid * s.wid) / 12;
@@ -50,7 +54,7 @@ class Car {
     this.steer = 0; this.inThr = 0; this.inRev = 0; this.inBrake = 0; this.inSteer = 0; this.inHand = false; this.inBoost = false;
     this.u = 0; this.slip = 0; this.boosting = false; this.braking = false;
     this.ai = null; this.player = false; this.parked = false;
-    this.cop = type === 'police' || type === 'riot'; this.siren = false; this.playerHitT = -99;
+    this.cop = !!s.cop; this.siren = false; this.playerHitT = -99;
     this.dead = false; this.fire = 0; this.sleep = false; this.idle = 0;
     this.rear = null; this.lastHit = -9; this.copHitT = -9; this.smokeT = 0;
   }
@@ -105,8 +109,12 @@ class Car {
     // (a load on the back makes it slower to pick up, slower at the top and looser in the corners: c.load, Story's flatbed)
     const ld = this.load || 0;
     const accel = s.accel * (P ? 1 + 0.12 * save.eng : 1) * (this.boosting ? 1.6 : 1) * (1 - 0.38 * ld);
-    const vmax = s.vmax * (P ? 1 + 0.07 * save.eng : 1) * (this.boosting ? 1.18 : 1) * (1 - 0.16 * ld);
-    const grip = s.grip * gripM * (P ? 1 + 0.07 * save.tire : 1) * (1 - 0.14 * ld);
+    // (flat tyres from a spike strip: less grip, a lower top speed and a wobble, 06p_police.js; vmaxK: a police car
+    // catching up out of sight may go a little past its top speed)
+    const fl = this.flat ? POLICE.flat : null;
+    const vmax = s.vmax * (P ? 1 + 0.07 * save.eng : 1) * (this.boosting ? 1.18 : 1) * (1 - 0.16 * ld) * (fl ? fl.vmax : 1) * (this.vmaxK || 1);
+    const grip = s.grip * gripM * (P ? 1 + 0.07 * save.tire : 1) * (1 - 0.14 * ld) * (fl ? fl.grip : 1);
+    if (fl && Math.abs(u) > 40) this.w += rr(-1, 1) * fl.wobble * dt * Math.min(1, Math.abs(u) / 300) * 6;
     // steering, softer at speed
     const lim = s.steer / (1 + Math.abs(u) / 210);
     const rate = 3 + 2.5 * (1 - Math.min(1, Math.abs(u) / 300));

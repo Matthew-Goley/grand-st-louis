@@ -175,6 +175,7 @@ function drawHUD() {
   const cardsLeft = L.vehicle ? Math.min(L.vehicle.x, L.weapon.x) : L.weapon.x;
   drawPrompt(L.W / 2, L.W / 2 + 180 > cardsLeft ? L.cardsTop - 24 : L.H - 40, L.W);
   STORY.hud(L); // (Story: subtitles, markers, its mission's panels)
+  drawPoliceRadio(L); drawPoliceDebug(L); // (police radio chatter and the F8 overlay, 06q_police_ui.js)
   if (game.state === 'map') drawBigMap(L.W, L.H);
   drawHurt(L.W, L.H);
   drawFade(L.W, L.H);
@@ -197,7 +198,9 @@ function starPath(cx, cy, R, r) {
 const starLine = { txt: '', a: 0, at: 0 };
 function drawWanted(rx, y) {
   const n = 5, R = 12.5, gap = 6, w = n * R * 2 + (n - 1) * gap + 24, x = rx - w, lvl = heatLevel(), frac = game.heat - lvl;
-  const unseen = game.time - game.lastSeen, eyes = lvl >= 1 && (game.seenNow || unseen < 0.6), blink = lvl >= 1 && !eyes && Math.floor(game.time * 2.6) % 2 === 0;
+  // (the police's state, 06p_police.js: steady stars while they see you, blinking while they only know roughly where)
+  const S = POL, eyes = lvl >= 1 && S.state === 'pursuit' && S.lostT < 0.6;
+  const blink = lvl >= 1 && !eyes && Math.floor(game.time * 2.6) % 2 === 0;
   uiPanel(x, y, w, 46);
   if (eyes) { ctx.strokeStyle = Math.floor(game.time * 6) % 2 ? 'rgba(255,74,61,0.9)' : 'rgba(61,123,255,0.9)'; ctx.lineWidth = 2; rrect(ctx, x + 1, y + 1, w - 2, 44, 9); ctx.stroke(); }
   for (let k = 0; k < n; k++) {
@@ -207,7 +210,7 @@ function drawWanted(rx, y) {
     ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fill();
     if (fill > 0.02) {
       ctx.save(); ctx.clip();
-      ctx.globalAlpha = fill < 1 ? 0.55 : blink ? 0.35 : 1; ctx.fillStyle = UI.accent;
+      ctx.globalAlpha = fill < 1 ? 0.75 : blink ? 0.35 : 1; ctx.fillStyle = UI.accent;
       ctx.fillRect(-R, -R + 2 * R * (1 - fill), 2 * R, 2 * R * fill);
       ctx.restore();
     }
@@ -215,13 +218,24 @@ function drawWanted(rx, y) {
     ctx.globalAlpha = 1; ctx.strokeStyle = k < lvl ? UI.ink : 'rgba(255,244,230,0.6)'; ctx.lineWidth = 1.5; ctx.lineJoin = 'round'; ctx.stroke();
     ctx.restore();
   }
+  // in a search, a thin bar along the panel's foot fills as you get away
+  if (lvl >= 1 && S.state === 'search') {
+    const need = POLICE.escapeTime[lvl] || 1, f = clamp(S.escapeT / need, 0, 1);
+    ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x + 12, y + 41, w - 24, 3);
+    ctx.fillStyle = UI.good; ctx.fillRect(x + 12, y + 41, (w - 24) * f, 3);
+  }
   let line = null;
   if (game.crime) line = game.crime.label;
+  else if (S.surrender) line = 'Surrendering';
   else if (lvl >= 1) {
     const D = game.disp;
-    if (eyes) line = 'Police have eyes on you';
-    else if (D && D.chasing === 0 && D.eta > 0) line = 'Police on the way, ' + Math.ceil(D.eta) + ' s';
-    else line = unseen < heatGrace() ? 'Searching for you' : 'Losing them';
+    if (S.state === 'reported') line = 'Crime reported';
+    else if (eyes) line = 'Police have eyes on you';
+    else if (S.state === 'pursuit') line = D && D.chasing === 0 && D.eta > 0 ? 'Police on the way, ' + Math.ceil(D.eta) + ' s' : 'Police have eyes on you';
+    else if (S.state === 'search') {
+      const out = Math.hypot(PP.x - S.searchC.x, PP.y - S.searchC.y) > S.searchR;
+      line = S.hidden ? 'Hidden' : out ? 'Losing them' : 'Searching: get out of the circle';
+    }
   }
   // the line under the stars is plain white text that fades in when it changes and out when it ends
   const SL = starLine, now = game.time, dt = clamp(now - SL.at, 0, 0.1); SL.at = now;
@@ -270,8 +284,8 @@ function drawRadar(cx, cy, R) {
   blip(world.places.shop.x, world.places.shop.y, '#ff7a1f', 4.5, false);
   for (const d of world.dealers || []) blip(d.x, d.y, '#ff4fa3', 4.5, false);
   const fl = Math.floor(game.time * 6) % 2;
+  polRadar(blip, k, R); // (the search circle, cones, officers, roadblocks, spikes, helicopters, 06q_police_ui.js)
   for (const c of game.cars) if (c.ai instanceof PoliceAI && !c.dead && !c.ai.leave) blip(c.x, c.y, fl ? '#ff4a3d' : '#3d7bff', 4, false);
-  if (heli.on) blip(heli.x, heli.y, '#ffffff', 4, false);
   if (gsIn() && GS.has) blip(GS.tx, GS.ty, '#ff5a4e', 5, true); // (the gunship's orbit, 06e_gunship.js)
   if (NET.on) SYNC.radar(blip); // (online: the other players, in their colours, on the rim when far)
   if (player.plane && world.rings) {
@@ -618,6 +632,7 @@ function drawBigMap(W, H) {
   LAM.map(ctx, P, s);
   // the route and its pin (09c_nav.js)
   NAV.drawMap(ctx, P, s);
+  polMap(P, s); // (the police's search circle and a reported crime, 06q_police_ui.js)
   gsMapDraw(P, s); // (in the gunship: the circle it flies, 06e_gunship.js)
   // the downtown fill: Mill Creek Valley's tracks, the drainage channel and the small parks (08z_fill.js)
   FILL.map(ctx, P, s);

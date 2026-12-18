@@ -96,6 +96,8 @@ with sync_playwright() as p:
     check(ok, 'set up a clear shot at a pedestrian')
     # nobody else near the line of fire, so the shot is about the target and not a bystander walking in
     ev("() => { const P = __ph.player; for (const p of __ph.game.peds) if (p !== __tgt && (Math.hypot(p.x - P.x, p.y - P.y) < 200 || Math.hypot(p.x - __tgt.x, p.y - __tgt.y) < 200)) p.x += 4000; }")
+    # and no officer about (a patrol car in traffic or a station's door officer would see it and add a star)
+    ev("() => { const P = __ph.player; for (const o of [...__ph.game.cars, ...__ph.game.peds]) if ((o.cop || o.ai instanceof __ph.PoliceAI) && Math.hypot(o.x - P.x, o.y - P.y) < 900) o.x += 6000; }")
     ev("() => { __ph.lock.t = __tgt; __ph.lock.manual = true; }")
     cash0 = ev("() => __ph.save.cash")
     hold_key(page, 'j', 160)
@@ -104,7 +106,7 @@ with sync_playwright() as p:
     print('ped shot', r)
     check(r['downs'] >= 1, 'a pedestrian was knocked down by the shot')
     check(r['crime'] == 'Assault', 'callout reads Assault (%s)' % r['crime'])
-    check(r['heat'] >= 0.9, 'shooting someone earns about a star (heat %.2f)' % r['heat'])
+    check(r['heat'] < 1, 'shooting someone with no officer about adds no star at once (heat %.2f)' % r['heat'])
     gain = ev("() => __ph.save.cash") - cash0
     check(gain == 20, 'knocking someone down pays $20 (got %d)' % gain)
     page.screenshot(path=OUT + '40_foot_shot.png')
@@ -274,10 +276,12 @@ with sync_playwright() as p:
     ev("() => __ph.crime('carjack')")
     h = ev("() => __ph.game.heat")
     check(seen and h >= 1, 'a crime in front of a cop jumps straight to one star (heat %.2f)' % h)
-    ev("() => { __ph.game.cars.splice(__ph.game.cars.indexOf(__wit), 1); __ph.game.heat = 0; }")
-    # ---- crimes add less heat at high stars, so five stars takes a long build-up ----
+    # ---- a seen crime fills the meter toward the next star by its share; unseen it adds nothing ----
     h4 = ev("() => { __ph.game.heat = 4; __ph.crime('assault'); const h = __ph.game.heat; __ph.game.heat = 0; return h; }")
-    check(abs(h4 - 4.084) < 0.01, 'at four stars an assault adds an eighth of its heat (heat %.3f)' % h4)
+    check(abs(h4 - (4 + 0.10 * 0.99)) < 0.01, 'at four stars a seen assault adds .10 to the meter (heat %.3f)' % h4)
+    ev("() => { __ph.game.cars.splice(__ph.game.cars.indexOf(__wit), 1); __ph.game.heat = 0; }")
+    h4 = ev("() => { __ph.game.heat = 4; __ph.POL.crimeAt = {}; __ph.crime('assault'); const h = __ph.game.heat; __ph.game.heat = 0; return h; }")
+    check(abs(h4 - 4) < 0.01, 'unseen, an assault adds nothing (heat %.3f)' % h4)
 
     # ---- shoot a parked car until it burns and blows up ----
     ev("() => { window.__labels = []; window.__labId = setInterval(() => { const c = __ph.game.crime; if (c && __labels[__labels.length - 1] !== c.label) __labels.push(c.label); }, 40); }")
@@ -309,7 +313,8 @@ with sync_playwright() as p:
         ev("() => { const g = __ph.game; g.fade = null; g.heat = 0; g.arrest = 0; __ph.clearPolice(); __ph.player.down = 0; __ph.player.hp = 100; if (__ph.player.weapon === 0) __ph.player.weapon = 1; __ph.lock.t = __vic; __ph.lock.manual = true; }")
         hold_key(page, 'j', 300)
     print('car kill state', ev("() => ({ hp: __vic.health, fire: __vic.fire, d: Math.round(Math.hypot(__vic.x - __ph.player.x, __vic.y - __ph.player.y)), los: __ph.lineOfSight(__ph.player.x, __ph.player.y, __vic.x, __vic.y, false), w: __ph.player.weapon, inCars: __ph.game.cars.includes(__vic) })"))
-    ev("() => { const P = __ph.player; P.x -= Math.cos(P.dir) * 60; P.y -= Math.sin(P.dir) * 60; }")
+    # (police called off: an officer answering the earlier shots must not arrest you while the car burns)
+    ev("() => { __ph.clearPolice(); for (const p of __ph.footCops()) p.x += 6000; const P = __ph.player; P.x -= Math.cos(P.dir) * 60; P.y -= Math.sin(P.dir) * 60; }")
     t0 = ev("() => __ph.game.time")
     page.wait_for_timeout(5500)
     if not ev("() => __vic.dead"):
@@ -463,8 +468,9 @@ with sync_playwright() as p:
         for k in set(down): page.keyboard.down(k)
         page.wait_for_timeout(600)
         for k in set(down): page.keyboard.up(k)
-        # (the police keep sight of you: this is about the crowd five stars brings, not about losing them)
-        ev("() => { __ph.game.lastSeen = __ph.game.time; }")
+        # (the police keep sight of you: this is about the crowd five stars brings, not about losing them;
+        # extra frames stepped so enough game time passes for backup to arrive on a slow machine)
+        ev("() => { const S = __ph.POL; S.state = 'pursuit'; S.lostT = 0; S.escapeT = 0; S.lkp.x = __ph.player.car ? __ph.player.car.x : __ph.player.x; S.lkp.y = __ph.player.car ? __ph.player.car.y : __ph.player.y; __ph.tick(30, 16.7); }")
         peak = max(peak, ev("() => __ph.heatLevel() >= 5 ? __ph.game.cars.filter(c => c.ai && c.ai.constructor.name === 'PoliceAI').length : 0"))
         if step % 10 == 9: page.screenshot(path=OUT + '48_soak_%d.png' % step)
     r = ev("() => ({ heat: __ph.game.heat, cops: __ph.game.cars.filter(c => c.ai && c.ai.constructor.name === 'PoliceAI').length, riot: __ph.game.cars.filter(c => c.type === 'riot').length, cars: __ph.game.cars.length, peds: __ph.game.peds.length, parts: __ph.parts.length, tracers: __ph.tracers.length })")

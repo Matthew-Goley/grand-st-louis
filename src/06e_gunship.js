@@ -312,7 +312,7 @@ function gsTrack() {
   };
   for (const c of carsAll()) if (!c.dead && c !== player.car) consider(c);
   for (const q of pedsAll()) if (q.state !== 'down') consider(q);
-  if (heli.on) consider(heli);
+  for (const h of HELIS) if (h.on) consider(h);
   for (const q of game.planes || []) if (!q.dead && q !== player.plane) consider(q);
   if (!best) { toastOnce('Nothing to track near the crosshair', 1.5); return; }
   GS.trk = best; sfxCheck(); toast('Tracking', 1);
@@ -325,7 +325,7 @@ function gsSensor(p, dt) {
   if (!GS.spotOK) gsLook(p, p.a - Math.PI / 2, -0.62);
   if (GS.trk) {
     if (!lockAliveFor(GS.trk)) { GS.trk = null; toast('Target lost', 1.2); }
-    else { const tp = fjTgtPos(GS.trk, _gsT); GS.wx = tp[0]; GS.wy = tp[1]; GS.wz = tp[2] - (GS.trk === heli || GS.trk instanceof Plane ? 0 : 6); }
+    else { const tp = fjTgtPos(GS.trk, _gsT); GS.wx = tp[0]; GS.wy = tp[1]; GS.wz = tp[2] - (isHeli(GS.trk) || GS.trk instanceof Plane ? 0 : 6); }
   }
   GS.sx = GS.wx; GS.sy = GS.wy; GS.sz = GS.wz;
   gsAngles(p);

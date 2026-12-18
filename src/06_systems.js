@@ -103,7 +103,7 @@ function explode(c) {
   SYNC.emit('bo', 0, Math.round(c.x), Math.round(c.y), Math.round(c.z), size); // (the others see it and feel it too)
   if (player.car === c) knockOut({ x: c.x, y: c.y, z: c.z || 0, size });
   // a wrecked patrol car makes the next ones wait a little before they come
-  if (c.cop && c !== player.car) game.disp.backupT = Math.max(game.disp.backupT, heatLevel() <= 2 ? 10 : 4);
+  if (c.cop && c !== player.car) game.disp.backupT = Math.max(game.disp.backupT, POLICE.dispatch.wreckHold[heatLevel() <= 2 ? 0 : 1]);
   if (c !== player.car && game.time - c.playerHitT < 8) {
     crime(c.cop ? 'copwreck' : 'wreck');
     if (crewed) bounty(c.x, c.y);
@@ -131,120 +131,39 @@ function explodeArea(x, y, z, size, c) {
 }
 
 // ---------- heat and police ----------
-function heatLevel() { return Math.min(5, Math.floor(game.heat)); }
-function heatGrace() { return 4.5 + 1.5 * heatLevel(); }
-function addHeat(n, min) {
-  if (game.state === 'title' || game.fade) return;
-  const before = heatLevel();
-  let h = game.heat + n;
-  // three stars and up: the next star waits until enough police units have come for you at this one
-  if (before >= 3 && before < 5 && game.disp.sent < WAVES_TO_CLIMB[before]) h = Math.min(h, before + 0.95);
-  game.heat = clamp(Math.max(h, min || 0), 0, 5.99);
-  const after = heatLevel();
-  if (after > before) {
-    game.lastSeen = game.time; game.starPop = 1;
-    if (before === 0) { sfxWhoop(); toastOnce('You are wanted. Break line of sight to lose the police', 6); }
-    if (after >= 3 && before < 3) toastOnce('Three stars: the police will open fire', 15);
-  }
-}
-function updateHeat(dt) {
-  if (game.seen) game.lastSeen = game.time;
-  // while the first units are still on their way, nobody has lost you yet
-  // nobody has lost you while the police are still on their way: before the first car arrives, while a
-  // dispatch is failing to find a road, and for a few seconds after each new unit sets off towards you
-  if (game.heat >= 1 && ((game.disp.chasing === 0 && game.disp.eta !== -1) || game.disp.freshT > 0)) game.lastSeen = game.time;
-  game.seenNow = game.seen; game.seen = false;
-  const before = heatLevel();
-  if (game.heat >= 1) { if (game.time - game.lastSeen > heatGrace()) game.heat = Math.max(0, game.heat - dt * (0.18 + 0.02 * heatLevel())); }
-  else game.heat = Math.max(0, game.heat - dt * 0.12);
-  if (before >= 1 && heatLevel() === 0) { game.heat = 0; bigBanner('Lost them', 'The police gave up the chase.', '#7fe3ff', 2.4); sfxJob(); }
-}
+// (the wanted states, heatLevel, addHeat, crime and dispatch live in 06p_police.js; the numbers in POLICE)
 function playerCrash(o, imp, atFault) {
   if (!atFault) return;
   if (o.cop && !o.dead) {
-    if (imp > 50 && game.time - o.copHitT > 2) {
-      o.copHitT = game.time;
+    if (imp > POLICE.rampImpact && game.time - o.copHitT > POLICE.throttle.rampolice) {
+      o.copHitT = game.time; POL.hitCopT = game.time;
       crime('rampolice');
       if (!(o.ai instanceof PoliceAI) && o.ai) o.ai = new PoliceAI(o);
     }
-  } else if (o.ai && imp > 150) crime('reckless');
-}
-// Police response. The first patrol car takes a while to get there (unless one is already close by and
-// sees you). After that, backup is sent faster the more units are already on you, and the cap on units grows
-// with every star: one or two cars at one star, a swarm at five. Wrecking a patrol car holds backup up a bit.
-const DISPATCH = { first: [0, 18, 13, 10, 7, 5], every: [0, 26, 15, 9, 5.5, 3.6], cap: [0, 2, 4, 8, 13, 18], foot: [0, 1, 2, 3, 3, 4] };
-function managePolice(dt) {
-  if (STORY.holdPolice) return; // (Story: Chief Pruett chases you alone, 09f_mission1.js)
-  const lvl = heatLevel(), D = game.disp;
-  if (D.lvl !== lvl) { D.lvl = lvl; D.sent = 0; }
-  if (lvl >= 1) for (const c of game.cars) {
-    if (!c.cop || !(c.ai instanceof TrafficAI) || c.dead) continue;
-    if (Math.abs(c.x - PP.x) < 480 && Math.abs(c.y - PP.y) < 480 && lineOfSight(c.x, c.y, PP.x, PP.y, false)) c.ai = new PoliceAI(c);
-  }
-  let chasing = 0;
-  for (const c of game.cars) if (c.ai instanceof PoliceAI && !c.ai.leave && !c.ai.block && !c.dead) chasing++;
-  D.chasing = chasing;
-  D.backupT -= dt; D.freshT -= dt;
-  if (lvl === 0) { D.eta = -1; D.nextT = 0; D.heliT = -1; return; }
-  if (chasing === 0) {
-    if (D.eta < 0) D.eta = DISPATCH.first[lvl] * rr(0.85, 1.15);
-    D.eta -= dt;
-    if (D.eta <= 0 && D.backupT <= 0 && spawnPolice(lvl >= 5 && Math.random() < 0.35 ? 'riot' : 'police')) { D.eta = 0; D.freshT = 9; D.nextT = DISPATCH.every[lvl] / (1 + 0.45 * chasing); D.sent++; }
-  } else {
-    D.eta = 0;
-    D.nextT -= dt;
-    if (D.nextT <= 0 && chasing < DISPATCH.cap[lvl] && D.backupT <= 0) {
-      if (spawnPolice(lvl >= 5 && Math.random() < 0.35 ? 'riot' : 'police')) D.freshT = 6, D.nextT = DISPATCH.every[lvl] / (1 + 0.45 * chasing), D.sent++;
-      else D.nextT = 1;
-    }
-  }
-  // officers get out once a car has caught up with you standing or stopped, and walk in at low stars.
-  // At one to three stars the cars pull up close instead of ramming you, so their officers get out sooner.
-  const gentle = lvl <= 3, slow = !player.plane && (!player.car || player.car.speed < (gentle ? 70 : 40));
-  for (const c of game.cars) {
-    if (!(c.ai instanceof PoliceAI) || c.dead || c.ai.leave || c.ai.block || c.ai.dropped || c.type === 'riot') continue;
-    if (slow && c.speed < (gentle ? 60 : 45) && Math.hypot(c.x - PP.x, c.y - PP.y) < (gentle ? 220 : 300)) {
-      c.ai.dropped = true; c.ai.wait = true;
-      const ca = Math.cos(c.a), sa = Math.sin(c.a);
-      for (const s of [-1, 1]) { const x = c.x - sa * s * (c.wid / 2 + 10), y = c.y + ca * s * (c.wid / 2 + 10); if (!circleVsTiles(x, y, 6, true, _o)) spawnFootCop(x, y, c); }
-    }
-  }
-  D.footT -= dt;
-  // officers on foot only walk in once the police have actually responded (the first car's delay has run out)
-  if (!player.car && !player.plane && D.footT <= 0 && (chasing > 0 || D.eta <= 0)) {
-    D.footT = 7;
-    if (footCops().filter(p => p.state !== 'down').length < DISPATCH.foot[lvl]) {
-      for (let k = 0; k < 20; k++) {
-        const a = rr(0, TAU), r = rr(380, 620), tx = Math.floor((PP.x + Math.cos(a) * r) / T), ty = Math.floor((PP.y + Math.sin(a) * r) / T);
-        if (tile(tx, ty) !== WALK) continue;
-        const x = (tx + 0.5) * T, y = (ty + 0.5) * T;
-        if (onScreen(x, y, 30) && r < 520) continue;
-        spawnFootCop(x, y, null); break;
-      }
-    }
-  }
-  game.roadT -= dt;
-  if (lvl >= 3 && game.roadT <= 0) game.roadT = spawnRoadblock() ? [0, 0, 0, 13, 10, 7][lvl] : 1.5;
+    // (a hard knock from your car: a shake as big as the hit)
+    addShake(clamp(imp / 50, 2, 12));
+  } else if (o.ai && imp > POLICE.recklessImpact) crime('reckless');
 }
 function updateArrest(dt) {
   // at one to three stars an officer who reaches your stopped car pulls you out of it, and then cuffs you
-  const D = game.disp, c0 = player.car;
-  if (c0 && game.heat >= 1 && heatLevel() <= 3 && !game.fade && c0.speed < 30) {
+  const D = game.disp, c0 = player.car, A = POLICE.arrest, lvl = heatLevel();
+  if (c0 && lvl >= 1 && lvl <= A.pullStars && !game.fade && c0.speed < 30) {
     const reach = c0.wid / 2 + 26;
     const at = game.peds.some(p => p.cop && p.state === 'chase' && Math.hypot(p.x - c0.x, p.y - c0.y) < reach + c0.len * 0.3);
     D.pullT = at ? D.pullT + dt : Math.max(0, D.pullT - dt);
-    if (D.pullT > 1.2) { D.pullT = 0; exitCar(); if (!player.car) { toast('Out of the car!', 2); game.arrest = 0.25; } }
+    if (D.pullT > A.pullT) { D.pullT = 0; exitCar(); if (!player.car) { toast('Out of the car!', 2); game.arrest = 0.25; } }
   } else D.pullT = 0;
-  // the police can only cuff you on foot: in a car you are safe from arrest (they shoot instead)
-  if (game.heat < 1 || game.fade || player.car || player.plane || player.z > 10) { game.arrest = Math.max(0, game.arrest - dt); return; }
+  // the police can only cuff you on foot: in a car you are safe from arrest (they shoot instead). Giving yourself
+  // up is cuffed its own way (polSurrenderFrame)
+  if (lvl < 1 || game.fade || player.car || player.plane || player.z > 10 || POL.surrender) { game.arrest = Math.max(0, game.arrest - dt); return; }
   let near = false;
   for (const c of game.cars) {
     if (!(c.ai instanceof PoliceAI) || c.dead || c.ai.leave) continue;
-    if (Math.hypot(c.x - PP.x, c.y - PP.y) < 56) { near = true; break; }
+    if (Math.hypot(c.x - PP.x, c.y - PP.y) < A.carReach) { near = true; break; }
   }
-  if (!near) for (const p of game.peds) if (p.cop && p.state === 'chase' && Math.hypot(p.x - PP.x, p.y - PP.y) < 40) { near = true; break; }
-  if (near) { game.arrest += dt / 1.5; if (game.arrest >= 1) { game.arrest = 0; doArrest(); } }
-  else game.arrest = Math.max(0, game.arrest - dt * 0.35);
+  if (!near) for (const p of game.peds) if (p.cop && p.state === 'chase' && !p.leaving && Math.hypot(p.x - PP.x, p.y - PP.y) < A.footReach) { near = true; break; }
+  if (near) { game.arrest += dt / A.rate; if (game.arrest >= 1) { game.arrest = 0; doArrest(); } }
+  else game.arrest = Math.max(0, game.arrest - dt * A.decay);
 }
 
 // ---------- spawning around the camera focus ----------
@@ -359,7 +278,13 @@ function checkShop() {
   if (d > sp.r + 46) { game.shopArmed = true; return; }
   if (!game.shopArmed || d > sp.r || game.fade) return;
   if (!player.car) { toastOnce('Drive in to use the tune shop', 4); return; }
-  if (heatLevel() >= 1) { toastOnce('The shop is closed while the police are on you', 4); return; }
+  if (heatLevel() >= 1) {
+    // wanted: the shop only resprays (06p_police.js), and only once a visit
+    if (player.car.speed > 170 || player.car.dead) return;
+    game.shopArmed = false;
+    polRespray(); // (it says why when it will not)
+    return;
+  }
   if (player.car.speed > 170 || player.car.dead) return;
   game.shopArmed = false;
   openShop();
@@ -440,8 +365,10 @@ function updateFade(dt) {
   if (f.t > 2.8) game.fade = null;
 }
 function clearPolice() {
-  game.heat = 0; game.arrest = 0; heli.on = false;
-  Object.assign(game.disp, { eta: -1, nextT: 0, backupT: 0, heliT: -1, chasing: 0, freshT: 0, sent: 0, lvl: 0, pullT: 0 });
+  polReset(); polWrite(); game.arrest = 0;
+  for (const h of HELIS) h.on = false;
+  POL.spikes.length = 0;
+  Object.assign(game.disp, { eta: -1, nextT: 0, backupT: 0, heliT: -1, heli2T: -1, chasing: 0, freshT: 0, sent: 0, lvl: 0, pullT: 0 });
   for (let k = game.cars.length - 1; k >= 0; k--) { const c = game.cars[k]; if (c.ai instanceof PoliceAI && !c.player) game.cars.splice(k, 1); }
   for (let k = game.peds.length - 1; k >= 0; k--) if (game.peds[k].cop && game.peds[k].state !== 'down') game.peds.splice(k, 1); // (officers knocked out stay where they lie)
 }
@@ -459,9 +386,16 @@ function respawnAt(p) {
 function doArrest() {
   if (game.fade) return;
   if (STORY.onArrest()) return; // (in a Story mission: 09e_story.js)
-  const fine = Math.min(1000, Math.round(save.cash * 0.1));
+  const B = POLICE.bust, fine = Math.min(B.fineMax, Math.round(save.cash * B.fine));
   const at = nearestPlace(world.places.polices || [world.places.police]);
-  startFade('Arrested', 'Fined ' + money(fine) + '. Released at the station.', () => { save.cash = Math.max(0, save.cash - fine); clearPolice(); respawnAt(at); }, true);
+  // busted: fined, and every gun taken off you but the ones you always have (fists, the pistol) and the cheat's
+  const took = WEAPONS.some((w, i) => !w.free && !w.cheat && (save.guns & (1 << i)));
+  startFade('Arrested', 'Fined ' + money(fine) + (took ? '. Your guns were taken.' : '.') + ' Released at the station.', () => {
+    save.cash = Math.max(0, save.cash - fine);
+    WEAPONS.forEach((w, i) => { if (!w.free && !w.cheat) { save.guns &= ~(1 << i); save.ammo[i] = 0; } });
+    if (!hasGun(player.weapon)) player.weapon = 0;
+    clearPolice(); respawnAt(at);
+  }, true);
 }
 // crash: where the vehicle you were in blew up or crashed ({ x, y, z, size }), so the wasted moment's camera pulls
 // back to show it (crashCam in 10_main.js)

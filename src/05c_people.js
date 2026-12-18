@@ -208,13 +208,10 @@ function pedReact(p, dt) {
     }
     case 'cheer': case 'call': case 'shout':
       if (r.at) p.dir = turnToward(p.dir, Math.atan2(r.at[1] - p.y, r.at[0] - p.x), dt * 6);
-      if (r.k === 'call' && r.t > 5.5) {
-        // the call goes through: the police hear about you (never a whole star from one call)
+      if (r.k === 'call' && r.t > POLICE.witness.callT) {
+        // the call goes through: the police hear where it happened (06p_police.js, polReport)
         if (PEO.caller === p) PEO.caller = null;
-        if (game.state === 'play' && !game.fade && Math.hypot(PP.x - p.x, PP.y - p.y) < 900) {
-          addHeat(game.heat < 1 ? Math.min(0.45, 0.95 - game.heat) : 0.2 * HEAT_GAIN[heatLevel()], 0);
-          toastOnce('A witness called the police', 6); PEO.calls++;
-        }
+        if (game.state === 'play' && !game.fade) { const w = r.crime || { x: r.at ? r.at[0] : p.x, y: r.at ? r.at[1] : p.y }; polReport(w.x, w.y); PEO.calls++; }
         pedResume(p, null); return true;
       }
       if (r.t > (r.k === 'call' ? 6 : r.dur || 3)) pedResume(p, null);
@@ -241,18 +238,20 @@ function pedDive(p, ux, uy, lat, f, sp) {
 }
 // a crime someone saw: a nearby person may phone it in (from crime())
 const WITNESSED = { assault: 1, shots: 1, carjack: 1, hitrun: 1, wreck: 1, holdup: 1, copcar: 1 };
-function pedWitness(key) {
-  if (!WITNESSED[key] || game.state !== 'play' || game.fade || game.time - PEO.callT < 20 || game.heat >= 3) return;
+// (at: where it happened, which is where the police are sent)
+function pedWitness(key, at) {
+  const Wt = POLICE.witness;
+  if (!WITNESSED[key] || game.state !== 'play' || game.fade || game.time - PEO.callT < Wt.cooldown) return;
   if (PEO.caller && game.peds.includes(PEO.caller) && PEO.caller.rx && PEO.caller.rx.k === 'call') return;
-  let best = null, bd = 380;
+  let best = null, bd = Wt.range;
   for (const p of game.peds) {
     if (p.cop || p.rx || p.state === 'down' || p.state === 'idle' || p.state === 'flee') continue;
     const d = Math.hypot(p.x - PP.x, p.y - PP.y);
-    if (d > 70 && d < bd && pedMind(p).brave > 0.3) { bd = d; best = p; }
+    if (d > Wt.minD && d < bd && pedMind(p).brave > Wt.brave) { bd = d; best = p; }
   }
-  if (!best || Math.random() < 0.35) return;
+  if (!best || Math.random() < Wt.skip) return;
   PEO.callT = game.time; PEO.caller = best;
-  startReact(best, 'call', { at: [PP.x, PP.y] });
+  startReact(best, 'call', { at: [PP.x, PP.y], crime: at || { x: PP.x, y: PP.y } });
   pedSay(best, 'call', 2.2);
 }
 
@@ -363,7 +362,7 @@ function animChoose(o, a, v, dt) {
     const d = Math.hypot(PP.x - o.x, PP.y - o.y);
     a.want = spd > 4 ? 'move' : 'idle';
     if (o.state === 'chase') a.look = [PP.x, PP.y];
-    if (o.state === 'chase' && heatLevel() >= 2 && o.los && d < 400) { a.wantUp = 'aim'; a.wantProp = 1; }
+    if (o.state === 'chase' && heatLevel() >= 2 && o._sees && d < 400) { a.wantUp = 'aim'; a.wantProp = 1; }
     else if (o.state === 'chase' && d < 45 && game.arrest > 0.05) a.wantUp = 'cuff';
     return;
   }
@@ -404,6 +403,7 @@ function animPlayer(a, v, dt) {
   const P = player, W = WEAPONS[P.weapon], gz = INT.on ? INT.floor : groundAt(P.x, P.y, P.z + 2), spd = Math.hypot(P.vx, P.vy);
   a.spd = spd; a.wantProp = W.melee ? 0 : 1;
   if (P.down > 0) { a.want = 'down'; a.k = 0; a.up = P.down < 0.6 ? 1 - P.down / 0.6 : 0; a.air = 0; return; }
+  if (POL.surrender) { a.want = 'handsup'; a.air = 0; return; } // (giving yourself up, 06p_police.js)
   if (P.swim) { a.want = spd > 8 ? 'swim' : 'tread'; a.air = 0; return; } // (in deep water, 02c_river.js)
   const inAir = P.z - gz > 1.2;
   if (inAir) { a.air = (a.air || 0) + dt; if (a.air > 0.08) { a.want = 'jump'; return; } }
@@ -419,7 +419,7 @@ function animPlayer(a, v, dt) {
   const aiming = P.aimT > 0 || playerPointing();
   if (aiming && !W.melee) a.wantUp = W.len >= 13 ? 'rifle' : 'aim';
   else if (playerPointing() && W.melee) a.wantUp = 'guard';
-  if (lock.t && lock.manual && !(lock.t === heli)) { const [x, y] = lockPos(lock.t); a.look = [x, y]; }
+  if (lock.t && lock.manual && !isHeli(lock.t)) { const [x, y] = lockPos(lock.t); a.look = [x, y]; }
   // (Story: the crowbar in hand, and a stack of bricks carried in both hands)
   if (P.tool) a.wantProp = 1;
   if (P.carry) { a.wantUp = 'haul'; a.wantProp = 0; }

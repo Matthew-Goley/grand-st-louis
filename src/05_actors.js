@@ -141,14 +141,14 @@ class CopPed extends Ped {
     if (this.state === 'down') return;
     this.state = 'down'; this.t = 3.5; this.spin = rr(-7, 7);
     sfxThud(clamp(imp / 300, 0.2, 1), this.x, this.y);
-    if (c && c.player) { crime('rampolice'); bounty(this.x, this.y); }
+    if (c && c.player) { POL.hitCopT = game.time; crime('copdown'); bounty(this.x, this.y); }
   }
   shot(dx, dy, byPlayer) {
     if (this.state === 'down') return;
     this.knock(null, 160);
     this.t = 6; this.vx = dx * 70; this.vy = dy * 70;
     this.say = 1.4; this.sayText = pick(['Officer down!', 'Oof!', 'Backup!']);
-    if (byPlayer) { crime('shootcop'); bounty(this.x, this.y); }
+    if (byPlayer) { POL.hitCopT = game.time; crime('copdown'); bounty(this.x, this.y); }
   }
   update(dt) {
     if (this.say > 0) this.say -= dt;
@@ -160,39 +160,72 @@ class CopPed extends Ped {
       if (this.vx * this.vx + this.vy * this.vy > 0.01) moveBody(this, this.vx * dt, this.vy * dt, 5);
       return;
     }
-    if (game.heat < 1 || game.fade || game.state !== 'play') { this.vx = this.vy = 0; this.state = 'idle'; return; }
-    this.state = 'chase';
-    const dx = PP.x - this.x, dy = PP.y - this.y, d = Math.hypot(dx, dy);
-    this.tgtT -= dt;
-    if (this.tgtT <= 0) {
-      this.tgtT = 0.3;
-      this.los = d < 420 && lineOfSight(this.x, this.y, PP.x, PP.y, false);
-      this.tgt = this.los ? null : flowTarget(this.x, this.y);
-      if (this.los) game.seen = true;
+    if (this.leaving) { this.walkOff(dt); return; }
+    if (POL.stars < 1 || game.fade || game.state !== 'play') {
+      this.vx = this.vy = 0;
+      if (POL.stars < 1 && this.state === 'chase') this.leaving = true; // (the chase is over: back to the car, or off)
+      else this.state = 'idle';
+      return;
     }
+    this.state = 'chase';
+    const S = POL, sees = !!this._sees;
+    const dx = PP.x - this.x, dy = PP.y - this.y, d = Math.hypot(dx, dy);
+    // where to: straight at you if they see you; else along the flow field to where the police are making for,
+    // or, while they search, one spot on the pavement in the circle after another
     let tx = PP.x, ty = PP.y;
-    if (this.tgt) { tx = this.tgt[0]; ty = this.tgt[1]; }
+    if (!sees) {
+      if (S.state === 'search') {
+        if (!this.wander || game.time > this.wanderT || Math.hypot(this.wander[0] - this.x, this.wander[1] - this.y) < 24) {
+          this.wander = null; this.wanderT = game.time + POLICE.search.repick;
+          for (let k = 0; k < 16; k++) {
+            const a = rr(0, TAU), r = Math.sqrt(Math.random()) * S.searchR, wx = Math.floor((S.searchC.x + Math.cos(a) * r) / T), wy = Math.floor((S.searchC.y + Math.sin(a) * r) / T);
+            if (tile(wx, wy) === WALK || tile(wx, wy) === PAVE) { this.wander = [(wx + 0.5) * T, (wy + 0.5) * T]; break; }
+          }
+        }
+        const fw = this.wander && clearLine(this.x, this.y, this.wander[0], this.wander[1]) ? this.wander : null;
+        if (fw) { tx = fw[0]; ty = fw[1]; }
+        else { this.tgtT -= dt; if (this.tgtT <= 0) { this.tgtT = 0.3; this.tgt = flowTarget(this.x, this.y); } const tg = polTarget(); tx = this.tgt ? this.tgt[0] : tg.x; ty = this.tgt ? this.tgt[1] : tg.y; }
+      } else {
+        this.tgtT -= dt;
+        if (this.tgtT <= 0) { this.tgtT = 0.3; this.tgt = flowTarget(this.x, this.y); }
+        const tg = polTarget();
+        tx = this.tgt ? this.tgt[0] : tg.x; ty = this.tgt ? this.tgt[1] : tg.y;
+      }
+    }
     // at one to three stars, officers walk right up to a stopped car to pull you out of it (updateArrest)
-    const pullOut = !PP.foot && player.car && player.car.speed < 30 && heatLevel() <= 3;
-    const hd = Math.hypot(tx - this.x, ty - this.y) || 1, stopAt = PP.foot || pullOut ? 22 : 60;
-    const sp = d > stopAt ? this.spd : 0;
+    const pullOut = !PP.foot && player.car && player.car.speed < 30 && S.stars <= POLICE.arrest.pullStars;
+    const hd = Math.hypot(tx - this.x, ty - this.y) || 1, stopAt = !sees ? 6 : PP.foot || pullOut ? 22 : 60;
+    const sp = (sees ? d : hd) > stopAt ? this.spd * (sees ? 1 : 0.85) : 0;
     this.vx = (tx - this.x) / hd * sp; this.vy = (ty - this.y) / hd * sp;
     moveBody(this, this.vx * dt, this.vy * dt, 5);
     if (sp > 0) this.anim += dt * sp * 0.28;
-    this.dir = turnToward(this.dir, Math.atan2(dy, dx), dt * 9);
-    // shoot at two stars and up, from a little way off
-    const lvl = heatLevel();
-    if (lvl >= 2 && this.los && d < 380 && d > 34 && !(pullOut && d < 220)) {
+    this.dir = turnToward(this.dir, sees ? Math.atan2(dy, dx) : Math.atan2(ty - this.y, tx - this.x), dt * 9);
+    // shoot at two stars and up, from a little way off (below three stars only if you are armed)
+    const lvl = S.stars, F = POLICE.shoot.foot;
+    if (lvl >= F.stars && sees && d < F.range && d > F.minD && !(pullOut && d < F.pullHold) && (lvl >= POLICE.shoot.armedBelow || polArmed()) && !S.surrender) {
       this.fireT -= dt;
       if (this.fireT <= 0) {
-        this.fireT = rr(0.7, 1.4) / (1 + 0.15 * (lvl - 2));
-        const inacc = 0.08 + d / 2600 + Math.hypot(PP.vx, PP.vy) / 2400, ang = Math.atan2(dy, dx) + rr(-inacc, inacc);
+        this.fireT = rr(F.rate[0], F.rate[1]) / (1 + F.perStar * (lvl - F.stars)) * (this.rateK || 1);
+        const inacc = F.inacc + d / F.inaccD + Math.hypot(PP.vx, PP.vy) / F.inaccV, ang = Math.atan2(dy, dx) + rr(-inacc, inacc);
         const mx = this.x + Math.cos(ang) * 10, my = this.y + Math.sin(ang) * 10, z0 = bodyZ(this) + 11; // (from their own height, at yours: 06b_combat.js)
-        shoot(mx, my, ang, PP.foot ? 6 : 3.5, 400, true, null, false, null, z0, shotAtMe(mx, my, z0));
+        shoot(mx, my, ang, (PP.foot ? F.dmgFoot : F.dmgCar) * (this.dmgK || 1), F.range + 20, true, null, false, null, z0, shotAtMe(mx, my, z0));
         PZ = z0; addPart('flash', mx, my, 0, 0, 0.06, 7, '', true, 0, 0); PZ = null;
         sfxShot(0, mx, my);
+        this.shots = (this.shots || 0) + 1;
       }
     } else this.fireT = Math.max(this.fireT, 0.5);
+  }
+  // the chase is over: back to their own car (and in), or off out of sight
+  walkOff(dt) {
+    this.state = 'walk';
+    const c = this.car && !this.car.dead && game.cars.includes(this.car) ? this.car : null;
+    let tx, ty;
+    if (c) { tx = c.x; ty = c.y; } else { const ax = this.x - PP.x, ay = this.y - PP.y, ad = Math.hypot(ax, ay) || 1; tx = this.x + ax / ad * 100; ty = this.y + ay / ad * 100; }
+    const d = Math.hypot(tx - this.x, ty - this.y) || 1, sp = POLICE.leave.footSpeed;
+    this.vx = (tx - this.x) / d * sp; this.vy = (ty - this.y) / d * sp;
+    moveBody(this, this.vx * dt, this.vy * dt, 5);
+    this.anim += dt * sp * 0.28;
+    this.dir = turnToward(this.dir, Math.atan2(this.vy, this.vx), dt * 6);
   }
 }
 const footCops = () => game.peds.filter(p => p.cop);
@@ -409,6 +442,7 @@ function enterCar(c) {
   c.player = true; c.parked = false; c.touched = true; c.sleep = false; c.idle = 0; c.siren = false;
   c.inBrake = 0; c.inHand = false; c.inThr = 0; c.inRev = 0; c.inSteer = 0;
   player.car = c; player.down = 0;
+  polEnterCar(c); // (a different car while nobody sees you: the police lose track of you, 06p_police.js)
   sfxDoor();
 }
 // getting out. At any speed: above BAIL_SPEED you bail out, thrown out of the door along the way the car is going, and
@@ -785,6 +819,9 @@ class TrafficAI {
     if (d > 220) { this.lostT += dt; if (this.lostT > 4) this.lost = true; } else this.lostT = 0;
     let tx = wp.x, ty = wp.y;
     if (d < 50 && this.q[1]) { const t = (1 - d / 50) * 0.6; tx = lerp(tx, this.q[1].x, t); ty = lerp(ty, this.q[1].y, t); }
+    // a siren coming (06p_police.js, polYield): slow down and edge over to the kerb for a few seconds
+    let yk = 0;
+    if (this.yieldT > 0) { this.yieldT -= dt; yk = clamp(this.yieldT, 0, 1); tx += -sa * POLICE.yield.shift * yk; ty += ca * POLICE.yield.shift * yk; }
     // gentler steering at highway speed, so cars do not weave into the barriers
     c.inSteer = clamp(angNorm(Math.atan2(ty - c.y, tx - c.x) - c.a) * 2.4 * clamp(170 / Math.max(170, c.speed), 0.45, 1), -1, 1);
     // the speed to aim for: this point's, or less if a slower point ahead needs braking for
@@ -819,6 +856,7 @@ class TrafficAI {
       } else this.blockT = Math.max(0, this.blockT - dt);
     }
     this.honkT -= dt;
+    if (yk > 0) vT = Math.min(vT, wp.v * POLICE.yield.k);
     const u = c.u;
     if (vT < 4 && u < 20) { c.inThr = 0; c.inBrake = 1; }
     else if (vT > u + 4) { c.inThr = clamp((vT - u) / 45, 0.12, 1); c.inBrake = 0; }
@@ -928,140 +966,4 @@ function flowTarget(x, y) {
 }
 
 // ---------- police ----------
-class PoliceAI {
-  constructor(car) { this.car = car; this.revT = 0; this.stuckT = 0; this.tgt = null; this.tgtT = 0; this.leave = false; this.fireT = rr(0.6, 1.6); this.block = false; this.blockUntil = 0; car.siren = true; car.cop = true; }
-  tryShoot(dt, d) {
-    const lvl = heatLevel();
-    if (game.fade) return;
-    if (lvl < 3 || d > 430) { this.fireT = Math.max(this.fireT, 0.4); return; }
-    this.fireT -= dt;
-    if (this.fireT > 0) return;
-    const c = this.car;
-    this.fireT = rr(0.55, 1.05) / (1 + 0.2 * (lvl - 3));
-    const lead = d / 1500, inacc = 0.05 + d / 3200 + Math.hypot(PP.vx, PP.vy) / 2600;
-    const ang = Math.atan2(PP.y + PP.vy * lead - c.y, PP.x + PP.vx * lead - c.x) + rr(-inacc, inacc);
-    const mx = c.x + Math.cos(ang) * 14, my = c.y + Math.sin(ang) * 14, z0 = c.z + 12;
-    shoot(mx, my, ang, PP.foot ? 7 : 4.5, 430, true, c, false, null, z0, shotAtMe(mx, my, z0));
-    PZ = z0; addPart('flash', mx, my, 0, 0, 0.06, 8, '', true, 0, 0); PZ = null;
-    sfxShot(0, mx, my);
-  }
-  avoid(c) {
-    const ca = Math.cos(c.a), sa = Math.sin(c.a), L = 40 + Math.max(0, c.u) * 0.35;
-    let best = 1e9, side = 0;
-    for (const o of carsAll()) {
-      if (o === c || o.player || o.z > 20) continue;
-      const dx = o.x - c.x, dy = o.y - c.y;
-      if (Math.abs(dx) > 180 || Math.abs(dy) > 180) continue;
-      const df = dx * ca + dy * sa;
-      if (df <= 0 || df > L + o.len / 2) continue;
-      const dl = -dx * sa + dy * ca;
-      if (Math.abs(dl) > c.wid / 2 + o.wid / 2 + 6) continue;
-      if (df < best) { best = df; side = dl > 0 ? -1 : 1; }
-    }
-    return best < 1e9 ? side * clamp(1 - best / (L + 30), 0.3, 1) : 0;
-  }
-  update(dt) {
-    const c = this.car;
-    if (c.dead || c.health <= 0) { c.siren = false; c.inThr = 0; c.inBrake = 1; c.inRev = 0; return; }
-    if (game.heat < 1) this.leave = true;
-    if (this.leave) { c.siren = false; c.inThr = 0; c.inRev = 0; c.inBrake = 1; c.inSteer = 0; c.inHand = false; return; }
-    if (this.wait) {
-      // parked while its officers are out on foot; drives on if you get away from them
-      c.siren = true; c.inThr = 0; c.inRev = 0; c.inBrake = 1; c.inSteer = 0; c.inHand = false;
-      if (Math.hypot(PP.x - c.x, PP.y - c.y) > 520) {
-        // you got away: officers near the car get back in and it drives on after you
-        this.wait = false;
-        for (let k = game.peds.length - 1; k >= 0; k--) { const p = game.peds[k]; if (p.cop && p.car === c && p.state !== 'down' && Math.hypot(p.x - c.x, p.y - c.y) < 160) { game.peds.splice(k, 1); this.dropped = false; } }
-      }
-      return;
-    }
-    if (this.block) {
-      c.siren = true; c.inThr = 0; c.inRev = 0; c.inBrake = 1; c.inSteer = 0; c.inHand = false;
-      const d0 = Math.hypot(PP.x - c.x, PP.y - c.y);
-      if (d0 < 520 && lineOfSight(c.x, c.y, PP.x, PP.y, false)) { game.seen = true; this.tryShoot(dt, d0); }
-      if (d0 < 140 || game.time > this.blockUntil) this.block = false;
-      return;
-    }
-    const dx = PP.x - c.x, dy = PP.y - c.y, d = Math.hypot(dx, dy);
-    const los = d < 520 && lineOfSight(c.x, c.y, PP.x, PP.y, false);
-    if (los) { game.seen = true; this.tryShoot(dt, d); }
-    let tx = PP.x, ty = PP.y;
-    if (los && d < 320 && clearLine(c.x, c.y, PP.x, PP.y)) { const lead = PP.foot ? 0 : Math.min(0.75, d / 420); tx = PP.x + PP.vx * lead; ty = PP.y + PP.vy * lead; }
-    else {
-      this.tgtT -= dt;
-      if (this.tgtT <= 0 || !this.tgt) { this.tgt = flowTarget(c.x, c.y); this.tgtT = 0.18; }
-      if (this.tgt) { tx = this.tgt[0]; ty = this.tgt[1]; }
-    }
-    const da = angNorm(Math.atan2(ty - c.y, tx - c.x) - c.a);
-    if (this.revT > 0) { this.revT -= dt; c.inThr = 0; c.inBrake = 0; c.inRev = 1; c.inSteer = da > 0 ? -1 : 1; c.inHand = false; return; }
-    c.inRev = 0;
-    c.inSteer = clamp(da * 2.5 + this.avoid(c) * 0.9, -1, 1);
-    let vT = c.spec.vmax * (0.7 + 0.06 * heatLevel()) * clamp(1 - Math.abs(da) / 1.5, 0.28, 1);
-    const pv = Math.hypot(PP.vx, PP.vy);
-    if (heatLevel() <= 3) {
-      // one to three stars: pull up a short way off and let the officers get out, rather than ram you
-      if (PP.foot && d < 220) vT = Math.min(vT, Math.max(0, (d - 70) * 1.4));
-      else if (d < 200) vT = Math.min(vT, Math.max(0, pv * 0.95 + (d - 110) * 1.6));
-    }
-    else if (PP.foot && d < 190) vT = Math.min(vT, Math.max(0, d * 1.2 - 45));
-    else if (d < 130 && pv < 70) vT = Math.min(vT, Math.max(0, (d - 52) * 2.2));
-    else if (los && d < 150) vT = Math.max(vT, pv + 90);
-    const u = c.u;
-    if (vT < 10) { c.inThr = 0; c.inBrake = 1; }
-    else if (vT > u + 3) { c.inThr = clamp((vT - u) / 40, 0.25, 1); c.inBrake = 0; } else { c.inThr = 0; c.inBrake = clamp((u - vT) / 60, 0, 1); }
-    c.inHand = Math.abs(da) > 1.1 && u > 170;
-    if (c.inThr > 0.5 && Math.abs(u) < 22) { this.stuckT += dt; if (this.stuckT > 1) { this.revT = 0.85; this.stuckT = 0; } }
-    else this.stuckT = Math.max(0, this.stuckT - dt * 0.5);
-  }
-}
-function spawnPolice(type) {
-  // most often the car comes out of the nearest police station, if one is near enough (08y_transit.js)
-  const st = stationSpawn(type);
-  if (st) return st;
-  const cands = [], R = viewR();
-  for (const n of world.nodes) { const d = Math.hypot(n.x - PP.x, n.y - PP.y); if (d > Math.max(600, R * 0.75) && d < R + 750 && !onScreen(n.x, n.y, 60)) cands.push({ n, d }); }
-  // out in the country there may be no junction in that ring: look further out instead
-  if (!cands.length) for (const n of world.nodes) { const d = Math.hypot(n.x - PP.x, n.y - PP.y); if (d > 450 && d < R * 2.5 + 2500 && !onScreen(n.x, n.y, 60)) cands.push({ n, d }); }
-  cands.sort((a, b) => a.d - b.d);
-  const near = cands.slice(0, 5).map(o => o.n);
-  for (let k = 0; k < 6 && near.length; k++) {
-    const n = pick(near);
-    if (game.cars.some(c => Math.abs(c.x - n.x) < 60 && Math.abs(c.y - n.y) < 60)) continue;
-    const a = Math.atan2(PP.y - n.y, PP.x - n.x), c = new Car(type || 'police', n.x, n.y, a);
-    c.ai = new PoliceAI(c); c.vx = Math.cos(a) * 180; c.vy = Math.sin(a) * 180;
-    game.cars.push(c);
-    return c;
-  }
-  return null;
-}
-const heli = { on: false, leave: false, x: 0, y: 0, vx: 0, vy: 0, a: 0, rot: 0, sx: 0, sy: 0, hp: 300, cool: 0, alt: 230 };
-function updateHeli(dt) {
-  const lvl = heatLevel();
-  if (heli.cool > 0) heli.cool -= dt;
-  // the helicopter takes a little while to get airborne once you reach four stars
-  if (lvl >= 4 && !heli.on) { if (game.disp.heliT < 0) game.disp.heliT = rr(10, 16); game.disp.heliT -= dt; }
-  if (!heli.on && lvl >= 4 && heli.cool <= 0 && game.disp.heliT <= 0) {
-    const ang = rr(0, TAU);
-    Object.assign(heli, { on: true, leave: false, hp: 300, x: PP.x + Math.cos(ang) * 1100, y: PP.y + Math.sin(ang) * 1100, vx: 0, vy: 0, sx: PP.x + Math.cos(ang) * 300, sy: PP.y + Math.sin(ang) * 300 });
-    toastOnce('Helicopter overhead', 6);
-  }
-  if (!heli.on) return;
-  if (lvl < 3) heli.leave = true;
-  let tx = PP.x, ty = PP.y;
-  if (heli.leave) { tx = heli.x + (heli.x - PP.x) * 4; ty = heli.y + (heli.y - PP.y) * 4; }
-  const dx = tx - heli.x, dy = ty - heli.y, d = Math.hypot(dx, dy) || 1, want = heli.leave ? 330 : Math.min(330, d * 1.3);
-  const k = Math.min(1, dt * 1.3);
-  heli.vx = lerp(heli.vx, dx / d * want, k); heli.vy = lerp(heli.vy, dy / d * want, k);
-  heli.x += heli.vx * dt; heli.y += heli.vy * dt;
-  if (Math.hypot(heli.vx, heli.vy) > 30) heli.a = turnToward(heli.a, Math.atan2(heli.vy, heli.vx), dt * 1.6);
-  heli.rot += dt * 32;
-  // height in the 3D view: cruise at 230, climbing over the tall towers downtown
-  let top = 0;
-  const htx = Math.floor((heli.x + heli.vx * 0.8) / T), hty = Math.floor((heli.y + heli.vy * 0.8) / T);
-  for (let ty = hty - 4; ty <= hty + 4; ty += 2) for (let tx = htx - 4; tx <= htx + 4; tx += 2) if (tx >= 0 && ty >= 0 && tx < MAP && ty < MAP) top = Math.max(top, world.hgt[ty * MAP + tx]);
-  heli.alt += (Math.max(230, top + 90) - heli.alt) * Math.min(1, dt * 1.2);
-  const ks = Math.min(1, dt * 1.7);
-  heli.sx = lerp(heli.sx, PP.x, ks); heli.sy = lerp(heli.sy, PP.y, ks);
-  if (!heli.leave && Math.hypot(heli.sx - PP.x, heli.sy - PP.y) < 125 && Math.hypot(heli.x - PP.x, heli.y - PP.y) < 700) game.seen = true;
-  if (heli.leave && Math.hypot(heli.x - PP.x, heli.y - PP.y) > 1700) heli.on = false;
-}
+// (PoliceAI, spawnPolice, the helicopters and updateHeli are in 06p_police.js)

@@ -23,6 +23,7 @@ ORDER = [
     '02c_river.js',        # the rivers below the land: the beds, the banks, the water's surface (RIVER, bedAt)
     '03_sprites.js',  # car layouts and ground patterns
     '04_physics.js',  # car physics and collisions
+    '04p_police_cfg.js',   # POLICE: every police tuning number
     '05_actors.js',   # pedestrians, the player on foot, traffic and police drivers, helicopter
     '05b_anim.js',    # people's skeleton, animation clips and posing (animate)
     '05c_people.js',  # people reacting to you: hold-ups, fights, crowds, chats, witnesses
@@ -32,6 +33,8 @@ ORDER = [
     '06d_fighter.js',      # the F/A-18: flight model, weapons, rearming, its sounds and cameras
     '06e_gunship.js',      # the AC-130J gunship: flight, the orbit autopilot, the gunner's sensor, weapons, sounds (GS)
     '06f_c4.js',           # C4: thrown charges that stick, and X to set them off (C4)
+    '06p_police.js',       # the police: wanted state, sight, crimes, dispatch, PoliceAI, PIT, box-in, spikes, helicopters
+    '06q_police_ui.js',    # the police's radio, sounds, music, radar and map overlays, the F8 debug view
     '07_audio.js',    # sound effects and car radio, all generated in code
     '07b_engine.js',  # the engines' sound: firing pulses through exhaust pipes, an AudioWorklet
     '08a_surf.js',    # building materials painted by the shader (GLSL_SURF): brick, stone, concrete, roofs, weathering

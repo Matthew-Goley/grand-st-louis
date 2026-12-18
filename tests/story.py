@@ -70,14 +70,14 @@ def main():
         start_story(True)
         r = ev('''() => { const S = __ph.STORY, M = __ph.M1, P = M.P; return { mode: __ph.game.mode, ready: S.ready, step: M.S && M.S.step, clock: __ph.game.clock,
           cash: __ph.save.cash, garage: __ph.save.garage.map(g => g.t), inside: __ph.INT.on, cp: __ph.save.story.cp,
-          shell: P && P.H.proto, oph: P && P.O.proto, list: P && P.L.proto, town: P && P.town.r, signs: P && P.signs.length, cast: S.cast.length, err: window.__phErr || null } }''')
+          shell: P && P.H.proto, oph: P && P.O.proto, list: P && P.L.proto, town: P && P.town.r, signs: P && P.signs ? P.signs.length : 0, cast: S.cast.length, err: window.__phErr || null } }''')
         print(json.dumps(r))
         check('story starts the first mission', r['mode'] == 'story' and r['ready'] and r['step'] == 'pull', r)
         check('it is two in the morning', 1.9 < r['clock'] < 2.3, r['clock'])
         check('a new Story: $60 and the flatbed', r['cash'] == 60 and r['garage'] == ['flatbed'], r)
         check('not in the apartment', not r['inside'])
         check('the street: a shell, a house across, the list house', r['shell'] and r['oph'] and r['list'], r)
-        check('Pembrook has a line and signs', r['town'] and r['town'] > 300 and r['signs'] >= 1, r)
+        check('Pembrook is on the way, with no village line or limit signs (no jurisdiction)', r['town'] and r['town'] > 300 and r['signs'] == 0, r)
         apt = ev('() => { const d = __ph.DOORS.list.find(q => /One Cardinal/.test(q.label)); return d ? d.ok() : null; }')
         check('the apartment tower is not yours', apt is False, apt)
         shot('01_cold_open')
@@ -244,11 +244,32 @@ def main():
         tick(40, 50)
         police = ev('() => __ph.game.cars.filter(c => c.ai instanceof __ph.PoliceAI).length')
         check('only Pruett chases you (no one else is sent)', police == 1, police)
-        ev('''() => { const P = __ph.M1.P, c = __ph.M1.S.truck; c.x = P.townOut.x + Math.cos(P.townOut.a) * 120; c.y = P.townOut.y + Math.sin(P.townOut.a) * 120; c.vx = c.vy = 0; __ph.player.x = c.x; __ph.player.y = c.y; }''')
+        r = ev('() => ({ obj: __ph.STORY.obj && __ph.STORY.obj.text, sub: __ph.STORY.obj && __ph.STORY.obj.sub })')
+        check('the objective is to lose the police', r['obj'] == 'Lose the police' and 'line' not in (r['sub'] or ''), r)
+        # crossing where the old village line was ends nothing: he is still on you
+        ev('''() => { const P = __ph.M1.P, c = __ph.M1.S.truck, p = __ph.M1.S.pruett; c.x = P.townOut.x + Math.cos(P.townOut.a) * 120; c.y = P.townOut.y + Math.sin(P.townOut.a) * 120; c.vx = c.vy = 0; __ph.player.x = c.x; __ph.player.y = c.y;
+          p.x = c.x - Math.cos(P.townOut.a) * 150; p.y = c.y - Math.sin(P.townOut.a) * 150; p.a = P.townOut.a; p.vx = p.vy = 0; }''')
         tick(6)
+        r = ev('() => ({ step: __ph.M1.S.step, lvl: __ph.heatLevel(), state: __ph.POL.state })')
+        check('past where the village line was he keeps after you', r['step'] == 'run' and r['lvl'] == 1, r)
+        # lose him: far out of his sight along the way to Cal's, then out of his circle for the escape time
+        hop = '''() => { const P = __ph.M1.P, c = __ph.M1.S.truck, R = P.route, p = __ph.M1.S.pruett; let best = null, bd = 0;
+          for (let i = 0; i < R.pts.length; i++) { const d = Math.hypot(R.pts[i][0] - c.x, R.pts[i][1] - c.y), dp = Math.hypot(R.pts[i][0] - p.x, R.pts[i][1] - p.y); if (d > 1000 && d < 2600 && dp > 1200 && (!best || d < bd)) { best = R.pts[i]; bd = d; } }
+          if (best) { c.x = best[0]; c.y = best[1]; } c.vx = c.vy = 0; __ph.player.x = c.x; __ph.player.y = c.y; return !!best; }'''
+        ev(hop)
+        tick(60, 50)
+        r = ev('() => __ph.POL.state')
+        check('out of his sight he loses you and searches', r == 'search', r)
+        hops = [ev(hop)]  # (and out of the circle he searches)
+        for _ in range(30):
+            tick(20, 50)
+            if ev('() => __ph.M1.S.step') != 'run': break
+            # (should he drive back into sight of the truck, get away again: this is about the escape ending the run)
+            if ev('() => __ph.POL.state') == 'pursuit': tick(60, 50); hops.append(ev(hop))
+        print('   hops', hops, ev('() => ({ state: __ph.POL.state, esc: __ph.POL.escapeT })'))
         r = ev('() => ({ step: __ph.M1.S.step, heat: __ph.game.heat, cp: __ph.save.story.cp, ran: __ph.save.story.ran, ai: __ph.M1.S.pruett && __ph.M1.S.pruett.ai && __ph.M1.S.pruett.ai.constructor.name })')
-        check('over the village line he has to stop', r['step'] == 'drive2' and r['heat'] == 0 and r['cp'] == 2 and r['ran'] == 1 and r['ai'] != 'PoliceAI', r)
-        shot('11_out_of_jurisdiction')
+        check('lost him: the chase ends and on to Cal', r['step'] == 'drive2' and r['heat'] == 0 and r['cp'] == 2 and r['ran'] == 1 and r['ai'] != 'PoliceAI', r)
+        shot('11_lost_pruett')
 
         # ---------------------------------------------------------------- Cal's yard
         ev('''() => { const P = __ph.M1.P, c = __ph.M1.S.truck; c.x = P.cal.x - Math.cos(P.cal.a) * 20; c.y = P.cal.y - Math.sin(P.cal.a) * 20; c.a = P.cal.a; c.vx = c.vy = 0; __ph.player.x = c.x; __ph.player.y = c.y; }''')

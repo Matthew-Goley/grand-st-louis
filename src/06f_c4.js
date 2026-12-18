@@ -15,7 +15,7 @@ function c4Throw(w) {
   const c = player.car, pl = player.plane;
   const ox = pl ? pl.x : c ? c.x : player.x, oy = pl ? pl.y : c ? c.y : player.y, z0 = shotZ();
   let ang = MOUSE.active() && !pl ? camYaw() : pl ? pl.a : c ? c.a : player.dir, dist = 150, tz = null;
-  if (lock.t && !planeUp(lock.t) && lock.t !== heli) {
+  if (lock.t && !planeUp(lock.t) && !isHeli(lock.t)) {
     const [tx, ty] = lockPos(lock.t);
     ang = Math.atan2(ty - oy, tx - ox); dist = Math.min(w.range, Math.hypot(tx - ox, ty - oy));
     tz = bodyZ(lock.t) + (lock.t.len ? 8 : 4); // (a car: about its middle, so it sticks to the door; a person: at their feet)

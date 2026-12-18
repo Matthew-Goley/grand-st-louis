@@ -404,7 +404,7 @@ class StationCop extends CopPed {
   update(dt) {
     if (this.post) {
       const st = this.station, d = Math.hypot(PP.x - this.x, PP.y - this.y);
-      if (game.heat >= 1 && game.state === 'play' && (d < 240 || st.alarm > game.time) && this.state !== 'down') {
+      if (heatLevel() >= 1 && game.state === 'play' && (this._sees || d < 90 || st.alarm > game.time) && this.state !== 'down') {
         this.post = false; this.say = 1.4; this.sayText = pick(['Hey! Stop!', 'Police! Freeze!', 'Right there!']);
       } else if (this.state !== 'down') {
         if (this.say > 0) this.say -= dt;
@@ -422,10 +422,11 @@ function stationSpawn(type) {
   const L = world.stations;
   if (!L || !L.length || game.state !== 'play') return null;
   let st = null, bd = 2800;
-  for (const s of L) { const d = Math.hypot(s.x - PP.x, s.y - PP.y); if (d < bd) { bd = d; st = s; } }
+  const tg = polTarget(); // (near where the police are making for)
+  for (const s of L) { const d = Math.hypot(s.x - tg.x, s.y - tg.y); if (d < bd) { bd = d; st = s; } }
   if (!st || Math.random() > 0.8) return null;
   // (one of its own cars, if one is parked there and nobody has touched it)
-  if (type !== 'riot') for (const c of game.cars) if (c.parked && c.type === 'police' && c.slot && c.slot.station === st && !c.touched && !c.dead && !c.player) {
+  if (type === 'police') for (const c of game.cars) if (c.parked && c.type === 'police' && c.slot && c.slot.station === st && !c.touched && !c.dead && !c.player) {
     c.parked = false; c.sleep = false; c.slot.used = false; c.slot = null; c.ai = new PoliceAI(c); c.fromStation = st.name; CIVIC.sorties++;
     return c;
   }

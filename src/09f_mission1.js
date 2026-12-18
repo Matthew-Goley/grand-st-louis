@@ -13,7 +13,8 @@
 //                 ad for Project Keel and a caller still mad about the football team.
 //   4 Pembrook    the way cuts through a tiny county town ('pullover', 'stop', 'choice'): Chief Pruett pulls you
 //                 over for a suspected taillight. Comply: a ticket that keeps getting longer ('ticket'), out of the
-//                 pay. Run: one star and a chase ('run') that ends at the town line, which he may not cross.
+//                 pay. Run: one star and a chase ('run') that ends once you lose him: out of his sight, then out of
+//                 the circle he searches (the police's own escape, 06p_police.js).
 //   5 Cal's yard  cash counted on the hood, Houston "pays extra for a little history", tomorrow's list ('cal').
 //                 Renny reads it anyway: one address is two doors from Miss Ophelia, and it is not empty.
 //   6 the hook    driving home ('home') an orange glow over the north side ('glow'); the house on the list is
@@ -180,22 +181,6 @@ M1.setup = () => {
     const po = M1.along(route, Math.min(L - 10, sOut));
     P.townOut = { x: po.x, y: po.y, a: po.a };
     P.townIn = M1.along(route, Math.max(0, sIn));
-    // the village limit signs: where any road crosses its line (up to a dozen)
-    P.signs = [];
-    for (const e of W.edges) {
-      if (!M1.roadOk(e) || P.signs.length >= 12) continue;
-      const Q = e.pts;
-      if (Math.hypot(Q[0][0] - pt.x, Q[0][1] - pt.y) > R + e.len + 50) continue;
-      for (let i = 0; i + 1 < Q.length; i++) {
-        const d0 = Math.hypot(Q[i][0] - pt.x, Q[i][1] - pt.y), d1 = Math.hypot(Q[i + 1][0] - pt.x, Q[i + 1][1] - pt.y);
-        if ((d0 < R) === (d1 < R)) continue;
-        const t = (R - d0) / (d1 - d0), x = lerp(Q[i][0], Q[i + 1][0], t), y = lerp(Q[i][1], Q[i + 1][1], t), a = Math.atan2(Q[i + 1][1] - Q[i][1], Q[i + 1][0] - Q[i][0]);
-        const off = (e.median || 0) / 2 + (e.lanes || 1) * (e.laneW || 20) + (e.walk || 10) * 0.6 + 4;
-        // (on the right as you come in)
-        const inward = d1 < d0 ? 1 : -1, ia = a + (inward > 0 ? 0 : Math.PI);
-        P.signs.push({ x: x - Math.sin(ia) * -off, y: y + Math.cos(ia) * -off, a: ia });
-      }
-    }
   }
   // Miss Ophelia's porch: her chair in front of her door, the light over it; the street in front of the list house
   {
@@ -905,7 +890,8 @@ M1.step.pullover = (S, dt) => {
     if (S.waitT > 0) STORY.prompt = [null, 'Wait for him to pull up behind you'];
     // (held up somewhere: after a few seconds he is there all the same, a little way back along your road)
     if (S.waitT > 6) { const p = S.pruett, ca = Math.cos(c.a), sa = Math.sin(c.a); p.x = c.x - ca * (c.len / 2 + 46); p.y = c.y - sa * (c.len / 2 + 46); p.a = c.a; p.vx = p.vy = 0; S.waitT = 0; }
-    if (Math.hypot(PP.x - M1.P.town.x, PP.y - M1.P.town.y) > M1.P.town.r + 25) { M1.go('run'); return; }
+    // (driven off while he is pulling up: you are running)
+    if (Math.hypot(S.pruett.x - c.x, S.pruett.y - c.y) > 560 && c.speed > 120) { M1.go('run'); return; }
     if (S.stopT > 0.8) { M1.go('stop'); return; }
     // ignore him long enough and you are running
     S.ign = (S.ign || 0) + dt;
@@ -990,34 +976,36 @@ M1.pruLeave = () => {
   pr.hide = true; p.siren = false;
   p.ai = { update: () => { p.inThr = 0; p.inBrake = 1; p.inSteer = 0; } };
 };
-// Run: one star, and a chase that ends at the village line
+// Run: one star, and a chase that ends when you lose him (the police's escape: out of his sight, then out of the
+// circle he searches; 06p_police.js). Only Pruett comes (STORY.holdPolice holds the rest), and he drives his old
+// car slower than a city patrol would (speedK).
+M1.RUN_OBJ = { text: 'Lose the police', sub: "Get out of Pruett's sight, then out of the circle he searches" };
 M1.enter.run = S => {
   const p = S.pruett;
   STORY.cine(false);
   M1.pru.hide = true;
   STORY.say('renny', 'Hold on, Junior.');
   STORY.say('junior', 'Unc, no, no, no, no...');
-  game.heat = Math.max(game.heat, 1.35); game.lastSeen = game.time; game.seen = true;
-  p.siren = true; p.ai = new PoliceAI(p);
+  addHeat(0, 1); // (one star, and he is after you from where you are)
+  p.siren = true; p.ai = new PoliceAI(p); p.ai.speedK = M1.PRU_K;
   STORY.holdPolice = true;
   S.ran = 1;
-  STORY.obj = { text: 'Get out of Pembrook', sub: 'Cross the village line. Pruett cannot follow you past it' };
+  STORY.obj = M1.RUN_OBJ;
 };
+M1.PRU_K = 0.72; // (how fast Pruett drives, as a share of what a city patrol car would)
 M1.step.run = (S, dt) => {
-  const P = M1.P;
   M1.loss(dt);
   if (!M1.drive(S, dt)) return;
-  STORY.obj = { text: 'Get out of Pembrook', sub: 'Cross the village line. Pruett cannot follow you past it' };
-  game.lastSeen = game.time;
-  if (Math.hypot(PP.x - P.town.x, PP.y - P.town.y) > P.town.r + 25) {
-    // over the line: he has to stop there
+  STORY.obj = M1.RUN_OBJ;
+  if (POL.state === 'search' && !S.said.search) { S.said.search = 1; STORY.say('junior', "He lost us! Keep going, he's still looking."); }
+  if (heatLevel() < 1) {
+    // lost him: he gives up and heads back to his village
     const p = S.pruett;
     p.ai = { update: () => { p.inThr = 0; p.inBrake = 1; p.inSteer = 0; } };
-    clearPolice(); STORY.holdPolice = false; // (his car is no longer a chasing one, so it stays: he sits at the line)
+    clearPolice(); STORY.holdPolice = false;
     p.siren = false;
-    bigBanner('Out of his jurisdiction', 'Every town has its own police and its own line. Cross it and a small-town cop has to stop', '#7fd8ff', 5.5);
     STORY.hush();
-    STORY.say('pruett', "That's the line! You come back through Pembrook, I'll be right here!", { radio: true });
+    STORY.say('pruett', "Lost 'em. I know that truck. You come back through Pembrook, I'll be right here!", { radio: true });
     STORY.say('junior', 'He wrote down the wrong plate. I watched him do it.');
     STORY.say('renny', 'Good.');
     M1.save(2);
@@ -1284,7 +1272,6 @@ M1.build3d = () => {
     shotgun: mk(b => { b.box(-1.0, -0.4, -6.6, 0.4, 0.5, 2.8, [40, 40, 44], 0); b.box(-1.1, -0.7, 2.6, 0.5, 0.5, 7.0, [92, 60, 38], 0); }),
     porch: mk(b => { b.box(-1.4, -1.6, -1.4, 1.4, 1.6, 1.4, [40, 38, 36], 0); b.ball(0, -0.4, 0, 0.75, 0.9, 0.75, [255, 236, 190], 16); }),
     lamp: mk(b => { b.box(-1.4, 0, -1.4, 1.4, 2.6, 1.4, [230, 180, 40], 0); b.box(-1.2, 2.6, -1.1, 1.3, 4.6, 1.1, [255, 244, 210], 16); b.box(-0.3, 4.6, -0.3, 0.3, 6.6, 0.3, [40, 40, 40], 0); }),
-    sign: mk(b => { b.box(-0.5, 0, -0.5, 0.5, 22, 0.5, [160, 164, 170], 0); b.box(-0.3, 12, -7, 0.3, 22, 7, [36, 96, 58], 15); b.box(0.31, 12.5, -6.5, 0.36, 21.5, 6.5, [236, 238, 232], 15); b.box(0.37, 13, -6, 0.42, 21, 6, [36, 96, 58], 15); }),
     flood: mk(b => { b.box(-0.6, 0, -0.6, 0.6, 34, 0.6, [80, 82, 86], 0); b.box(-1.2, 32, -2.6, 2.6, 35, 2.6, [60, 60, 64], 0); b.box(1.6, 32.2, -2.2, 2.7, 34.6, 2.2, [255, 240, 200], 16); }),
   };
 };
@@ -1347,8 +1334,6 @@ M1.draw = Mp => {
   }
   if (S && S.carry && !player.car) { const a = player.dir; M4.model(m, player.x + Math.cos(a) * 4.8, (player.z || 0) + 8.8, player.y + Math.sin(a) * 4.8, a, 0, 0); STORY.dm(u, M1.mesh.hod, m); }
   M1.cargo(u, false);
-  // Pembrook's village limit signs
-  for (const s of P.signs || []) if (near(s.x, s.y, 1200)) { M4.model(m, s.x, Math.max(0, groundAt(s.x, s.y, 4)), s.y, s.a, 0, 0); STORY.dm(u, M1.mesh.sign, m); }
   // Cal's yard: stacks of salvaged brick on pallets along the front of his works, and his floodlight
   if (near(P.yard.x, P.yard.y, 1500)) {
     const a = P.yard.a, ca = Math.cos(a), sa = Math.sin(a), f = P.calF.f;
@@ -1364,7 +1349,7 @@ M1.shadow = Pp => {
   if (!M1.mesh || !M1.S) return;
   M1.cargo(Pp.u, true);
 };
-// the yard's floodlight and the village names (the HUD: labels over the signs when close)
+// the mission's HUD: the pry gauge, the load, the choice, the ticket, the yard's name
 M1.hud = L => {
   const S = M1.S, P = M1.P;
   STORY.lift = S && S.pry && S.step === 'pull' ? 170 : 0;
@@ -1385,16 +1370,6 @@ M1.hud = L => {
   if (S.step === 'red') M1.redHud(L);
   if (S.step === 'done') { M1.redHud(L, true); M1.doneHud(L); }
   if (!STORY.cineOn && game.state === 'play') {
-    for (const s of P.signs || []) {
-      const d = Math.hypot(s.x - PP.x, s.y - PP.y); if (d > 420) continue;
-      const q = w2s(s.x, 26, s.y); if (q[2] <= 0) continue;
-      const x = q[0] / L.hs, y = q[1] / L.hs;
-      ctx.globalAlpha = clamp((420 - d) / 120, 0, 1); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(24,70,40,0.9)'; rrect(ctx, x - 70, y - 22, 140, 40, 6); ctx.fill();
-      ctx.strokeStyle = '#eef0ea'; ctx.lineWidth = 2; rrect(ctx, x - 66, y - 18, 132, 32, 4); ctx.stroke();
-      ctx.fillStyle = '#eef0ea'; ctx.font = hudFont(900, 13); ctx.fillText('PEMBROOK', x, y - 6); ctx.font = hudFont(700, 10); ctx.fillText('VILLAGE LIMIT', x, y + 8);
-      ctx.globalAlpha = 1;
-    }
     if (Math.hypot(P.yard.x - PP.x, P.yard.y - PP.y) < 380 && S.step !== 'cal') {
       const q = w2s(P.yard.x, 44, P.yard.y);
       if (q[2] > 0) { const x = q[0] / L.hs, y = q[1] / L.hs; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = hudFont(900, 15); ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.strokeText("CAL'S SALVAGE", x, y); ctx.fillStyle = '#ffd38a'; ctx.fillText("CAL'S SALVAGE", x, y); }
@@ -1430,7 +1405,7 @@ M1.pryHud = L => {
 // the choice: two cards side by side
 M1.choiceHud = L => {
   const S = M1.S, w = Math.min(280, (L.W - 80) / 2), h = 96, y = L.H * 0.5 - h / 2;
-  const opts = [['1', 'Comply', 'Take the ticket. It comes out of your pay'], ['2', 'Run', 'Floor it. One star, until the village line']];
+  const opts = [['1', 'Comply', 'Take the ticket. It comes out of your pay'], ['2', 'Run', 'Floor it. One star, until you lose him']];
   ctx.textAlign = 'center'; ctx.font = 'italic ' + hudFont(900, 22); ctx.fillStyle = '#fff4e6'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
   ctx.strokeText('What do you do?', L.W / 2, y - 22); ctx.fillText('What do you do?', L.W / 2, y - 22);
   opts.forEach((o, i) => {

@@ -101,11 +101,11 @@ with sync_playwright() as p:
     n0 = ev("() => __ph.C4.list.length")
     page.keyboard.press('x'); page.wait_for_timeout(50)
     r = ev("""(n0) => { const c = window.__c4car; const going = __ph.C4.list.filter(k => k.fuse >= 0).length + (n0 - __ph.C4.list.length);
-      __ph.tick(150); return { going, left: __ph.C4.list.length, dead: !!c.dead, heat: Math.round(__ph.game.heat * 100) / 100 }; }""", n0)
+      __ph.tick(150); return { going, left: __ph.C4.list.length, dead: !!c.dead, heat: Math.round(__ph.game.heat * 100) / 100, crime: __ph.game.crime && __ph.game.crime.label }; }""", n0)
     print('detonate', r)
     check(r['going'] == n0 == 10 and r['left'] == 0, 'X sets every charge off, and then none are left (%s)' % r)
     check(r['dead'], 'the car with a charge on it is wrecked (%s)' % r)
-    check(r['heat'] > 0, 'setting it off is a crime the police hear about (%s)' % r)
+    check(r['crime'] and r['heat'] < 1, 'setting it off is a crime, but with no officer about no star comes at once (%s)' % r)
     page.keyboard.press('x'); page.wait_for_timeout(50)
     check(ev("() => __ph.C4.list.length") == 0, 'X with nothing set does nothing')
 

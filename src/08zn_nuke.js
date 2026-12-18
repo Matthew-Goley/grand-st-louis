@@ -121,7 +121,7 @@ NUKE.boom = (x, y, z, remote) => {
   NUKE.stats.cars = 0; NUKE.stats.peds = 0; NUKE.stats.hitJet = 0; NUKE.stats.maxShake = 0;
   // the worst crime there is: straight to five stars
   if (game.state === 'play' && !game.fade && !remote) {
-    addHeat(0, 5); game.lastSeen = game.time;
+    addHeat(0, 5);
     game.crime = { label: 'Nuclear detonation', t: 5, rank: 99 };
   }
   // what it leaves behind: the crater, the scorched ground, the city brought down round it (08zo_ruin.js)
@@ -184,9 +184,9 @@ function nkFront(b, r0, r1) {
     } else if (d < R * 2.2) q.scare(b.x, b.y, rr(4, 7));
   }
   // the helicopter and planes: the shockwave is a dome, so their height counts
-  if (heli.on && !D.has(heli)) {
+  for (const heli of HELIS) if (heli.on && !D.has(heli)) {
     const d = Math.hypot(heli.x - b.x, heli.y - b.y, (heli.alt || 300) - b.z);
-    if (d <= r1) { D.add(heli); if (d < R * 1.5) hitHeli(heli.hp + 1e4, heli.x, heli.y); }
+    if (d <= r1) { D.add(heli); if (d < R * 1.5) hitHeli(heli.hp + 1e4, heli.x, heli.y, heli); }
   }
   for (const p of game.planes || []) {
     if (p.dead || D.has(p) || p === player.plane || p.net) continue; // (p.net: another player's, which their game brings down)

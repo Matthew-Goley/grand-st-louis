@@ -613,14 +613,14 @@ function fjRoundAt(p, t, out) {
 }
 // a lock target's middle and its velocity, in 3D
 function fjTgtPos(o, out) {
-  if (o === heli) { out[0] = heli.x; out[1] = heli.y; out[2] = heli.alt || 300; }
+  if (isHeli(o)) { out[0] = o.x; out[1] = o.y; out[2] = o.alt || 300; }
   else if (o instanceof Plane) { out[0] = o.x; out[1] = o.y; out[2] = o.z + 14; }
   else if (o instanceof Car) { out[0] = o.x; out[1] = o.y; out[2] = (o.z || 0) + 8; }
   else { out[0] = o.x; out[1] = o.y; out[2] = 9; }
   return out;
 }
 function fjTgtVel(o, out) {
-  if (o === heli) { out[0] = heli.vx || 0; out[1] = heli.vy || 0; out[2] = 0; }
+  if (isHeli(o)) { out[0] = o.vx || 0; out[1] = o.vy || 0; out[2] = 0; }
   else if (o instanceof Plane) { if (o.type === 'fighter') fjVel(o, out); else { out[0] = Math.cos(o.a) * o.v; out[1] = Math.sin(o.a) * o.v; out[2] = o.vz || 0; } }
   else { out[0] = o.vx || 0; out[1] = o.vy || 0; out[2] = o.vz || 0; }
   return out;
@@ -687,7 +687,7 @@ function fjSweep(x0, y0, z0, x1, y1, z1, skip, things) {
         if (f >= 0 && f < best) { best = f; kind = 'ped'; obj = q; }
       }
     }
-    if (heli.on) { const f = fjSegBall(x0, y0, z0, dx, dy, dz, heli.x, heli.y, heli.alt || 300, 36); if (f >= 0 && f < best) { best = f; kind = 'air'; obj = heli; } }
+    for (const h of HELIS) if (h.on) { const f = fjSegBall(x0, y0, z0, dx, dy, dz, h.x, h.y, h.alt || 300, 36); if (f >= 0 && f < best) { best = f; kind = 'air'; obj = h; } }
     for (const q of game.planes || []) {
       if (q.dead || q === skip || q === player.plane || q.x < mx0 - 150 || q.x > mx1 + 150 || q.y < my0 - 150 || q.y > my1 + 150) continue;
       const big = q.type === 'jet', gs = q.type === 'gunship', ftr = q.type === 'fighter', f = fjSegBox(x0, y0, z0, dx, dy, dz, q.x, q.y, q.a, gs ? 125 : big ? 140 : ftr ? 82 : 40, gs ? 150 : big ? 60 : ftr ? 34 : 45, q.z, q.z + (gs ? 95 : big ? 70 : ftr ? 32 : 36));
@@ -814,7 +814,7 @@ function fjProjectiles(dt) {
       const f = hit ? hit.f : 1, x = x0 + (m.x - x0) * f, y = y0 + (m.y - y0) * f, z = z0 + (m.z - z0) * f;
       // a direct hit on what it chased, then the warhead
       const o = boom ? m.tgt : hit && hit.o;
-      if (o === heli) hitHeli(W.dmg, x, y);
+      if (isHeli(o)) hitHeli(W.dmg, x, y, o);
       else if (o instanceof Plane) { if (o.type === 'fighter') fjDamage(o, W.dmg); else hitThing(o, 'plane', W.dmg, 0, 0, x, y, false, null); }
       FJ.msl.splice(i, 1); fjBlast(x, y, z, W);
     }
@@ -822,7 +822,7 @@ function fjProjectiles(dt) {
 }
 // a missile keeps chasing anything that is still there, even off the lock list
 function lockAliveFor(o) {
-  if (o === heli) return heli.on;
+  if (isHeli(o)) return o.on;
   if (o instanceof Plane) return !o.dead && (game.planes || []).includes(o);
   if (o instanceof Ped) return SYNC.alive(o);
   return !o.dead && SYNC.alive(o);
@@ -845,7 +845,7 @@ function fjLockScore(o) {
   const p = player.plane, tp = fjTgtPos(o, _fjT), dx = tp[0] - p.x, dy = tp[1] - p.y, dz = tp[2] - p.z, d = Math.hypot(dx, dy, dz) || 1, A = fjAxes(p);
   const off = Math.acos(clamp((dx * A.F[0] + dy * A.F[1] + dz * A.F[2]) / d, -1, 1));
   // what the nose points at wins; things that matter (the helicopter, planes in the air, police) a little more
-  return off * 5000 + d * 0.25 - (o === heli || (o instanceof Plane && o.z > 30) ? 900 : 0) - (o instanceof Car && o.cop ? 300 : 0) + (o instanceof Car && !o.ai && !o.siren ? 400 : 0);
+  return off * 5000 + d * 0.25 - (isHeli(o) || (o instanceof Plane && o.z > 30) ? 900 : 0) - (o instanceof Car && o.cop ? 300 : 0) + (o instanceof Car && !o.ai && !o.siren ? 400 : 0);
 }
 
 // ---------- sounds: the engines' whine and roar, the afterburner's rumble, the cannon's buzz, the missile tone ----------

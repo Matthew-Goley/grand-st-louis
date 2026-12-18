@@ -783,7 +783,7 @@ function renderShadows() {
   FILL.drawTrains(P.u, true); // (the trains, 08z_fill.js)
   STORY.shadow(P); // (Story's truck load, 09f_mission1.js)
   gl.uniform1f(P.u.uNkMode, 4); OWN.shadow(P); gl.uniform1f(P.u.uNkMode, 0); // (the car stores and the apartment tower)
-  if (heli.on) { heliMatrix(); gl.uniformMatrix4fv(P.u.uModel, false, R3.m); gl.bindVertexArray(MESH.heli.vao); gl.drawElements(gl.TRIANGLES, MESH.heli.count, gl.UNSIGNED_INT, 0); }
+  for (const h of HELIS) if (h.on) { heliMatrix(h); gl.uniformMatrix4fv(P.u.uModel, false, R3.m); gl.bindVertexArray(MESH.heli.vao); gl.drawElements(gl.TRIANGLES, MESH.heli.count, gl.UNSIGNED_INT, 0); }
   if (SYNC.helis.size) SYNC.drawHelis(P.u, true); // (online: the other players' police helicopters)
   const PI = R3.prog.depthI; gl.useProgram(PI.p); gl.uniformMatrix4fv(PI.u.uVP, false, R3.shVP);
   gl.uniform4fv(PI.u.uNk, RUIN.u);
@@ -946,11 +946,11 @@ function renderLightMap() {
     const ca = Math.cos(c.a), sa = Math.sin(c.a), off = c.len * 0.42 + 125;
     Lst.add(1, c.x + ca * off, 0, c.y + sa * off, 0, 0, 0, c.a, 125, 64, 1, 0.94, 0.82, 0.58, UV.cone);
     Lst.add(1, c.x, 0, c.y, 0, 0, 0, 0, c.len, c.len, 1, 0.95, 0.9, 0.22, UV.blob);
-    if (c.siren) { const ph = Math.floor(game.time * 8 + c.id) % 2; Lst.add(1, c.x, 0, c.y, 0, 0, 0, 0, 85, 85, ph ? 1 : 0.15, ph ? 0.12 : 0.3, ph ? 0.1 : 1, 0.6, UV.blob); }
+    if (c.siren) { const ph = Math.floor(game.time * (c.pitTel ? 24 : 8) + c.id) % 2; Lst.add(1, c.x, 0, c.y, 0, 0, 0, 0, 85, 85, ph ? 1 : 0.15, ph ? 0.12 : 0.3, ph ? 0.1 : 1, 0.6, UV.blob); }
   }
   for (const p of parts) if ((p.type === 'fire' || p.type === 'flash') && inR(p.x, p.y, 100)) { const r = p.type === 'flash' ? p.size * 2.2 : p.size * 4; Lst.add(1, p.x, 0, p.y, 0, 0, 0, 0, r, r, 1, 0.6, 0.25, 0.6 * p.life / p.max, UV.blob); }
   const sp = world.places.shop; if (inR(sp.x, sp.y, 90)) Lst.add(1, sp.x, 0, sp.y, 0, 0, 0, 0, 95, 95, 1, 0.5, 0.15, 0.6, UV.blob);
-  if (heli.on) Lst.add(1, heli.sx, 0, heli.sy, 0, 0, 0, 0, 140, 140, 1, 1, 1, 1, UV.blob);
+  for (const h of HELIS) if (h.on) Lst.add(1, h.sx, 0, h.sy, 0, 0, 0, 0, 140, 140, 1, 1, 1, 1, UV.blob);
   if (!player.car && !player.plane && game.state !== 'title') Lst.add(1, player.x, 0, player.y, 0, 0, 0, 0, 60, 60, 1, 1, 1, 0.4, UV.blob);
   for (const s of W3.sigHeads) {
     if (!inR(s.x, s.y, 30)) continue;
@@ -1179,7 +1179,7 @@ function drawCars(M) {
     // (to the gunship's infrared sensor a car is warm, hotter the harder it is driven, a burning wreck white hot)
     if (u.uHeat && GS.irOn) gl.uniform1f(u.uHeat, c.dead ? (c.deadAt && game.time - c.deadAt < 25 ? 0.95 : 0.32) : 0.48 + 0.3 * clamp(Math.abs(c.speed || 0) / 400, 0, 1));
     gl.uniform1f(u.uBrake, c.braking && !c.dead ? 1 : 0);
-    gl.uniform1f(u.uSiren, c.siren && !c.dead ? (Math.floor(game.time * 8 + c.id) % 2 ? 1 : 2) : 0);
+    gl.uniform1f(u.uSiren, c.siren && !c.dead ? (Math.floor(game.time * (c.pitTel ? 24 : 8) + c.id) % 2 ? 1 : 2) : 0);
     gl.uniform1f(u.uSteer, -c.steer); gl.uniform1f(u.uSpin, c._spin || 0);
     if (c.type === 'tank') tankUniforms(u, c); // (its turret, gun and tracks: 08v_tank.js)
     const m = MESH.cars[c.type]; gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
@@ -1223,18 +1223,21 @@ function carPlumes(c, M) {
     R3.sd.add(0, wx + bx * 0.6, wy + by * 0.6, wz + bz * 0.6, 0, 0, 0, 0, g, g, 1, 0.62, 0.3, k * (0.45 + endOn * 0.5), UV.flare);
   }
 }
-function heliMatrix() {
+function heliMatrix(heli) {
+  heli = heli || HELIS[0];
   const sp = Math.hypot(heli.vx, heli.vy), fa = Math.atan2(heli.vy, heli.vx), along = Math.cos(fa - heli.a) * sp, side = Math.sin(fa - heli.a) * sp;
   M4.model(R3.m, heli.x, heli.alt || 300, heli.y, heli.a, -along * 0.0008, side * 0.0006);
   return R3.m;
 }
 function drawHeli(M) {
   if (SYNC.helis.size) SYNC.drawHelis(M.u, false); // (online: the other players' police helicopters)
-  if (!heli.on) return;
-  heliMatrix();
   const u = M.u;
-  gl.uniformMatrix4fv(u.uModel, false, R3.m); gl.uniform1f(u.uRotor, heli.rot);
-  gl.bindVertexArray(MESH.heli.vao); gl.drawElements(gl.TRIANGLES, MESH.heli.count, gl.UNSIGNED_INT, 0);
+  for (const h of HELIS) {
+    if (!h.on) continue;
+    heliMatrix(h);
+    gl.uniformMatrix4fv(u.uModel, false, R3.m); gl.uniform1f(u.uRotor, h.rot);
+    gl.bindVertexArray(MESH.heli.vao); gl.drawElements(gl.TRIANGLES, MESH.heli.count, gl.UNSIGNED_INT, 0);
+  }
   gl.uniform1f(u.uRotor, 0);
 }
 // the planes at the airport and in the sky
@@ -1371,7 +1374,7 @@ function collectSprites() {
     D.add(0, px, hy, pz, 0, 0, 0, 0, 6 + 7 * k, 6 + 7 * k, c[0], c[1], c[2], 0.3 + 0.5 * k, UV.blob);
   }
   // the helicopter: rotor blur, tail beacon, searchlight
-  if (heli.on) {
+  for (const heli of HELIS) if (heli.on) {
     const hy = heli.alt || 300, ca = Math.cos(heli.a), sa = Math.sin(heli.a);
     A.add(1, heli.x, hy + 14.5, heli.y, 0, 0, 0, 0, 56, 56, 0.12, 0.12, 0.14, 0.16, UV.disc);
     if (Math.floor(t * 2) % 2) D.add(0, heli.x - ca * 48, hy + 6, heli.y - sa * 48, 0, 0, 0, 0, 5, 5, 1, 0.23, 0.19, 1, UV.flare);
@@ -1458,7 +1461,7 @@ function drawWorldOverlay() {
   }
 }
 // the lock-on marker: a red dot on whatever the gun is pointed at
-function lockHeight(o) { return o.iobj ? o.z : o === heli ? (heli.alt || 300) : o instanceof Plane ? o.z + 16 : o instanceof Car ? o.z + C3[o.type][0] + 2 : (o.state === 'down' ? 4 : 12); }
+function lockHeight(o) { return o.iobj ? o.z : isHeli(o) ? (o.alt || 300) : o instanceof Plane ? o.z + 16 : o instanceof Car ? o.z + C3[o.type][0] + 2 : (o.state === 'down' ? 4 : 12); }
 function drawLockDot() {
   if (fjIn() || gsIn()) return; // (the fighter's HUD boxes its target instead, and the gunner's screen its own)
   const o = lock.t;
