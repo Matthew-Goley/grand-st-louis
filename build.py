@@ -30,6 +30,7 @@ ORDER = [
     '06b_combat.js',  # crimes, weapons, lock-on targeting, crates, roadblocks
     '06c_fx.js',           # explosions and impacts: fxBoom, fxImpact
     '06d_fighter.js',      # the F/A-18: flight model, weapons, rearming, its sounds and cameras
+    '06e_gunship.js',      # the AC-130J gunship: flight, the orbit autopilot, the gunner's sensor, weapons, sounds (GS)
     '07_audio.js',    # sound effects and car radio, all generated in code
     '07b_engine.js',  # the engines' sound: firing pulses through exhaust pipes, an AudioWorklet
     '08a_surf.js',    # building materials painted by the shader (GLSL_SURF): brick, stone, concrete, roofs, weathering
@@ -59,6 +60,7 @@ ORDER = [
     '08df_apartment.js',   # your apartment at One Cardinal Way: the tower, its rooms and things, interior view (APT, INT)
     '08k_bld_kit.js',      # the city's ordinary buildings: designs, areas and lot rules, drawn as copies (BLD, BLD_AREA)
     '08t_fighter.js',      # the F/A-18C Hornet fighter: airframe, stores, afterburner flame and cockpit
+    '08ta_ac130.js',       # the AC-130J Ghostrider gunship's model: airframe, guns, sensors, stores (STL_AC130)
     '08l_bld_core.js',     # downtown and the Clayton business district
     '08m_bld_south.js',    # south city and the Hill
     '08n_bld_north.js',    # north city and Midtown / the Central West End
@@ -77,9 +79,11 @@ ORDER = [
     '08d_render.js',  # camera, lighting, drawing every frame, world overlays
     '08y_people.js',  # people: the figure, its shader, drawing everyone
     '08u_fighter_render.js',  # drawing the F/A-18, its stores, afterburner, weapons in flight and the cockpit
+    '08ua_gunship_render.js', # drawing the AC-130J, its stores and its rounds, shells and missiles in flight
     '08v_tank.js',            # the cheat tank: the M1A2 Abrams model, its turret, gun and track animation (STL_M1)
     '09_hud.js',      # HUD, city map, touch controls
     '09b_fighter_hud.js',     # the F/A-18's head-up display and its chase-view cards
+    '09ba_gunship_hud.js',    # the AC-130J gunner's sensor screen and its cards
     '09c_nav.js',             # navigation: routes set on the city map, blue arrows on the road (NAV)
     '09d_badges.js',          # badges: thirty-odd things to do, each paying a reward once, and the Badges page (BADGES)
     '09e_story.js',           # Story mode's machinery: subtitles, objectives, cutscenes, checkpoints, the cast, the flatbed (STORY)
