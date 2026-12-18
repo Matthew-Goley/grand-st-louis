@@ -395,7 +395,8 @@ input[type=range]{width:min(200px,45vw);accent-color:var(--yellow);height:28px;c
       <div class="k"><kbd>Right click</kbd> Aim closer (Mouse aiming)</div>
       <div class="k"><kbd>K</kbd> <kbd>L</kbd> Switch target</div>
       <div class="k"><kbd>Q</kbd> Switch weapon</div>
-      <div class="k"><kbd>1</kbd> to <kbd>9</kbd> Pick a gun</div>
+      <div class="k"><kbd>1</kbd> to <kbd>9</kbd> Pick a gun (<kbd>0</kbd> the C4)</div>
+      <div class="k"><kbd>X</kbd> Set off your C4</div>
       <div class="k"><kbd>B</kbd> Gun store</div>
       <div class="k"><kbd>M</kbd> City map (click a spot for a route)</div>
       <div class="k"><kbd>N</kbd> End the route</div>
@@ -608,7 +609,7 @@ const SAVE_KEY = 'port-halcyon-save-v1';
 // GUN_SLOTS is how many guns WEAPONS lists (06b_combat.js); save.ammo has one count per gun and
 // save.guns has one bit per gun the player owns
 // Fists are slot 0; saves from before they were added (no `fists` field) are moved up one slot when loaded.
-const GUN_SLOTS = 10;
+const GUN_SLOTS = 11;
 // the map's version: raise it when a change to the map should show the tips again (a save from another version
 // clears its old stunt jumps, which are gone now, and its tips)
 const MAP_V = 18;
@@ -7735,6 +7736,9 @@ const WEAPONS = [
     stats: [5, 1, 5], desc: 'One beam straight through every car and person in a line' },
   { name: 'Golden Gun', rate: 60, dmg: 1e9, pierce: true, spread: 0.02, range: 650, pellets: 1, snd: 7, endless: true, cheat: true,
     glyph: 'golden', len: 10, col: '#ffd23f', tc: '#ffd23f', tw: 2.2, flash: 9, stats: [5, 5, 5], desc: 'A cheat: type g u n' },
+  // C4 (06f_c4.js): thrown, not fired; it sticks where it lands and X sets off every charge (key 0 picks it)
+  { name: 'C4', rate: 1.8, dmg: 260, spread: 0, range: 300, pellets: 1, pickup: 5, max: 20, snd: 10, price: 2400, ammoPrice: 350, c4: true,
+    glyph: 'c4', len: 4.5, gw: 2.6, col: '#5c6240', tc: '#c9b98a', noCase: true, stats: [5, 1, 2], desc: 'Throw it and it sticks, to a car too. Press X to set every charge off' },
 ];
 // the tank's 120 mm gun: fires whenever you shoot from inside the tank, whatever gun you hold, and never runs out.
 // Its shell flies straight from the muzzle along the gun at speed (units a second) until it hits something or
@@ -8148,6 +8152,7 @@ function updateWeapons(dt) {
   for (let k = tracers.length - 1; k >= 0; k--) { tracers[k].t -= dt; if (tracers[k].t <= 0) tracers.splice(k, 1); }
   for (let k = cashPops.length - 1; k >= 0; k--) { cashPops[k].t -= dt; if (cashPops[k].t <= 0) cashPops.splice(k, 1); }
   updateGrenades(dt);
+  c4Update(dt); // (C4 in flight, stuck on cars, going off: 06f_c4.js)
   fjProjectiles(dt); // the fighter's rounds, rockets, bombs and missiles in flight
   gsProjectiles(dt); // the gunship's (06e_gunship.js)
   // the minigun winds up while the trigger is held and winds down when it is let go
@@ -8177,6 +8182,8 @@ function fireOnce(w, i) {
   lock.lookT = 0; // (the camera stops turning to the target picked with K or L once you shoot)
   INT.check();
   if (w.melee) { punch(w); return; }
+  // (C4 is thrown, 06f_c4.js; not indoors, and a throw that is refused gives the charge back)
+  if (w.c4) { if (INT.on || !c4Throw(w)) { save.ammo[i]++; if (INT.on) toastOnce('Not in here', 2); } player.aimT = 0.8; return; }
   if (INT.on) { INT.fire(w); player.aimT = 0.8; return; } // (indoors: at the rooms' things, 08df_apartment.js)
   if (w === TANK_GUN) { if (game.time - shotCrimeT > 1.5) { shotCrimeT = game.time; crime('shots'); } tankFire(player.car); return; }
   // from a car, on foot, or from the plane's nose (up in the air the shots pass over the buildings below)
@@ -10112,6 +10119,178 @@ function gsMapDraw(P, s) {
   ctx.beginPath(); ctx.arc(cx, cy, 5, 0, TAU); ctx.stroke();
   ctx.restore();
 }
+// ---------- C4: charges you throw, that stick where they land, and go off when you press X ----------
+// C4 is weapon 11 (WEAPONS[10] in 06b_combat.js, key 0, or Q). J (or the left button with mouse aiming) throws one
+// charge: it arcs through the air (real 3D, falling under C4G) toward the locked target or the way you face, and
+// sticks to the first thing it meets: a car (it rides along with it, at the spot it hit, C4.stick), a wall (it
+// drops down the wall) or the ground, a roof or a deck. Up to C4.MAX charges wait at once, each with a red light
+// blinking on its detonator. X sets every one of them off, one after another a moment apart (C4.GAP), from any
+// distance; each is a big blast (fjBlast: cars, people, the helicopter and planes too). Nothing is saved: the
+// charges are gone when the page reloads. Online, the blasts reach everyone (blast's own message); the charges
+// themselves are only drawn on the thrower's game.
+const C4 = { list: [], MAX: 10, GAP: 0.09, R: 130, DMG: 260, SPEED: 330, armed: false };
+const C4G = 520; // (how fast a thrown charge falls, units a second each second)
+// throwing one, from fireOnce: from your hand (or a car's window) toward the target
+function c4Throw(w) {
+  if (C4.list.length >= C4.MAX) { toastOnce('That is ' + C4.MAX + ' charges set. Press X to set them off', 3); return false; }
+  const c = player.car, pl = player.plane;
+  const ox = pl ? pl.x : c ? c.x : player.x, oy = pl ? pl.y : c ? c.y : player.y, z0 = shotZ();
+  let ang = MOUSE.active() && !pl ? camYaw() : pl ? pl.a : c ? c.a : player.dir, dist = 150, tz = null;
+  if (lock.t && !planeUp(lock.t) && lock.t !== heli) {
+    const [tx, ty] = lockPos(lock.t);
+    ang = Math.atan2(ty - oy, tx - ox); dist = Math.min(w.range, Math.hypot(tx - ox, ty - oy));
+    tz = bodyZ(lock.t) + (lock.t.len ? 8 : 4); // (a car: about its middle, so it sticks to the door; a person: at their feet)
+  }
+  if (!c && !pl) { player.dir = ang; player.punchT = 0.22; } // (the throwing arm: the punch's swing)
+  const off = pl ? 30 : c ? Math.max(c.wid * 0.62, 12) : 6, sx = ox + Math.cos(ang) * off, sy = oy + Math.sin(ang) * off;
+  dist = Math.max(20, dist - off);
+  if (tz === null) tz = groundAt(sx + Math.cos(ang) * dist, sy + Math.sin(ang) * dist, z0 + 4);
+  // (a lob that gets there in T seconds: the time grows with the distance, so a far throw goes higher)
+  const T = clamp(dist / C4.SPEED, 0.22, 0.85);
+  const k = {
+    x: sx, y: sy, z: z0, vx: Math.cos(ang) * dist / T + (pl ? pl.vx || 0 : c ? c.vx : 0), vy: Math.sin(ang) * dist / T + (pl ? pl.vy || 0 : c ? c.vy : 0),
+    vz: (tz - z0) / T + 0.5 * C4G * T, fly: true, t: 0, a: ang + rr(-0.4, 0.4), car: null, from: c, fuse: -1, blink: rr(0, 1),
+  };
+  if (pl) k.vz = (pl.vz || 0) - 20; // (from a plane it just drops)
+  C4.list.push(k);
+  sfxShot(10, sx, sy);
+  if (!C4.armed) { C4.armed = true; toastOnce('C4 set. Press X to set it off', 4); }
+  return true;
+}
+// is this car still in the world (ours or another player's)?
+const c4CarHere = c => game.cars.includes(c) || (NET.on && SYNC.cars.includes(c));
+// the car a charge in flight at (x, y, z) runs into, and where on it
+function c4HitCar(k, x, y, z) {
+  for (const c of carsAll()) {
+    if (c === k.from && k.t < 0.5) continue; // (not the car it was thrown from, as it leaves the window)
+    const dx = x - c.x, dy = y - c.y;
+    if (dx * dx + dy * dy > (c.len + 10) * (c.len + 10)) continue;
+    const ca = Math.cos(c.a), sa = Math.sin(c.a), lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+    const top = (C3[c.type] ? C3[c.type][1] : 14) + 1;
+    if (Math.abs(lx) < c.len / 2 + 1 && Math.abs(ly) < c.wid / 2 + 1 && z > c.z - 1 && z < c.z + top) {
+      // (stuck on the outside: pushed out to the nearer of the car's sides, ends or roof)
+      const ex = c.len / 2 - Math.abs(lx), ey = c.wid / 2 - Math.abs(ly), ez = c.z + top - 1 - z;
+      let px = lx, py = ly, pz = z - c.z, face = 0;
+      if (ez < ex && ez < ey) { pz = top - 1; face = 2; }
+      else if (ex < ey) { px = Math.sign(lx) * (c.len / 2); face = 0; }
+      else { py = Math.sign(ly) * (c.wid / 2); face = 1; }
+      return { c, lx: px, ly: py, lz: clamp(pz, 2, top - 1), face };
+    }
+  }
+  return null;
+}
+// a charge's place while it rides on a car
+function c4Ride(k) {
+  const c = k.car, ca = Math.cos(c.a), sa = Math.sin(c.a);
+  k.x = c.x + k.lx * ca - k.ly * sa; k.y = c.y + k.lx * sa + k.ly * ca; k.z = c.z + k.lz;
+}
+function c4Update(dt) {
+  for (let i = C4.list.length - 1; i >= 0; i--) {
+    const k = C4.list[i];
+    k.blink += dt;
+    if (k.fuse >= 0) {
+      k.fuse -= dt;
+      if (k.car && c4CarHere(k.car)) c4Ride(k);
+      if (k.fuse < 0) { C4.list.splice(i, 1); c4Boom(k); }
+      continue;
+    }
+    if (k.car) {
+      if (c4CarHere(k.car)) { c4Ride(k); continue; }
+      k.car = null; k.fly = true; k.vx = k.vy = 0; k.vz = 0; // (the car was towed or put away: the charge falls off)
+    }
+    if (!k.fly) continue;
+    // in flight: small steps, so a fast throw cannot pass through a car's door
+    const n = Math.max(1, Math.ceil(dt / (1 / 120)));
+    for (let s = 0; s < n && k.fly; s++) {
+      const h = dt / n;
+      k.t += h; k.vz -= C4G * h;
+      const nx = k.x + k.vx * h, ny = k.y + k.vy * h, nz = k.z + k.vz * h;
+      const hit = c4HitCar(k, nx, ny, nz);
+      if (hit) { k.fly = false; k.car = hit.c; k.lx = hit.lx; k.ly = hit.ly; k.lz = hit.lz; k.face = hit.face; c4Ride(k); sfxPing(k.x, k.y); break; }
+      // (a wall or a building's side: it stops dead and slides down it)
+      if (tileAt(nx, ny) === SOLID && nz < (world.hgt[Math.floor(ny / T) * MAP + Math.floor(nx / T)] || 30)) { k.vx = k.vy = 0; k.z = nz; continue; }
+      const g = groundAt(nx, ny, Math.max(k.z, nz) + 4);
+      if (nz <= g) { k.x = nx; k.y = ny; k.z = g + 0.2; k.fly = false; k.vx = k.vy = k.vz = 0; break; }
+      k.x = nx; k.y = ny; k.z = nz;
+      if (k.t > 6) { k.z = groundAt(k.x, k.y, k.z + 4) + 0.2; k.fly = false; }
+    }
+  }
+}
+// X: every charge goes off, one after another
+function c4Detonate() {
+  if (!C4.list.length) { toastOnce(hasGun(10) ? 'No C4 set. Throw some with the C4 first' : 'You have no C4 set', 2); return; }
+  if (C4.list.some(k => k.fuse >= 0)) return; // (already going off)
+  sfxC4Beep();
+  C4.list.forEach((k, n) => { k.fuse = 0.18 + n * C4.GAP; });
+}
+function c4Boom(k) {
+  if (game.time - shotCrimeT > 1.5) { shotCrimeT = game.time; crime('shots'); }
+  // (a car with a charge on it blows up there and then, whatever its health: not the tank, which only takes the blast)
+  if (k.car && !k.car.dead && c4CarHere(k.car) && !k.car.spec.tracked) explode(k.car);
+  fjBlast(k.x, k.y, k.z, { R: C4.R, dmg: C4.DMG, size: 1.9 });
+  addShake(clamp(9 - Math.hypot(k.x - PP.x, k.y - PP.y) / 120, 0, 9));
+}
+function c4Clear() { C4.list.length = 0; }
+
+// ---------- the charge's model: two putty-coloured blocks in olive wrappers, taped together, a detonator on top ----------
+// (in game units, about 10 to a metre, drawn a little bigger than real so it shows from the chase camera: x along it,
+// y up, z across, the bottom at y = 0)
+function buildC4Mesh() {
+  const mb = new MeshB(1200);
+  const PUT = [204, 192, 150], WRAP = [92, 98, 64], TAPE = [58, 60, 62], BOX = [30, 32, 34], RED = [200, 40, 34], BLU = [40, 80, 190], SIL = [176, 180, 184];
+  // the two blocks, each in its olive wrapper with the putty showing at its ends
+  for (const s of [-1, 1]) {
+    const z0 = s < 0 ? -1.35 : 0.06, z1 = s < 0 ? -0.06 : 1.35;
+    mb.box(-2.0, 0, z0, 2.0, 1.15, z1, [WRAP, WRAP, WRAP], 0);
+    mb.box(-2.15, 0.08, z0 + 0.08, -2.0, 1.07, z1 - 0.08, PUT, 0);
+    mb.box(2.0, 0.08, z0 + 0.08, 2.15, 1.07, z1 - 0.08, PUT, 0);
+    // (a pale label stencilled on the top of each)
+    mb.box(-1.2, 1.15, z0 + 0.25, 0.4, 1.17, z1 - 0.25, [[170, 168, 130], WRAP], 0);
+  }
+  // two bands of tape round both
+  for (const x of [-1.45, 1.05]) mb.box(x, -0.04, -1.41, x + 0.42, 1.21, 1.41, TAPE, 0);
+  // the detonator: a black box with a silver cap on top, its blasting cap pushed into the near block
+  mb.box(0.55, 1.21, -0.55, 1.75, 1.75, 0.55, BOX, 0);
+  mb.box(0.75, 1.75, -0.35, 1.35, 1.82, 0.35, [60, 64, 70], 0);
+  mb.cyl(1.55, 1.35, -0.75, 0.12, 0.25, 'z', 6, SIL, 0, true);
+  // two wires looping from the detonator down into the blocks
+  mb.box(-0.35, 1.18, -0.75, 0.55, 1.3, -0.62, RED, 0); mb.box(-0.47, 0.9, -0.75, -0.35, 1.3, -0.62, RED, 0);
+  mb.box(-0.35, 1.18, 0.62, 0.55, 1.3, 0.75, BLU, 0); mb.box(-0.47, 0.9, 0.62, -0.35, 1.3, 0.75, BLU, 0);
+  // the receiver's little antenna, and the light's lens (its blink is a glow drawn over it)
+  mb.cyl(1.55, 1.75, 0.3, 0.07, 1.6, 'y', 5, BOX, 0, true);
+  mb.box(0.62, 1.5, -0.4, 0.66, 1.66, -0.2, RED, 0);
+  return mb.upload();
+}
+const _c4M = new Float32Array(16), _c4S = new Float32Array(16), _c4O = new Float32Array(16);
+// drawn with the vehicles (renderMain); each one's light blinks, faster once it is about to go off
+function drawC4(M) {
+  if (!C4.list.length) return;
+  if (!MESH.c4) MESH.c4 = buildC4Mesh();
+  const u = M.u, E = cam3.eye, far = Math.min(cam3.fogE + 200, 2600);
+  gl.uniform1f(u.uWreck, 0); gl.uniform1f(u.uRotor, 0); gl.uniform1f(u.uDmg, 0);
+  for (const k of C4.list) {
+    const dx = k.x - E[0], dz = k.y - E[2];
+    if (dx * dx + dz * dz > far * far) continue;
+    // (on a car it lies flat on the roof or stands up against a side or an end; anywhere else it lies flat)
+    let yaw = k.a, pitch = 0, roll = 0;
+    if (k.car) {
+      yaw = k.car.a + (k.face === 1 ? 0 : k.face === 0 ? Math.PI / 2 : 0);
+      if (k.face === 1) roll = Math.sign(k.ly) * Math.PI / 2;
+      else if (k.face === 0) roll = Math.sign(k.lx) * -Math.PI / 2;
+    } else if (k.fly) { pitch = Math.sin(k.t * 9) * 1.2; roll = k.t * 7; }
+    M4.model(_c4M, k.x, k.z, k.y, yaw, pitch, roll);
+    _c4S.fill(0); _c4S[0] = _c4S[5] = _c4S[10] = 1.25; _c4S[15] = 1; M4.mul(_c4O, _c4M, _c4S);
+    gl.uniformMatrix4fv(u.uModel, false, _c4O);
+    gl.bindVertexArray(MESH.c4.vao); gl.drawElements(gl.TRIANGLES, MESH.c4.count, gl.UNSIGNED_INT, 0);
+    const rate = k.fuse >= 0 ? 12 : 1.6, on = (k.blink * rate) % 1 < 0.35;
+    if (on && R3.sd) {
+      // (the light: near the detonator's corner, wherever the charge is turned)
+      const lp = [0.64 * 1.25, 1.62 * 1.25, -0.3 * 1.25], m = _c4O;
+      const wx = m[0] * lp[0] + m[4] * lp[1] + m[8] * lp[2] + m[12], wy = m[1] * lp[0] + m[5] * lp[1] + m[9] * lp[2] + m[13], wz = m[2] * lp[0] + m[6] * lp[1] + m[10] * lp[2] + m[14];
+      R3.sd.add(0, wx, wy, wz, 0, 0, 0, 0, 3.2, 3.2, 1, 0.12, 0.08, 1, UV.flare);
+    }
+  }
+}
 // ---------- procedural audio ----------
 const audio = { ctx: null, ready: false, gear: 1, shift: 0, hornWas: false };
 function initAudio() {
@@ -10230,11 +10409,14 @@ function sfxShot(kind, x, y) {
   // the tank's 120 mm gun: a sharp crack, then a deep boom that rolls away
   else if (kind === 9) { noiseBurst(t, 0.12, 5000, 900, 0.7 * v); noiseBurst(t + 0.02, 1.1, 1400, 50, 0.95 * v); tone(t, 90, 26, 0.8, 0.85 * v); tone(t + 0.05, 55, 22, 1.2, 0.5 * v); }
   else if (kind === 1) { noiseBurst(t, 0.07, 3400, 800, 0.28 * v, 'bandpass'); tone(t, 170, 80, 0.05, 0.16 * v); }
+  else if (kind === 10) { noiseBurst(t, 0.18, 1400, 500, 0.12 * v, 'bandpass'); tone(t + 0.02, 2200, 2200, 0.04, 0.05 * v, 'square'); } // C4: a whoosh as it is thrown and the detonator's chirp
   else { noiseBurst(t, 0.13, 3000, 450, 0.4 * v); tone(t, 190, 60, 0.08, 0.3 * v); }
 }
 function sfxPing(x, y) { if (!audio.ready) return; const v = vol3d(x, y); if (v > 0.02) tone(audio.ctx.currentTime, rr(1500, 2300), 900, 0.09, 0.07 * v, 'triangle'); }
 function sfxPickup() { if (!audio.ready) return; const t = audio.ctx.currentTime; [660, 880, 1320].forEach((f, k) => tone(t + k * 0.06, f, f, 0.12, 0.1, 'square')); }
 function sfxLock() { if (audio.ready) tone(audio.ctx.currentTime, 1500, 1900, 0.05, 0.05, 'square'); }
+// the C4 detonator: two quick beeps as you press it
+function sfxC4Beep() { if (!audio.ready) return; const t = audio.ctx.currentTime; tone(t, 2600, 2600, 0.05, 0.09, 'square'); tone(t + 0.09, 3200, 3200, 0.06, 0.09, 'square'); }
 function sfxEmpty() { if (audio.ready) noiseBurst(audio.ctx.currentTime, 0.03, 4000, 2500, 0.07, 'highpass'); }
 
 // ---------- radio: generated music, never the same twice ----------
@@ -48294,7 +48476,7 @@ function renderMain() {
   gl.uniform1f(M.u.uNkMode, 4);
   OWN.draw(M); // (the car stores and the apartment tower, inside and out: 08dc_own.js)
   gl.uniform1f(M.u.uNkMode, 0);
-  drawCars(M); STORY.draw(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawGunships(M); drawChute(M); drawRings(M); drawHeli(M);
+  drawCars(M); STORY.draw(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawGunships(M); drawC4(M); drawChute(M); drawRings(M); drawHeli(M);
   // (trees and lamps stop at 4500 when the fighter's view reaches much further: there would be far too many)
   setCommon(R3.prog.meshI); gl.uniform1f(R3.prog.meshI.u.uNkMode, 3);
   drawProps(FR, C.eye[0], C.eye[2], fjIn() ? Math.min(C.fogE, 4500) : C.fogE, C.mode !== 'top' && game.state !== 'title' ? 26 : 0, R3.prog.meshI.u);
@@ -50023,6 +50205,7 @@ function drawPickupGlyph(type, x, y, s, col) {
   else if (type === 'zapper') { ctx.fillRect(-7, -2.5, 9, 5); ctx.fillRect(-6, 2.5, 3.4, 4.5); ctx.beginPath(); ctx.moveTo(3, -5); ctx.lineTo(9, -1); ctx.lineTo(5.5, 0); ctx.lineTo(9, 5); ctx.lineTo(3, 1); ctx.lineTo(6, 0); ctx.closePath(); ctx.fill(); }
   else if (type === 'minigun') { for (const oy of [-3.6, -1.2, 1.2]) ctx.fillRect(-3, oy, 12, 1.8); ctx.fillRect(-9, -4.5, 7, 7.5); ctx.fillRect(-7, 3, 3, 4); }
   else if (type === 'launcher') { ctx.fillRect(-9, -3.5, 17, 6); ctx.fillRect(-4, 2.5, 3, 4.5); ctx.beginPath(); ctx.arc(8, -0.5, 3.4, 0, TAU); ctx.fill(); }
+  else if (type === 'c4') { ctx.fillRect(-8, -1, 16, 6); ctx.fillRect(1, -4.5, 5, 3.5); ctx.fillRect(4.5, -8, 1, 4); }
   else if (type === 'rail') { ctx.fillRect(-10, -1.5, 20, 3); ctx.fillRect(-10, -4, 9, 2); ctx.fillRect(-10, 1.5, 4, 5); ctx.fillRect(4, -3.5, 2, 7); }
   else { ctx.fillRect(-5, -3.5, 10, 4); ctx.fillRect(-5, 0.5, 3.6, 5.5); }
   ctx.restore();
@@ -50106,6 +50289,12 @@ function drawGunProfile(type, x, y, s) {
     R(-10, -24, 22, 8, 2, G); dot(10, -20, 2.2, W); L(-6, -16, -6, -14); L(8, -16, 8, -14);
     P([8, 4, 17, 4, 15, 21, 6, 21], G); P([-17, 4, -6, 4, -9, 27, -20, 27], G); R(-42, 4, 15, 6, 2, G);
     guard(-2, 7, 5); trig(0, 6); L(-57, -5, 36, -5);
+  } else if (type === 'c4') {
+    // two blocks taped together, the detonator on top with its antenna and the wires down into the blocks
+    R(-46, -6, 92, 15, 3, W); R(-46, 11, 92, 15, 3, W);
+    R(8, -19, 26, 13, 3, W); R(28, -40, 3, 22, 1, W);
+    ctx.strokeStyle = W; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(8, -14); ctx.quadraticCurveTo(-6, -18, -12, -7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(8, -10); ctx.quadraticCurveTo(-14, -14, -24, -7); ctx.stroke();
   } else if (type === 'rail') {
     P([-61, -10, -34, -10, -34, 6, -56, 11, -61, 4], W); R(-52, -6, 12, 6, 3, S);
     R(-35, -15, 66, 19, 4, W); for (let k = 0; k < 5; k++) { R(-27 + k * 11, -19, 6, 27, 2, S); L(-24 + k * 11, -17, -24 + k * 11, 6); }
@@ -50365,7 +50554,7 @@ function drawDistrict(L) {
   ctx.fillStyle = UI.accent; rrect(ctx, x + 2, y + 10, tw * ease(clamp((age - 0.2) / 0.6, 0, 1)), 5, 2.5); ctx.fill();
   ctx.restore();
 }
-function weaponText() { if (inTank()) return [TANK_GUN.name, '\u221e']; const i = player.weapon, a = ammoOf(i); return [WEAPONS[i].name, a === Infinity ? '\u221e' : String(a)]; }
+function weaponText() { if (inTank()) return [TANK_GUN.name, '\u221e']; const i = player.weapon, a = ammoOf(i), n = WEAPONS[i].c4 ? C4.list.length : 0; return [WEAPONS[i].name + (n ? ' (' + n + ' set)' : ''), a === Infinity ? '\u221e' : String(a)]; }
 // the weapon card: a side view of the gun in your hand, its name and number key, and the ammo, large
 function drawWeaponCard(x, y) {
   const w = inTank() ? TANK_GUN : WEAPONS[player.weapon], [nm, am] = weaponText();
@@ -55528,6 +55717,7 @@ function handleEdges() {
   // (indoors, E uses the thing in front of you)
   if (has('KeyE') || has('KeyF') || has('Enter')) { const d = DOORS.near(); if (d) d.act(); else if (INT.on) INT.use(); else toggleVehicle(); }
   if (has('KeyR')) { if (player.car) radioNext(); else toastOnce('Get in a car to use the radio', 3); }
+  if (has('KeyX') && !fjIn() && !gsIn()) c4Detonate(); // (sets off every C4 charge you have thrown, 06f_c4.js)
   if (has('KeyN') && NAV.on) NAV.end(); // (end the route)
   if (has('KeyG')) {
     // G twice goes home to St. Charles
@@ -55540,7 +55730,10 @@ function handleEdges() {
   if (has('KeyL')) cycleTarget(-1);
   // (in the fighter, 1 to 4 pick its gun, rockets, bombs and missiles)
   if (fjIn()) { for (let i = 0; i < FJ_W.length; i++) if (has('Digit' + (i + 1)) || has('Numpad' + (i + 1))) fjSelect(i); }
-  else for (let i = 0; i < WEAPONS.length && i < 9; i++) if (has('Digit' + (i + 1)) || has('Numpad' + (i + 1))) selectWeapon(i);
+  else if (!gsIn()) {
+    for (let i = 0; i < WEAPONS.length && i < 9; i++) if (has('Digit' + (i + 1)) || has('Numpad' + (i + 1))) selectWeapon(i);
+    if (has('Digit0') || has('Numpad0')) selectWeapon(10); // (0: the C4)
+  }
 }
 
 // ---------- simulation ----------
@@ -56037,7 +56230,7 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { audio, ENGINE_WORKLET, ENGINE_PROFILES, ENGINE_VOL, engineProfile, CAR_PIPES, NKCAM, garageFee, shotAtMe, SHOT, NET, SYNC, FB, carsAll, pedsAll, persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, CAM_MODES, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { audio, ENGINE_WORKLET, ENGINE_PROFILES, ENGINE_VOL, engineProfile, CAR_PIPES, NKCAM, garageFee, shotAtMe, SHOT, NET, SYNC, FB, carsAll, pedsAll, persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, C4, c4Throw, c4Detonate, c4Clear, weaponText, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, CAM_MODES, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

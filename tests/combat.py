@@ -147,7 +147,7 @@ with sync_playwright() as p:
     page.keyboard.press('b'); page.wait_for_timeout(200)
     check(ev("() => __ph.game.state === 'guns' && document.getElementById('guns').classList.contains('on')"), 'B opens the gun store')
     n = ev("() => document.querySelectorAll('#gitems .item').length")
-    check(n == 7, 'the store lists seven guns (%d)' % n)
+    check(n == 8, 'the store lists seven guns and the C4 (%d)' % n)
     page.keyboard.press('3'); page.wait_for_timeout(150)
     r = ev("() => ({ own: __ph.hasGun(4), ammo: __ph.save.ammo[4], cash: __ph.save.cash, w: __ph.player.weapon })")
     check(r['own'] and r['ammo'] == 24 and r['cash'] == 4350 and r['w'] == 4, 'number key 3 buys the Hand Cannon and puts it in hand (%s)' % r)

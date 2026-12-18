@@ -116,11 +116,14 @@ function sfxShot(kind, x, y) {
   // the tank's 120 mm gun: a sharp crack, then a deep boom that rolls away
   else if (kind === 9) { noiseBurst(t, 0.12, 5000, 900, 0.7 * v); noiseBurst(t + 0.02, 1.1, 1400, 50, 0.95 * v); tone(t, 90, 26, 0.8, 0.85 * v); tone(t + 0.05, 55, 22, 1.2, 0.5 * v); }
   else if (kind === 1) { noiseBurst(t, 0.07, 3400, 800, 0.28 * v, 'bandpass'); tone(t, 170, 80, 0.05, 0.16 * v); }
+  else if (kind === 10) { noiseBurst(t, 0.18, 1400, 500, 0.12 * v, 'bandpass'); tone(t + 0.02, 2200, 2200, 0.04, 0.05 * v, 'square'); } // C4: a whoosh as it is thrown and the detonator's chirp
   else { noiseBurst(t, 0.13, 3000, 450, 0.4 * v); tone(t, 190, 60, 0.08, 0.3 * v); }
 }
 function sfxPing(x, y) { if (!audio.ready) return; const v = vol3d(x, y); if (v > 0.02) tone(audio.ctx.currentTime, rr(1500, 2300), 900, 0.09, 0.07 * v, 'triangle'); }
 function sfxPickup() { if (!audio.ready) return; const t = audio.ctx.currentTime; [660, 880, 1320].forEach((f, k) => tone(t + k * 0.06, f, f, 0.12, 0.1, 'square')); }
 function sfxLock() { if (audio.ready) tone(audio.ctx.currentTime, 1500, 1900, 0.05, 0.05, 'square'); }
+// the C4 detonator: two quick beeps as you press it
+function sfxC4Beep() { if (!audio.ready) return; const t = audio.ctx.currentTime; tone(t, 2600, 2600, 0.05, 0.09, 'square'); tone(t + 0.09, 3200, 3200, 0.06, 0.09, 'square'); }
 function sfxEmpty() { if (audio.ready) noiseBurst(audio.ctx.currentTime, 0.03, 4000, 2500, 0.07, 'highpass'); }
 
 // ---------- radio: generated music, never the same twice ----------

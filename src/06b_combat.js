@@ -93,6 +93,9 @@ const WEAPONS = [
     stats: [5, 1, 5], desc: 'One beam straight through every car and person in a line' },
   { name: 'Golden Gun', rate: 60, dmg: 1e9, pierce: true, spread: 0.02, range: 650, pellets: 1, snd: 7, endless: true, cheat: true,
     glyph: 'golden', len: 10, col: '#ffd23f', tc: '#ffd23f', tw: 2.2, flash: 9, stats: [5, 5, 5], desc: 'A cheat: type g u n' },
+  // C4 (06f_c4.js): thrown, not fired; it sticks where it lands and X sets off every charge (key 0 picks it)
+  { name: 'C4', rate: 1.8, dmg: 260, spread: 0, range: 300, pellets: 1, pickup: 5, max: 20, snd: 10, price: 2400, ammoPrice: 350, c4: true,
+    glyph: 'c4', len: 4.5, gw: 2.6, col: '#5c6240', tc: '#c9b98a', noCase: true, stats: [5, 1, 2], desc: 'Throw it and it sticks, to a car too. Press X to set every charge off' },
 ];
 // the tank's 120 mm gun: fires whenever you shoot from inside the tank, whatever gun you hold, and never runs out.
 // Its shell flies straight from the muzzle along the gun at speed (units a second) until it hits something or
@@ -506,6 +509,7 @@ function updateWeapons(dt) {
   for (let k = tracers.length - 1; k >= 0; k--) { tracers[k].t -= dt; if (tracers[k].t <= 0) tracers.splice(k, 1); }
   for (let k = cashPops.length - 1; k >= 0; k--) { cashPops[k].t -= dt; if (cashPops[k].t <= 0) cashPops.splice(k, 1); }
   updateGrenades(dt);
+  c4Update(dt); // (C4 in flight, stuck on cars, going off: 06f_c4.js)
   fjProjectiles(dt); // the fighter's rounds, rockets, bombs and missiles in flight
   gsProjectiles(dt); // the gunship's (06e_gunship.js)
   // the minigun winds up while the trigger is held and winds down when it is let go
@@ -535,6 +539,8 @@ function fireOnce(w, i) {
   lock.lookT = 0; // (the camera stops turning to the target picked with K or L once you shoot)
   INT.check();
   if (w.melee) { punch(w); return; }
+  // (C4 is thrown, 06f_c4.js; not indoors, and a throw that is refused gives the charge back)
+  if (w.c4) { if (INT.on || !c4Throw(w)) { save.ammo[i]++; if (INT.on) toastOnce('Not in here', 2); } player.aimT = 0.8; return; }
   if (INT.on) { INT.fire(w); player.aimT = 0.8; return; } // (indoors: at the rooms' things, 08df_apartment.js)
   if (w === TANK_GUN) { if (game.time - shotCrimeT > 1.5) { shotCrimeT = game.time; crime('shots'); } tankFire(player.car); return; }
   // from a car, on foot, or from the plane's nose (up in the air the shots pass over the buildings below)

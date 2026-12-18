@@ -1009,7 +1009,7 @@ function renderMain() {
   gl.uniform1f(M.u.uNkMode, 4);
   OWN.draw(M); // (the car stores and the apartment tower, inside and out: 08dc_own.js)
   gl.uniform1f(M.u.uNkMode, 0);
-  drawCars(M); STORY.draw(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawGunships(M); drawChute(M); drawRings(M); drawHeli(M);
+  drawCars(M); STORY.draw(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawGunships(M); drawC4(M); drawChute(M); drawRings(M); drawHeli(M);
   // (trees and lamps stop at 4500 when the fighter's view reaches much further: there would be far too many)
   setCommon(R3.prog.meshI); gl.uniform1f(R3.prog.meshI.u.uNkMode, 3);
   drawProps(FR, C.eye[0], C.eye[2], fjIn() ? Math.min(C.fogE, 4500) : C.fogE, C.mode !== 'top' && game.state !== 'title' ? 26 : 0, R3.prog.meshI.u);

@@ -31,6 +31,7 @@ ORDER = [
     '06c_fx.js',           # explosions and impacts: fxBoom, fxImpact
     '06d_fighter.js',      # the F/A-18: flight model, weapons, rearming, its sounds and cameras
     '06e_gunship.js',      # the AC-130J gunship: flight, the orbit autopilot, the gunner's sensor, weapons, sounds (GS)
+    '06f_c4.js',           # C4: thrown charges that stick, and X to set them off (C4)
     '07_audio.js',    # sound effects and car radio, all generated in code
     '07b_engine.js',  # the engines' sound: firing pulses through exhaust pipes, an AudioWorklet
     '08a_surf.js',    # building materials painted by the shader (GLSL_SURF): brick, stone, concrete, roofs, weathering

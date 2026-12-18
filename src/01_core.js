@@ -77,7 +77,7 @@ const SAVE_KEY = 'port-halcyon-save-v1';
 // GUN_SLOTS is how many guns WEAPONS lists (06b_combat.js); save.ammo has one count per gun and
 // save.guns has one bit per gun the player owns
 // Fists are slot 0; saves from before they were added (no `fists` field) are moved up one slot when loaded.
-const GUN_SLOTS = 10;
+const GUN_SLOTS = 11;
 // the map's version: raise it when a change to the map should show the tips again (a save from another version
 // clears its old stunt jumps, which are gone now, and its tips)
 const MAP_V = 18;

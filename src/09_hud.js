@@ -10,6 +10,7 @@ function drawPickupGlyph(type, x, y, s, col) {
   else if (type === 'zapper') { ctx.fillRect(-7, -2.5, 9, 5); ctx.fillRect(-6, 2.5, 3.4, 4.5); ctx.beginPath(); ctx.moveTo(3, -5); ctx.lineTo(9, -1); ctx.lineTo(5.5, 0); ctx.lineTo(9, 5); ctx.lineTo(3, 1); ctx.lineTo(6, 0); ctx.closePath(); ctx.fill(); }
   else if (type === 'minigun') { for (const oy of [-3.6, -1.2, 1.2]) ctx.fillRect(-3, oy, 12, 1.8); ctx.fillRect(-9, -4.5, 7, 7.5); ctx.fillRect(-7, 3, 3, 4); }
   else if (type === 'launcher') { ctx.fillRect(-9, -3.5, 17, 6); ctx.fillRect(-4, 2.5, 3, 4.5); ctx.beginPath(); ctx.arc(8, -0.5, 3.4, 0, TAU); ctx.fill(); }
+  else if (type === 'c4') { ctx.fillRect(-8, -1, 16, 6); ctx.fillRect(1, -4.5, 5, 3.5); ctx.fillRect(4.5, -8, 1, 4); }
   else if (type === 'rail') { ctx.fillRect(-10, -1.5, 20, 3); ctx.fillRect(-10, -4, 9, 2); ctx.fillRect(-10, 1.5, 4, 5); ctx.fillRect(4, -3.5, 2, 7); }
   else { ctx.fillRect(-5, -3.5, 10, 4); ctx.fillRect(-5, 0.5, 3.6, 5.5); }
   ctx.restore();
@@ -93,6 +94,12 @@ function drawGunProfile(type, x, y, s) {
     R(-10, -24, 22, 8, 2, G); dot(10, -20, 2.2, W); L(-6, -16, -6, -14); L(8, -16, 8, -14);
     P([8, 4, 17, 4, 15, 21, 6, 21], G); P([-17, 4, -6, 4, -9, 27, -20, 27], G); R(-42, 4, 15, 6, 2, G);
     guard(-2, 7, 5); trig(0, 6); L(-57, -5, 36, -5);
+  } else if (type === 'c4') {
+    // two blocks taped together, the detonator on top with its antenna and the wires down into the blocks
+    R(-46, -6, 92, 15, 3, W); R(-46, 11, 92, 15, 3, W);
+    R(8, -19, 26, 13, 3, W); R(28, -40, 3, 22, 1, W);
+    ctx.strokeStyle = W; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(8, -14); ctx.quadraticCurveTo(-6, -18, -12, -7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(8, -10); ctx.quadraticCurveTo(-14, -14, -24, -7); ctx.stroke();
   } else if (type === 'rail') {
     P([-61, -10, -34, -10, -34, 6, -56, 11, -61, 4], W); R(-52, -6, 12, 6, 3, S);
     R(-35, -15, 66, 19, 4, W); for (let k = 0; k < 5; k++) { R(-27 + k * 11, -19, 6, 27, 2, S); L(-24 + k * 11, -17, -24 + k * 11, 6); }
@@ -352,7 +359,7 @@ function drawDistrict(L) {
   ctx.fillStyle = UI.accent; rrect(ctx, x + 2, y + 10, tw * ease(clamp((age - 0.2) / 0.6, 0, 1)), 5, 2.5); ctx.fill();
   ctx.restore();
 }
-function weaponText() { if (inTank()) return [TANK_GUN.name, '\u221e']; const i = player.weapon, a = ammoOf(i); return [WEAPONS[i].name, a === Infinity ? '\u221e' : String(a)]; }
+function weaponText() { if (inTank()) return [TANK_GUN.name, '\u221e']; const i = player.weapon, a = ammoOf(i), n = WEAPONS[i].c4 ? C4.list.length : 0; return [WEAPONS[i].name + (n ? ' (' + n + ' set)' : ''), a === Infinity ? '\u221e' : String(a)]; }
 // the weapon card: a side view of the gun in your hand, its name and number key, and the ammo, large
 function drawWeaponCard(x, y) {
   const w = inTank() ? TANK_GUN : WEAPONS[player.weapon], [nm, am] = weaponText();
