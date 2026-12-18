@@ -342,157 +342,16 @@ function manageWorld(dt) {
   }
 }
 
-// ---------- jobs ----------
-const JOBS = {
-  courier: { col: '#ffd23f', name: 'Courier run', letter: 'C' },
-  fragile: { col: '#7fe3ff', name: 'Fragile cargo', letter: 'F' },
-  race: { col: '#ff8a3d', name: 'Street race', letter: 'R' },
-  getaway: { col: '#ff6b81', name: 'Getaway', letter: 'G' },
-};
-function spotNear(x, y, minD, maxD) {
-  const S = world.spots;
-  for (let k = 0; k < 90; k++) { const s = S[Math.floor(Math.random() * S.length)], d = Math.hypot(s[0] - x, s[1] - y); if (d >= minD && d <= maxD) return s; }
-  return S[Math.floor(Math.random() * S.length)];
-}
-function refillMarkers() {
-  if (game.mode === 'story') { game.markers.length = 0; return; } // (Story has no jobs: its missions are its work)
-  for (const type of Object.keys(JOBS)) {
-    if (game.markers.some(m => m.type === type) || (game.job && game.job.type === type)) continue;
-    let s = null;
-    for (let k = 0; k < 40; k++) { s = spotNear(PP.x, PP.y, 450, 2400); if (game.markers.every(m => Math.hypot(m.x - s[0], m.y - s[1]) > 650)) break; }
-    game.markers.push({ type, x: s[0], y: s[1] });
-  }
-}
-// a street race: seven checkpoints at junctions, found by wandering the road graph away from the start
-function raceRoute(x, y) {
-  const W = world, ok = e => e.kind !== 'carriage' && e.kind !== 'ramp';
-  let n = nearestNode(x, y, N => N.ends.some(id => ok(W.edges[id]))), prev = -1;
-  const cps = [];
-  for (let guard = 0; cps.length < 7 && guard < 400; guard++) {
-    const N = W.nodes[n], opts = N.ends.filter(id => id !== prev && ok(W.edges[id]));
-    const id = opts.length ? pick(opts) : prev;
-    if (id < 0) break;
-    const e = W.edges[id];
-    prev = id; n = e.a === n ? e.b : e.a;
-    const p = nodePos(n), last = cps[cps.length - 1];
-    if ((!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 360) && Math.hypot(p[0] - x, p[1] - y) > 200) cps.push(p);
-  }
-  return cps;
-}
-function checkMarkers() {
-  if (game.job || game.fade) return;
-  for (const m of game.markers) {
-    if (Math.hypot(m.x - PP.x, m.y - PP.y) > 48) continue;
-    if (!player.car) { toastOnce('Jobs need a vehicle', 4); return; }
-    if (player.car.speed > 280) return;
-    if (heatLevel() >= 1) { toastOnce('Lose the police before taking a job', 4); return; }
-    startJob(m);
-    return;
-  }
-}
-function startJob(m) {
-  game.markers.splice(game.markers.indexOf(m), 1);
-  const J = { type: m.type, stage: 0 }, info = JOBS[m.type];
-  if (m.type === 'courier' || m.type === 'fragile') {
-    const s = spotNear(PP.x, PP.y, 1500, 3400), man = Math.abs(s[0] - PP.x) + Math.abs(s[1] - PP.y);
-    J.tx = s[0]; J.ty = s[1]; J.time = man / 245 + 14; J.cargo = 100;
-    J.reward = Math.round((m.type === 'fragile' ? 380 : 240) + man * (m.type === 'fragile' ? 0.15 : 0.11));
-    J.text = m.type === 'fragile' ? 'Deliver the glassware. Every crash costs you.' : 'Deliver the package before the clock runs out.';
-  } else if (m.type === 'race') {
-    J.cps = raceRoute(PP.x, PP.y); J.cp = 0; J.tx = J.cps[0][0]; J.ty = J.cps[0][1];
-    let len = Math.hypot(J.tx - PP.x, J.ty - PP.y);
-    for (let k = 1; k < J.cps.length; k++) len += Math.hypot(J.cps[k][0] - J.cps[k - 1][0], J.cps[k][1] - J.cps[k - 1][1]);
-    J.time = 9 + len / 270; J.reward = Math.round(500 + len * 0.12); J.start = game.time;
-    J.text = 'Hit all ' + J.cps.length + ' checkpoints before time runs out.';
-  } else {
-    const s = spotNear(PP.x, PP.y, 800, 1700);
-    J.tx = s[0]; J.ty = s[1]; J.wait = 0; J.reward = 1500;
-    J.text = 'Pick up the crew at the marker.';
-  }
-  game.job = J;
-  bigBanner(info.name, J.text, info.col, 3.4);
-  sfxJob();
-}
-function completeJob(pay) {
-  pay = Math.max(50, Math.round(pay));
-  save.cash += pay; save.jobs++; persist();
-  bigBanner('Job complete', money(pay) + ' earned', '#8be28f', 3);
-  sfxCash();
-  game.job = null;
-}
-function failJob(reason) {
-  if (!game.job) return;
-  game.job = null;
-  bigBanner('Job failed', reason, '#ff7b6b', 2.6);
-  sfxFail();
-}
-function updateJob(dt) {
-  const J = game.job;
-  if (!J || game.fade) return;
-  if (J.time !== undefined) { J.time -= dt; if (J.time <= 0) { failJob('Out of time'); return; } }
-  const c = player.car, d = Math.hypot(J.tx - PP.x, J.ty - PP.y);
-  if (J.type === 'courier' || J.type === 'fragile') {
-    if (J.cargo <= 0) { failJob('The cargo is ruined'); return; }
-    if (d < 52 && c && c.speed < 230) completeJob(J.type === 'fragile' ? J.reward * J.cargo / 100 + J.time * 6 : J.reward + J.time * 8);
-  } else if (J.type === 'race') {
-    if (d < 76 && c) {
-      J.cp++;
-      if (J.cp >= J.cps.length) completeJob(J.reward + J.time * 14);
-      else { J.tx = J.cps[J.cp][0]; J.ty = J.cps[J.cp][1]; sfxCheck(); }
-    }
-  } else if (J.stage === 0) {
-    if (d < 54 && c && c.speed < 45) {
-      J.wait += dt;
-      if (J.wait > 2.4) {
-        J.stage = 1; crime('getaway');
-        const s = spotNear(PP.x, PP.y, 2000, 3800);
-        J.tx = s[0]; J.ty = s[1]; J.text = 'Lose the police, then reach the hideout.';
-        bigBanner('Crew aboard', J.text, '#ff6b81', 2.8);
-      }
-    } else J.wait = Math.max(0, J.wait - dt);
-  } else if (d < 54 && c) {
-    if (heatLevel() >= 1) toastOnce('Lose the police first', 3);
-    else completeJob(J.reward);
-  }
-}
-
-// ---------- stunt jumps ----------
-function checkRamps(c) {
-  if (c.z > 0 || c.dead) return;
-  for (const r of world.ramps) {
-    const dx = c.x - r.x, dy = c.y - r.y;
-    if (dx * dx + dy * dy > 3600) continue;
-    const ca = Math.cos(r.a), sa = Math.sin(r.a), lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
-    if (Math.abs(lx) > 32 || Math.abs(ly) > 25) continue;
-    const fwd = c.vx * ca + c.vy * sa;
-    if (lx > 6 && fwd > 160) {
-      c.vz = fwd * 0.6 + (c.boosting ? 50 : 0); c.z = 0.5; c.w *= 0.3;
-      if (c.player) game.jump = { t: 0, x: c.x, y: c.y, id: r.id };
-      sfxWhoosh();
-    }
-  }
-}
+// ---------- landing after a car has been in the air ----------
 function onLand(c, imp) {
-  // (into a river: no thud and no stunt jump; the water broke the fall, RIVER.splash, 02c_river.js)
-  if (c.z < RIVER.WL - 1 && bedAt(c.x, c.y) < RIVER.WL - 0.2) { game.jump = null; return; } // (landed in a river)
+  // (into a river: no thud; the water broke the fall, RIVER.splash, 02c_river.js)
+  if (c.z < RIVER.WL - 1 && bedAt(c.x, c.y) < RIVER.WL - 0.2) return; // (landed in a river)
   if (imp > 380) c.damage((imp - 380) * 0.07);
   if (onScreen(c.x, c.y, 60)) {
     for (let k = 0; k < 8; k++) addPart('smoke', c.x + rr(-14, 14), c.y + rr(-10, 10), rr(-40, 40), rr(-40, 40), rr(0.5, 0.9), rr(5, 9), '#cfc6b4', false, 14, 1.6);
     sfxThud(clamp(imp / 500, 0.3, 1), c.x, c.y);
   }
   if (c.player) addShake(clamp(imp / 60, 3, 10));
-  if (c.player && game.jump) {
-    const J = game.jump; game.jump = null;
-    const dist = Math.hypot(c.x - J.x, c.y - J.y);
-    if (J.t > 0.35) {
-      const first = !save.jumps.includes(J.id);
-      let pay = Math.round(J.t * 140 + dist * 0.18);
-      if (first) { pay += 250; save.jumps.push(J.id); }
-      save.cash += pay; persist();
-      bigBanner(first ? 'Stunt jump found' : 'Stunt jump', J.t.toFixed(1) + ' s in the air, ' + Math.round(dist / 10) + ' m. Plus ' + money(pay), '#7fe3ff', 2.8);
-      sfxCash();
-    }
-  }
 }
 // ---------- shop zone ----------
 function checkShop() {
@@ -600,7 +459,6 @@ function respawnAt(p) {
 function doArrest() {
   if (game.fade) return;
   if (STORY.onArrest()) return; // (in a Story mission: 09e_story.js)
-  failJob('Arrested');
   const fine = Math.min(1000, Math.round(save.cash * 0.1));
   const at = nearestPlace(world.places.polices || [world.places.police]);
   startFade('Arrested', 'Fined ' + money(fine) + '. Released at the station.', () => { save.cash = Math.max(0, save.cash - fine); clearPolice(); respawnAt(at); }, true);
@@ -610,7 +468,6 @@ function doArrest() {
 function knockOut(crash) {
   if (game.fade) return;
   if (STORY.onKnockOut(crash)) return; // (in a Story mission: back to its last checkpoint)
-  failJob('You were knocked out');
   const fee = Math.min(800, Math.round(save.cash * 0.08));
   const at = nearestPlace(world.places.hospitals || [world.places.hospital]);
   startFade('Knocked out', 'Hospital bill ' + money(fee) + '.', () => { save.cash = Math.max(0, save.cash - fee); clearPolice(); respawnAt(at); }, true);
@@ -621,7 +478,6 @@ function knockOut(crash) {
 function goHome() {
   if (game.fade) return;
   if (game.mode === 'story') { STORY.goHome(); return; } // (Renny's place on the north side)
-  failJob('You went home');
   // (if a nuke has brought your tower down, home is your house in St. Charles)
   if (RUIN.wrecked(APT.b, APT.AF + 40)) { startFade('Home', 'Your apartment tower is gone. Back at your house in St. Charles.', () => { clearPolice(); respawnAt(world.places.houseSpawn); }); return; }
   startFade('Home', 'Back at your apartment at Ballpark Village.', () => {

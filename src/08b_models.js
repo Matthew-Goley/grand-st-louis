@@ -1358,9 +1358,6 @@ function buildHeliMesh() {
   return mb.upload();
 }
 function buildMiscMeshes() {
-  const cr = new MeshB(64);
-  cr.box(-7, -7, -7, 7, 7, 7, [255, 255, 255], 9);
-  MESH.crate = cr.upload();
   const bm = new MeshB(64);
   for (let k = 0; k < 20; k++) {
     const a0 = k / 20 * TAU, a1 = (k + 1) / 20 * TAU;
@@ -2339,29 +2336,6 @@ function addSign(mb, g, slot) {
   quadFacing(mb, P(lft, y0b, -1), P(rgt, y0b, -1), P(rgt, y0b, 1), P(lft, y0b, 1), [0, -1, 0], G, 0);
   for (const e of [lft, rgt]) quadFacing(mb, P(e, y0b, 1), P(e, y0b, -1), P(e, y1b, -1), P(e, y1b, 1), [e[0] - g.x, 0, e[1] - g.y], G, 0);
 }
-function addRamp(mb, r) {
-  const ca = Math.cos(r.a), sa = Math.sin(r.a), H = 15;
-  const P = (l, c, h) => [r.x + ca * l - sa * c, h, r.y + sa * l + ca * c];
-  // the sloped deck in planks, light at the top end
-  for (let k = 0; k < 8; k++) {
-    const l0 = -32 + k * 8, l1 = l0 + 8, h0 = (l0 + 32) / 64 * H, h1 = (l1 + 32) / 64 * H, s = 0.7 + k * 0.05;
-    quadFacing(mb, P(l0, -24, h0), P(l1, -24, h1), P(l1, 24, h1), P(l0, 24, h0), [0, 1, 0], [Math.round(160 * s + 20), Math.round(120 * s + 10), Math.round(72 * s)], 0);
-  }
-  for (let k = 0; k < 6; k++) {
-    const c0 = -24 + k * 8, c1 = c0 + 8;
-    quadFacing(mb, P(32, c0, 0), P(32, c1, 0), P(32, c1, H), P(32, c0, H), [ca, 0, sa], k % 2 ? [27, 27, 27] : [255, 210, 63], 0);
-  }
-  for (const c of [-24, 24]) {
-    const p0 = P(-32, c, 0), p1 = P(32, c, 0), p2 = P(32, c, H), want = [-sa * Math.sign(c), 0, ca * Math.sign(c)];
-    const ax = p1[0] - p0[0], az = p1[2] - p0[2], bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
-    const nx = -az * by, nz = ax * by;
-    if (nx * want[0] + nz * want[2] >= 0) mb.tri(p0, p1, p2, [106, 83, 56], 0); else mb.tri(p0, p2, p1, [106, 83, 56], 0);
-  }
-  const ah = l => (l + 32) / 64 * H + 0.35;
-  const t0 = P(-16, -9, ah(-16)), t1 = P(4, 0, ah(4)), t2 = P(-16, 9, ah(-16));
-  const nyA = (t1[2] - t0[2]) * (t2[0] - t0[0]) - (t1[0] - t0[0]) * (t2[2] - t0[2]);
-  if (nyA >= 0) mb.tri(t0, t1, t2, [240, 240, 236], 0); else mb.tri(t0, t2, t1, [240, 240, 236], 0);
-}
 function addFountain(mb, b) {
   const cx = b.cx, cz = b.cy, stone = [195, 186, 168], rim = [215, 207, 190];
   mb.cyl(cx, 0, cz, 31, 9, 'y', 22, stone, 0);
@@ -2470,7 +2444,6 @@ function buildCity() {
     mb.cyl(w.x, 0, w.y, 1.2, 46, 'y', 6, [200, 200, 200], 0, true);
     for (let k = 0; k < 4; k++) { const r = 4.5 - k * 0.8; segBox(mb, w.x + dx * k * 9, w.y + dz * k * 9, w.x + dx * (k + 1) * 9, w.y + dz * (k + 1) * 9, r, 42 - r - k * 1.5, 42 + r - k * 1.5, k % 2 ? [245, 245, 240] : [240, 110, 30]); }
   }
-  for (const r of Wd.ramps) addRamp(mbs[cid(r.x, r.y)], r);
   FP.build3d(mbs, cid, top); // (Forest Park's lamps, benches, bridges, fountains, statues, boats, zoo and the rest, 08zp_forest.js)
   FILL.build3d(mbs, cid, top); // (the downtown fill's tracks, wires, channel, bridges, parked trains and parks, 08z_fill.js)
   LAM.build3d(mbs, cid, top); // (Lambert's runway and taxiway lights, signs, windsocks, floodlights and apron vehicles)
@@ -2610,14 +2583,7 @@ function drawAtlas() {
     g2.lineWidth = 9; g2.strokeStyle = '#101612'; g2.stroke();
     g2.fillStyle = '#101612'; g2.font = '900 ' + Math.round(S * 0.5) + 'px Overpass, system-ui, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(letter, S / 2, S / 2 + 4);
   });
-  Object.keys(JOBS).forEach((k, n) => icon(AT.job + n, JOBS[k].col, JOBS[k].letter));
   icon(AT.shop, '#ff7a1f', 'T');
-  PICK_ORDER.forEach((type, n) => cell(AT.pick + n, g2 => {
-    g2.fillStyle = PICKUPS[type].col; g2.fillRect(0, 0, S, S);
-    g2.lineWidth = 12; g2.strokeStyle = '#101612'; g2.strokeRect(6, 6, S - 12, S - 12);
-    g2.strokeStyle = 'rgba(255,255,255,0.35)'; g2.lineWidth = 4; g2.strokeRect(16, 16, S - 32, S - 32);
-    const saved = ctx; ctx = g2; drawPickupGlyph(type, S / 2, S / 2, 4.4); ctx = saved;
-  }));
   return cv;
 }
 function drawSignAtlas() {

@@ -8,7 +8,7 @@ both player lists, Start, Bob getting the city (the loading screen until it come
 the same places on both screens, each player seeing the other, the clock and trains kept together, getting into a
 parked car of the host's city (it becomes Bob's) and driving it while Ann watches, shooting another player's car (its
 owner's game does the damage), taking over a traffic car by shooting it, aiming at someone (they become yours), a
-blast hurting the other player, shots at another player, an explosion seen by both, crates taken for both, the
+blast hurting the other player, shots at another player, an explosion seen by both, the
 host's city going on behind the pause menu, Tab's list of players, Bob leaving (Ann sees him go), Bob dropping back in
 to the game, and the host closing the lobby (Bob is sent back to the title). Screenshots go to tests/out/online_*.png.
 Ends with FAILS: 0 when everything passes."""
@@ -247,12 +247,6 @@ with sync_playwright() as p:
     if not r:  # (once more, in case the first went astray)
         sent.append(A.evaluate(shoot_bob)); r = wait(B, "() => __ph.player.hp < 100 && __ph.player.hp", 6)
     check(bool(r), "Ann's shots at Bob hurt him", [r, sent, B.evaluate("() => ({ hp: __ph.player.hp, down: __ph.player.down, fade: !!__ph.game.fade, car: !!__ph.player.car })")])
-
-    # ---- a crate taken by Ann is gone for Bob too ----
-    i = A.evaluate("() => { const P = __ph.game.pickups; let k = P.findIndex(p => p.t <= 0 && p.type === 'health'); if (k < 0) return -1; __ph.collectPickup(P[k]); return k; }")
-    if i >= 0:
-        r = wait(B, "i => __ph.game.pickups[i].t > 0", 6, i)
-        check(bool(r), 'a crate Ann picks up is gone for Bob too', i)
 
     # ---- the host's pause menu does not stop the city ----
     A.evaluate("() => __ph.pauseGame()")

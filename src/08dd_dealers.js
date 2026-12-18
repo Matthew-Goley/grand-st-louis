@@ -84,7 +84,7 @@ DEALER.after = (W, tiles, obbFill) => {
     }
     W.lamps = W.lamps.filter(l => !on(l.x, l.y, -2));
     W.ramps = W.ramps.filter(r => !on(r.x, r.y, 40)); W.ramps.forEach((r, i) => { r.id = i; });
-    W.spots = W.spots.filter(s => !on(s[0], s[1], 10)); W.pickupSpots = W.pickupSpots.filter(s => !on(s[0], s[1], 10));
+    W.spots = W.spots.filter(s => !on(s[0], s[1], 10));
     W.parkSlots = W.parkSlots.filter(s => !on(s.x, s.y, 20));
     // the bay: paving, so it can be driven into, and seen through
     const B = D.bay, bc = OWN.toMap(b, B.x, D.d / 2 - B.d / 2);

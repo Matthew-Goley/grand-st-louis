@@ -568,7 +568,6 @@ SYNC.onEvent = (uid, type, a) => {
       case 'gr': grenades.push({ ghost: true, x: a[0], y: a[1], vx: a[2], vy: a[3], t: 0, T: a[4], h: 0, z: a[5] || 0, vz: a[6] || 0, shell: !!a[7], w: WEAPONS[6] || WEAPONS[0] }); break;
       case 'nk': NUKE.boom(a[0], a[1], a[2], true); break;
       case 'tf': { const c = SYNC.cars.get(a[0]); if (c) { const ang = a[1] / 1000; tankBlastFx(c, STL_M1.muzzle(c), ang); sfxShot(TANK_GUN.snd, c.x, c.y); } break; }
-      case 'pk': { const p = game.pickups[a[0]]; if (p) p.t = a[1] || 45; break; }
     }
   } finally { SYNC.remote = false; }
 };

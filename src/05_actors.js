@@ -479,6 +479,7 @@ class Plane {
     const s = this.home;
     Object.assign(this, { x: s.x, y: s.y, z: 0, a: s.a, pitch: 0, roll: 0, v: 0, vz: 0, thr: 0, prop: 0, air: false, dead: false, deadT: 0, pilot: false, hp: this.T.hp, gear: 1 });
     if (this.type === 'fighter') fjReset(this); // (the fighter's own flight state and weapons, 06d_fighter.js)
+    if (this.type === 'gunship') gsReset(this); // (the gunship's, 06e_gunship.js)
   }
 }
 function spawnPlanes() {
@@ -486,6 +487,7 @@ function spawnPlanes() {
   // the airliners at Lambert's gates, each in its own airline's colour (deep blue, red, teal, orange, navy, green)
   for (const [i, s] of (world.places.jets || []).entries()) game.planes.push(new Plane(s, ['#1d3f8f', '#b3202c', '#0f7d83', '#e0661c', '#22305c', '#2f7d3a', '#7a2a6a', '#c79a1e'][i % 8], 'jet'));
   fjSpawn(); // the F/A-18 at Lambert
+  gsSpawn(); // the AC-130J on Lambert's north runway
 }
 function nearestPlane() {
   let best = null, bd = 1e9;
@@ -498,6 +500,7 @@ function enterPlane(p) {
   player.plane = p; p.pilot = true; player.vx = player.vy = 0; player.aimT = 0;
   sfxDoor();
   if (p.type === 'fighter') { toastOnce('W and S throttle, Shift afterburner, A and D roll, the arrows pitch. Space guns, J fires, Q weapons, V cockpit', 7); return; }
+  if (p.type === 'gunship') { GS.view = 'pilot'; toastOnce('M and a click on the map: fly there and circle it. V the sensor, the mouse aims, click fires, Q weapons, O autopilot', 8); return; }
   toastOnce('W and S throttle, A and D steer and bank, the arrow keys climb and dive, E gets out', 6);
 }
 function exitPlane() {
@@ -521,7 +524,7 @@ function crashPlane(p, water, soft) {
   if (p.dead) return;
   p.dead = true; p.deadT = 0; p.v = 0; p.vz = 0; p.thr = 0; p.z = Math.max(groundAt(p.x, p.y, p.z + 5), waterTop(p.x, p.y) - 4); // (a wreck in the river sits low in the water)
   addShake(16); sfxThud(1, p.x, p.y);
-  if (!water) fxBoom(p.x, p.y, p.z, p.type === 'jet' ? 2.6 : p.type === 'cessna' ? 1.3 : 1.8); // (06c_fx.js)
+  if (!water) fxBoom(p.x, p.y, p.z, p.type === 'jet' || p.type === 'gunship' ? 2.6 : p.type === 'cessna' ? 1.3 : 1.8); // (06c_fx.js)
   if (water) RIVER.splash(p.x, p.y, p.type === 'jet' ? 1.8 : 1.2);
   if (player.plane === p && water && soft) {
     // (a gentle ditching: out of the door and into the water, 02c_river.js)
@@ -539,6 +542,7 @@ function crashPlane(p, water, soft) {
 }
 function updatePlane(p, dt) {
   if (p.type === 'fighter') { fjUpdate(p, dt); return; } // (the fighter flies with its own model, 06d_fighter.js)
+  if (p.type === 'gunship') { gsUpdate(p, dt); return; } // (and the gunship with its own, 06e_gunship.js)
   if (p.dead) {
     // the wreck is cleared away after a while, and a fresh plane waits on the apron again
     p.deadT += dt;

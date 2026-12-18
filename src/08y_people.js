@@ -250,12 +250,13 @@ function writePed(d, o, p, h) {
   d.set(a.q, o + 12);
 }
 function drawPeds() {
-  const P = R3.prog.ped, d = R3.pedData, E = cam3.eye;
+  // (people are drawn out to 1500 from the camera; from the gunship's sensor, high up and far off, much further)
+  const P = R3.prog.ped, d = R3.pedData, E = cam3.eye, PEDFAR = gsGunner() ? 9000 : 1500;
   let n = 0;
   for (const p of pedsAll()) {
     if (n >= PED_MAX) break;
     const dx = p.x - E[0], dz = p.y - E[2];
-    if (dx * dx + dz * dz > 1500 * 1500 || !onScreen(p.x, p.y, 20)) continue;
+    if (dx * dx + dz * dz > PEDFAR * PEDFAR || !onScreen(p.x, p.y, 20)) continue;
     animate(p);
     writePed(d, n * PED_F, p, p.z || 0);
     n++;
@@ -263,6 +264,7 @@ function drawPeds() {
   n = STORY.drawCast(d, n); // (the people Story draws itself, 09e_story.js)
   gl.enable(gl.CULL_FACE);
   setCommon(P);
+  if (P.u.uHeat) gl.uniform1f(P.u.uHeat, 0.86); // (to the gunship's infrared sensor people glow)
   gl.uniform3fv(P.u.uPiv, R3.pedPiv); gl.uniform1f(P.u.uDog, 0);
   gl.uniform3f(P.u.uGunCol, 0.1, 0.1, 0.11); gl.uniform3f(P.u.uGunTip, 0.1, 0.1, 0.11);
   if (n) {

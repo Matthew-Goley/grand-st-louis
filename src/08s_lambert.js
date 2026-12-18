@@ -143,6 +143,8 @@ LAM.place = (W, B) => {
   // a fighter's parking spot on the Boeing flight ramp, in front of the final assembly building and facing taxiway
   // N, with room all round for a 150 long, 105 wide aircraft
   { const [x, y] = LAM.W(150, 1010); W.places.fighter = { x, y, a: LAM.ANG.mn }; }
+  // the AC-130J gunship's: at the west end of the north runway, 12L, lined up to take off along it (06e_gunship.js)
+  { const r = LAM.RUNWAYS[0], [x, y] = LAM.W(r.a0 + 230, r.n); W.places.gunship = { x, y, a: LAM.ANG.pa }; }
   // parked cars in the surface car parks, in rows facing their aisles
   for (const [a0, n0, a1, n1] of LAM.LOTS) {
     const A0 = Math.min(a0, a1), A1 = Math.max(a0, a1), N0 = Math.min(n0, n1), N1 = Math.max(n0, n1);

@@ -5,11 +5,11 @@
 const SUNSET_HOUR = 17.95, START_HOUR = 17.4, DAY_MINUTES = 24;
 const CYCLE = { run: true, speed: 1 };
 const game = {
-  state: 'title', mode: 'sandbox', time: 0, cars: [], peds: [], bodies: [], markers: [], decals: [], job: null,
+  state: 'title', mode: 'sandbox', time: 0, cars: [], peds: [], bodies: [], decals: [],
   heat: 0, lastSeen: -99, seen: false, seenNow: false, arrest: 0, boost: 1, clock: 17.95, sky: null,
-  policeT: 0, mgrT: 0, flowT: 0, markerT: 0, saveT: 10, tipT: 2, shopArmed: false, fade: null, jump: null,
+  policeT: 0, mgrT: 0, flowT: 0, saveT: 10, tipT: 2, shopArmed: false, fade: null,
   attract: { car: null }, trafficTarget: 32, pedTarget: 52, fx: 0, fy: 0,
-  pickups: [], crime: null, starPop: 0, roadT: 6, district: { name: '', t: 0, max: 1, chk: 0 },
+  crime: null, starPop: 0, roadT: 6, district: { name: '', t: 0, max: 1, chk: 0 },
   // police dispatch: eta until the first unit, nextT until the next backup, backupT holds backup up, heliT the helicopter
   disp: { eta: -1, nextT: 0, backupT: 0, heliT: -1, footT: 0, chasing: 0, freshT: 0, sent: 0, lvl: 0, pullT: 0 }, startCar: null,
 };
@@ -32,7 +32,6 @@ async function boot(data) {
   loadSave(data);
   initSprites();
   await genWorld(SEED);
-  initPickups();
   resize();
   await loadStep('city3d');
   // the 3D engine: shaders, the city's models and the first ground textures (08_gl.js to 08d_render.js)
@@ -63,7 +62,6 @@ async function boot(data) {
   if (gl) primeGround();
   for (let k = 0; k < 30; k++) spawnTraffic(cam.x, cam.y, true);
   for (let k = 0; k < 44; k++) spawnPed(cam.x, cam.y, true);
-  refillMarkers();
   if (window.claude && window.claude.hot && typeof window.claude.hot.snapshot === 'function') {
     window.claude.hot.snapshot(() => game.mode === 'story' ? {} : { save: JSON.parse(JSON.stringify(save)), px: Math.round(PP.x), py: Math.round(PP.y) }); // (Story's progress is its own)
   }
@@ -122,7 +120,7 @@ function updateTitle(dt) {
 // ---------- the mode picker ----------
 // Play opens three cards side by side over the title's live city: Story (Renny's story, told in missions, on a save
 // of its own: 09e_story.js), Online (the city with friends, in a lobby made or joined by its code: 09g_net.js) and
-// Sandbox (the game as it always was: the whole city, $300 to start, the jobs, your apartment, and your progress
+// Sandbox (the game as it always was: the whole city, $300 to start, your apartment, and your progress
 // kept). Each card carries a picture taken from the game (CARD_URI, 01b_cards.js); left and right (or A and D) move
 // between them, Enter or Space or a click choose, Esc goes back to the title's menu. (The tests skip it:
 // window.__phQuickPlay starts Sandbox at once, or Story when it is 'story', tests/common.py.)
@@ -203,7 +201,7 @@ const RD_NAMES = ['Normal', 'Far', 'Very far', 'Extreme', 'Stupid far'], RD_MUL 
 const RD_ALL = 60000;
 // push the haze (and so everything drawn) out by the render distance; called right after the camera is placed
 function applyRenderDist() {
-  const C = cam3; C.fogBase = C.fogE;
+  const C = cam3; C.fogBase = gsGunner() ? 2000 : C.fogE; // (the gunship's long view: things still spawn round what it looks at, not out to its far haze)
   const k = RD_MUL[SETTINGS.rd] || 1;
   if (k === 1 || C.fixed) return;
   // the haze starts later and thins slower, so far off reads as distance, not fog
@@ -486,7 +484,7 @@ function buyGun(k) {
 const gunBtn = $('gunbtn'), garBtn = $('garbtn');
 let gunBtnKey = '';
 function syncGunButton() {
-  const on = game.state === 'play' && !game.fade && !STORY.cineOn, L = hudLayout(), y = L.btnY;
+  const on = game.state === 'play' && !game.fade && !STORY.cineOn && !gsGunner(), L = hudLayout(), y = L.btnY; // (not over the gunship's sensor screen)
   const key = on ? L.hs.toFixed(3) + ',' + y : 'off';
   if (key === gunBtnKey) return;
   gunBtnKey = key;
@@ -525,14 +523,14 @@ function handleEdges() {
   if (has('Escape') || has('KeyP')) { if (game.state === 'play') pauseGame(); else if (game.state === 'paused') resumeGame(); else if (game.state === 'map') game.state = 'play'; return; }
   if (has('Backquote') && game.state !== 'title') { toggleDebug(); return; }
   if (has('KeyM')) { if (game.state === 'play') openMap(); else if (game.state === 'map') game.state = 'play'; return; }
-  if (has('KeyV') && (game.state === 'play' || game.state === 'paused')) { if (NKCAM.on) NKCAM.cancel(); else if (fjIn()) fjToggleView(); else { setCamMode(); syncCamButton(); toast('Camera: ' + CAM_NAME[cam3.mode], 1.5); } }
+  if (has('KeyV') && (game.state === 'play' || game.state === 'paused')) { if (NKCAM.on) NKCAM.cancel(); else if (fjIn()) fjToggleView(); else if (gsIn()) gsToggleView(); else { setCamMode(); syncCamButton(); toast('Camera: ' + CAM_NAME[cam3.mode], 1.5); } }
   if (game.state !== 'play' || game.fade) return;
   if (STORY.keys(has)) return; // (a Story mission's own keys: prying, loading, choosing; 09e_story.js)
+  gsKeys(has); // (in the gunship: its weapons, the sensor's track, zoom and picture, the autopilot; 06e_gunship.js)
   // E uses a door you stand at (a car store, the apartment tower's lobby: DOORS in 08dc_own.js), else gets in or out
   // (indoors, E uses the thing in front of you)
   if (has('KeyE') || has('KeyF') || has('Enter')) { const d = DOORS.near(); if (d) d.act(); else if (INT.on) INT.use(); else toggleVehicle(); }
   if (has('KeyR')) { if (player.car) radioNext(); else toastOnce('Get in a car to use the radio', 3); }
-  if (has('KeyX') && game.job) failJob('Job abandoned');
   if (has('KeyN') && NAV.on) NAV.end(); // (end the route)
   if (has('KeyG')) {
     // G twice goes home to St. Charles
@@ -562,8 +560,6 @@ function update(dt) {
       else { c.inThr = ctl.up; c.inRev = ctl.down; c.inSteer = ctl.steer; c.inHand = ctl.hand; c.inBoost = ctl.boost; c.inBrake = 0; }
       if (c.boosting) game.boost = Math.max(0, game.boost - dt / 3.2);
       else game.boost = Math.min(1, game.boost + dt * (0.045 + (c.z <= 0 && c.speed > 120 ? c.slip * 0.22 : 0)));
-      checkRamps(c);
-      if (game.jump && c.z > 0) game.jump.t += dt;
     } else if (INT.on) INT.update(dt); // (in your apartment or its lobby, 08df_apartment.js)
     else if (!player.plane) updatePlayerFoot(dt);
     updatePlanes(dt);
@@ -584,6 +580,7 @@ function frameLogic(dt) {
   { const sc = STORY.clockNow(); if (sc !== null) game.clock = sc; } // (a Story mission's own slow night)
   game.sky = computeSky(game.clock);
   if (game.state === 'title') { updateAttract(); updateTitle(dt); }
+  else if (gsGunner()) { game.fx = GS.sx; game.fy = GS.sy; } // (from the gunship's sensor, the city fills in round where it looks)
   else { game.fx = PP.x; game.fy = PP.y; }
   manageWorld(dt);
   civicFrame(dt); // buses and their stops, the police stations (08y_transit.js)
@@ -597,21 +594,16 @@ function frameLogic(dt) {
   pedDanger();
   updatePeople(dt); // people reacting to you: hold-ups, crowds, chats (05c_people.js)
   updateWeapons(dt);
-  updatePickups(dt);
   game.flowT -= dt;
   if (game.flowT <= 0 && game.heat >= 1) { updateFlow(PP.x, PP.y); game.flowT = 0.35; }
   managePolice(dt);
   updateHeat(dt);
   updateArrest(dt);
-  updateJob(dt);
   if (game.state !== 'play') return; // (online, behind a menu: the rest waits for you to come back)
   STORY.frame(dt); // (Story's mission: only while playing, so a pause holds it where it is; 09e_story.js)
-  checkMarkers();
   checkShop();
   BADGES.frame(dt); // (badges, 09d_badges.js)
   DEALER.update(dt); // (a car stopped in a car store's bay opens it)
-  game.markerT -= dt;
-  if (game.markerT <= 0) { refillMarkers(); game.markerT = 2; }
   updateFade(dt);
   updateTips(dt);
   game.saveT -= dt;
@@ -663,9 +655,8 @@ const TIPS = [
   'Walk to your front door and press E to ride down to the lobby. Your car is parked beside the building',
   'W and S drive, A and D steer, Space slides the back out',
   'Shift boosts. Drifting refills the blue bar',
-  'Drive into a lettered marker to take a job. M opens the map',
+  'M opens the city map. Click a place on it to set a route',
   'J shoots whatever has the red dot. K and L switch targets, Q switches weapons',
-  'Colored crates hold guns, ammo and health. They show on the radar',
   'Highways are yellow on the map. Traffic there moves fast',
   'B opens the gun store. Keys 1 to 9 pick a gun',
   'Car stores ($ on the map) sell every car. Drive into the open bay and stop, or press E at the door',
@@ -751,7 +742,7 @@ MOUSE.frame = dt => {
   MOUSE.aimK += ((MOUSE.aim && MOUSE.active() ? 1 : 0) - MOUSE.aimK) * (1 - Math.exp(-dt * 10));
   if (!MOUSE.locked) { MOUSE.fire = false; MOUSE.aim = false; }
   // (a menu, the map or the overhead view needs the cursor back)
-  else if (game.state !== 'play' || cam3.mode === 'top' || !MOUSE.on()) try { document.exitPointerLock(); } catch (e) { /* optional */ }
+  else if (game.state !== 'play' || (!gsGunner() && (cam3.mode === 'top' || !MOUSE.on()))) try { document.exitPointerLock(); } catch (e) { /* optional */ }
 };
 // what is under the crosshair: of everything the red dot could go on (in range, in sight), the one nearest the middle
 // of the picture, within a small circle round it (nearer things first where two are about as close)
@@ -770,27 +761,36 @@ MOUSE.pick = () => {
 document.addEventListener('pointerlockchange', () => {
   MOUSE.locked = document.pointerLockElement === canvas; MOUSE.unlockT = performance.now();
   // (Esc lets the mouse go: the game pauses, as a shooter does)
-  if (!MOUSE.locked && game.state === 'play' && MOUSE.on() && !game.fade) pauseGame();
+  if (!MOUSE.locked && game.state === 'play' && (MOUSE.on() || gsGunner()) && !game.fade) pauseGame();
+  if (!MOUSE.locked) GS.trigger = false;
 });
 document.addEventListener('mousemove', e => {
   if (!MOUSE.locked || game.state !== 'play') return;
   const dx = (e.movementX || 0) * MOUSE.sens, dy = (e.movementY || 0) * MOUSE.sens;
   if (Math.abs(dx) + Math.abs(dy) > 0) MOUSE.idle = 0;
   if (fjIn()) { if (FJ.view === 'cockpit') { FJ.ckYaw = clamp(FJ.ckYaw + dx, -1.9, 1.9); FJ.ckPitch = clamp(FJ.ckPitch - dy, -0.6, 0.9); } else cam3.orbit = angNorm(cam3.orbit + dx); return; }
+  if (gsGunner()) { gsSlew(dx, dy); return; } // (the gunship's sensor: the mouse moves the crosshair)
   if (player.car || player.plane) { cam3.orbit = angNorm(cam3.orbit + dx); MOUSE.pitch = clamp(MOUSE.pitch - dy, -0.9, 0.6); return; }
   cam3.yaw = angNorm(cam3.yaw + dx);
   if (INT.on) INT.pitch = clamp(INT.pitch - dy, -1.0, 0.75); else MOUSE.pitch = clamp(MOUSE.pitch - dy, -0.9, 0.6);
 });
-addEventListener('mouseup', e => { if (e.button === 0) MOUSE.fire = false; if (e.button === 2) MOUSE.aim = false; });
+addEventListener('mouseup', e => { if (e.button === 0) { MOUSE.fire = false; GS.trigger = false; } if (e.button === 2) MOUSE.aim = false; });
 canvas.addEventListener('pointerdown', e => {
   if (game.state === 'map') { e.preventDefault(); mapPointer('down', e); try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* optional */ } return; }
+  // the gunship's sensor: the first click takes the mouse; then the left button fires and the right zooms in (06e_gunship.js)
+  if (gsGunner() && game.state === 'play') {
+    e.preventDefault();
+    if (!MOUSE.locked) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (er) { /* optional */ } toastOnce('Move the mouse to aim, left click fires, right click or the wheel zooms. Esc lets go', 5); return; }
+    if (e.button === 0) { GS.trigger = true; GS.click = true; } if (e.button === 2) gsZoom(GS.zoom >= GS_FOV.length - 1 ? -9 : 1);
+    return;
+  }
   // mouse aiming: the first click takes the mouse; after that the left button shoots and the right aims
   if (MOUSE.on() && game.state === 'play' && cam3.mode !== 'top') {
     if (!MOUSE.locked) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (er) { /* optional */ } toastOnce('Mouse aiming: move to aim, left click shoots, right click zooms. Esc lets go', 5); return; }
     if (e.button === 0) MOUSE.fire = true; if (e.button === 2) MOUSE.aim = true;
     e.preventDefault(); return;
   }
-  if (e.button === 0 && game.state === 'play' && (cam3.mode !== 'top' || fjIn())) { cam3.drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* optional */ } }
+  if (e.button === 0 && game.state === 'play' && (cam3.mode !== 'top' || fjIn() || gsIn())) { cam3.drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* optional */ } }
 });
 canvas.addEventListener('pointermove', e => {
   if (MAPV.ptr.has(e.pointerId)) { mapPointer('move', e); return; }
@@ -799,6 +799,7 @@ canvas.addEventListener('pointermove', e => {
     const dx = (e.clientX - D.x) * 0.006, dy = (e.clientY - D.y) * 0.006; D.x = e.clientX; D.y = e.clientY;
     // in the fighter: look round the cockpit (a little), or swing the chase camera round the jet
     if (fjIn()) { if (FJ.view === 'cockpit') { FJ.ckYaw = clamp(FJ.ckYaw + dx, -1.9, 1.9); FJ.ckPitch = clamp(FJ.ckPitch - dy, -0.6, 0.9); } else cam3.orbit = angNorm(cam3.orbit + dx); }
+    else if (gsGunner()) gsSlew(dx * 0.45, dy * 0.45);
     else if (player.car) cam3.orbit = angNorm(cam3.orbit + dx); else { cam3.yaw = angNorm(cam3.yaw + dx); if (INT.on) INT.pitch = clamp(INT.pitch - dy, -1.0, 0.75); } // (indoors the mouse also looks up and down)
   }
 });
@@ -816,7 +817,7 @@ canvas.addEventListener('wheel', e => {
   e.preventDefault();
   const now = performance.now();
   if (now - wheelT < 150 || Math.abs(e.deltaY) < 1) return;
-  wheelT = now; if (fjIn()) fjNext(e.deltaY > 0 ? 1 : -1); else cycleWeapon(e.deltaY > 0 ? 1 : -1);
+  wheelT = now; if (fjIn()) fjNext(e.deltaY > 0 ? 1 : -1); else if (gsGunner()) gsZoom(e.deltaY > 0 ? -1 : 1); else if (gsIn()) gsNext(e.deltaY > 0 ? 1 : -1); else cycleWeapon(e.deltaY > 0 ? 1 : -1);
 }, { passive: false });
 
 // ---------- cheat codes ----------
@@ -939,6 +940,7 @@ const TELEPORTS = [
   ['Car store, Midtown', () => { const s = DEALER.stores.find(q => q.id === 'midtown'); return s && s.door; }],
   ['Lambert terminal', () => { const j = world.places.jets; return j && j.length ? j[0] : { x: 0.52 * WORLD, y: 0.286 * WORLD }; }, true],
   ['Lambert fighter', () => world.places.fighter || null, true],
+  ['Lambert gunship', () => world.places.gunship || null, true],
   // (on runway 12R's west end, lined up for take-off: LAM in 08s_lambert.js)
   ['Lambert runways', () => { const R = LAM.RUNWAYS[1], a = R.a0 + 160, c = Math.cos(LAM.TH), s = Math.sin(LAM.TH); return { x: LAM.O[0] + c * a - s * R.n, y: LAM.O[1] + s * a + c * R.n, a: LAM.TH, road: true }; }, true],
   ['Gateway Arch', () => world.arch ? { x: world.arch.x - 600, y: world.arch.y } : { x: 0.84 * WORLD, y: 0.42 * WORLD }],
@@ -965,7 +967,7 @@ function teleport(i) {
     const hit = nearestEdge(x, y, 1500, e => e.kind !== 'carriage' && e.kind !== 'ramp');
     if (hit) { const o = edgeSample(hit.e, hit.s, new Array(5)); x = o[0]; y = o[1]; a = Math.atan2(o[3], o[2]); z = Math.max(0, o[4]); }
   }
-  clearPolice(); failJob('You teleported');
+  clearPolice();
   const c = player.car;
   if (c) {
     c.x = x; c.y = y; c.a = a; c.z = z; c.vx = c.vy = c.w = 0; c.vz = 0;
@@ -1038,10 +1040,11 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { audio, ENGINE_WORKLET, ENGINE_PROFILES, ENGINE_VOL, engineProfile, CAR_PIPES, NKCAM, garageFee, shotAtMe, SHOT, NET, SYNC, FB, carsAll, pedsAll, persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, startJob, refillMarkers, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, collectPickup, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, CAM_MODES, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { audio, ENGINE_WORKLET, ENGINE_PROFILES, ENGINE_VOL, engineProfile, CAR_PIPES, NKCAM, garageFee, shotAtMe, SHOT, NET, SYNC, FB, carsAll, pedsAll, persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, CAM_MODES, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),
+  GS, GS_W, GS_SPEC, GS_FOV, GS_MODES, gsIn, gsGunner, gsSetTarget, gsSlew, gsTrack, gsSelect, gsToggleView, gsZoom, gsCast, gsSolve, gsHome, gsRearm, gsKeys, gsAngles, gsLook, gunship: () => (game.planes || []).find(p => p.type === 'gunship'),
   STL_F18, buildFighterMesh, buildFighterStores, buildCockpitMesh, buildFighterFlame, FIGHTER_STATIONS, FIGHTER_EYE, FIGHTER_GUN, FIGHTER_NOZZLES };
 {
   startTitle();

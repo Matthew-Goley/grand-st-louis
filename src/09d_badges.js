@@ -1,13 +1,15 @@
 // ---------- badges ----------
 // Thirty-odd badges for things done round the region, each paying a reward once (BADGES.LIST): money in the bank,
-// flying under the Arch and the Eads Bridge, top speeds, stunt jumps, jobs, buying cars, flying the jets, the
+// flying under the Arch and the Eads Bridge, top speeds, buying cars, flying the jets, the
 // sky rings, wanted levels, climbing, rooftops, home life and a secret or two. save.badges lists the ones earned (by
 // their place in BADGES.LIST, so add new ones at the end); save.stats keeps the running counts some of them need
 // (fences climbed, things broken at home, miles driven, places seen). Most are checked a few times a second
 // (BADGES.frame, from frameLogic); a few are given where they happen (BADGES.award: buying a car, downing the
 // helicopter, sleeping at home). Earning one shows a banner with its reward and chimes; the Badges page (the pause
 // menu, or the apartment's computer) shows them all, the secret ones hidden until earned.
-//   id, name, desc, pay (the reward), tag (the few letters on its medal), secret, test() (true once earned)
+//   id, name, desc, pay (the reward), tag (the few letters on its medal), secret, test() (true once earned), gone
+//   (retired with the thing it asked for: the stunt jumps and the jobs are gone from the game; it keeps its place in
+//   the list so later badges keep theirs, and it is never shown or tested)
 const BADGES = { t: 0, archS: null, eadsS: null, hot: false };
 const kmiles = u => u / 16090; // (units to miles: 10 units a metre)
 BADGES.LIST = [
@@ -20,14 +22,14 @@ BADGES.LIST = [
   { id: 'eads', name: 'Under the Eads', desc: 'Fly under the Eads Bridge', pay: 7500, tag: 'EADS' },
   { id: 'ton', name: 'Ton Up', desc: 'Reach 100 mph in a car', pay: 500, tag: '100', test: () => player.car && Math.abs(player.car.u) * 0.2237 >= 100 },
   { id: 'speed200', name: 'Speed Demon', desc: 'Reach 200 mph in a car', pay: 10000, tag: '200', test: () => player.car && Math.abs(player.car.u) * 0.2237 >= 200 },
-  { id: 'jump1', name: 'Airborne', desc: 'Find a stunt jump', pay: 250, tag: 'JMP', test: () => save.jumps.length >= 1 },
-  { id: 'jump10', name: 'Stunt Master', desc: 'Find ten stunt jumps', pay: 5000, tag: 'x10', test: () => save.jumps.length >= 10 },
+  { id: 'jump1', name: 'Airborne', desc: 'Find a stunt jump', pay: 250, tag: 'JMP', gone: true },
+  { id: 'jump10', name: 'Stunt Master', desc: 'Find ten stunt jumps', pay: 5000, tag: 'x10', gone: true },
   { id: 'buycar', name: 'New Wheels', desc: 'Buy a car at a car store', pay: 1000, tag: 'NEW' },
   { id: 'exotic', name: 'Exotic Taste', desc: 'Buy an exotic at a car store', pay: 25000, tag: 'EXO' },
   { id: 'garage10', name: 'Collector', desc: 'Keep ten cars in your garage', pay: 10000, tag: 'x10', test: () => save.garage.length >= 10 },
   { id: 'tank', name: 'Tank Commander', desc: 'Drive a tank', pay: 1000, tag: 'TNK', test: () => player.car && player.car.type === 'tank' },
-  { id: 'job1', name: 'First Shift', desc: 'Finish a job', pay: 250, tag: 'JOB', test: () => save.jobs >= 1 },
-  { id: 'job25', name: 'Workaholic', desc: 'Finish 25 jobs', pay: 5000, tag: 'x25', test: () => save.jobs >= 25 },
+  { id: 'job1', name: 'First Shift', desc: 'Finish a job', pay: 250, tag: 'JOB', gone: true },
+  { id: 'job25', name: 'Workaholic', desc: 'Finish 25 jobs', pay: 5000, tag: 'x25', gone: true },
   { id: 'fly', name: 'Wheels Up', desc: 'Take off in a plane', pay: 500, tag: 'FLY', test: () => player.plane && player.plane.air },
   { id: 'topgun', name: 'Top Gun', desc: 'Take off in the F/A-18 at Lambert', pay: 2500, tag: 'F18', test: () => fjIn() && player.plane.air },
   { id: 'mach', name: 'Supersonic', desc: 'Fly faster than sound in the F/A-18', pay: 5000, tag: 'M1', test: () => fjIn() && player.plane.v * 0.1 / 340.3 >= 1 },
@@ -45,6 +47,8 @@ BADGES.LIST = [
   { id: 'sights', name: 'Sightseer', desc: 'Visit the Arch, Busch Stadium, Forest Park, The Hill and Lambert', pay: 2500, tag: 'STL', test: () => (save.stats.seen || 0) === 31 },
   { id: 'miles', name: 'Road Trip', desc: 'Drive 25 miles', pay: 2500, tag: '25MI', test: () => kmiles(save.stats.dist || 0) >= 25 },
   { id: 'nuke', name: 'Nuclear Option', desc: 'Find the F/A-18\'s secret weapon, and use it', pay: 100000, tag: '☢', secret: true },
+  { id: 'gsup', name: 'Spooky', desc: 'Take off in the AC-130J gunship at Lambert', pay: 2500, tag: 'AC', test: () => gsIn() && player.plane.air },
+  { id: 'ghost', name: 'Ghostrider', desc: 'Land a 105 mm shell from the AC-130J', pay: 5000, tag: '105' },
 ];
 BADGES.byId = id => BADGES.LIST.findIndex(b => b.id === id);
 BADGES.has = id => save.badges.includes(BADGES.byId(id));
@@ -115,7 +119,7 @@ BADGES.frame = dt => {
   BADGES.t -= dt;
   if (BADGES.t > 0) return;
   BADGES.t = 0.4;
-  for (const B of BADGES.LIST) if (B.test && !save.badges.includes(BADGES.byId(B.id)) && B.test()) BADGES.award(B.id);
+  for (const B of BADGES.LIST) if (B.test && !B.gone && !save.badges.includes(BADGES.byId(B.id)) && B.test()) BADGES.award(B.id);
 };
 // a medal's chime
 function sfxBadge() { if (!audio.ready) return; const t = audio.ctx.currentTime; [784, 988, 1175, 1568, 1976].forEach((f, k) => tone(t + k * 0.07, f, f, 0.5 - k * 0.05, 0.1, 'triangle')); }
@@ -133,14 +137,15 @@ function badgeCard(B, i) {
 }
 function renderBadges(box) {
   box.textContent = '';
-  BADGES.LIST.forEach((B, i) => box.append(badgeCard(B, i)));
+  BADGES.LIST.forEach((B, i) => { if (!B.gone) box.append(badgeCard(B, i)); }); // (gone: retired with what they asked for)
 }
 let badgesFrom = 'play';
 function openBadges() {
   if (game.state !== 'play' && game.state !== 'paused') return;
   badgesFrom = game.state; $('pause').classList.remove('on');
   game.state = 'badges';
-  $('bcount').textContent = save.badges.length + ' of ' + BADGES.LIST.length + ' earned';
+  const live = BADGES.LIST.filter(B => !B.gone);
+  $('bcount').textContent = live.filter(B => save.badges.includes(BADGES.LIST.indexOf(B))).length + ' of ' + live.length + ' earned';
   $('bcash').textContent = money(BADGES.LIST.reduce((a, B, i) => a + (save.badges.includes(i) ? B.pay : 0), 0)) + ' in rewards';
   renderBadges($('bgrid')); $('badges').classList.add('on'); sfxJob();
 }

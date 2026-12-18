@@ -1,6 +1,6 @@
 // ---------- Story mode: Renny's story, told in missions ----------
 // Story plays in the same city as Sandbox, on a save of its own (SAVE_KEY + '-story', 01_core.js), with the jobs,
-// the tips and the apartment taken away (refillMarkers, updateTips, the tower's door) and a home of its own on the
+// the tips and the apartment taken away (updateTips, the tower's door) and a home of its own on the
 // north side. Everything it changes in the city (a gutted house, the people it draws, its truck) is set up when
 // Story starts (STORY.start), and a mode is chosen once a page load (Main menu reloads the page), so Sandbox always
 // gets the city untouched.

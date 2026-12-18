@@ -37,7 +37,7 @@ APT.after = (W, tiles, obbFill) => {
   // (the car park's bays round it, and where your own car waits: its bay on the tower's north side, facing the street)
   const bay = OWN.toMap(b, APT.W / 2 + 46, 34), bayA = OWN.heading(b, Math.PI / 2);
   W.parkSlots = W.parkSlots.filter(s => !on(s.x, s.y, 50) && Math.hypot(s.x - bay[0], s.y - bay[1]) > 60);
-  W.spots = W.spots.filter(s => !on(s[0], s[1], 40)); W.pickupSpots = W.pickupSpots.filter(s => !on(s[0], s[1], 40));
+  W.spots = W.spots.filter(s => !on(s[0], s[1], 40));
   // your house in St. Charles stays yours: its driveway still takes cars into your garage
   W.places.houseCar = W.places.startCar; W.places.houseSpawn = W.places.spawn;
   W.places.startCar = { x: bay[0], y: bay[1], a: bayA };
@@ -480,7 +480,7 @@ INT.enter = (room, spot, reset) => {
   player.x = p[0]; player.y = p[1]; player.z = R.floor; player.vx = player.vy = player.vz = 0; player.down = 0; player.chute = 0;
   player.dir = OWN.heading(b, la); player.hp = Math.max(player.hp, 1);
   cam3.yaw = player.dir; cam3.orbit = 0; cam3.trans = 0; INT.pitch = room === 'apt' ? -0.06 : -0.02;
-  lock.t = null; lock.manual = false; game.jump = null;
+  lock.t = null; lock.manual = false;
   if (reset) INT.resetObjs(room);
   updatePP(); cam.x = player.x; cam.y = player.y; game.fx = player.x; game.fy = player.y;
 };
@@ -748,7 +748,7 @@ INT.renderPC = () => {
   } else if (INT.page === 'bank') {
     P.append(h('h3', null, 'River City Bank'), h('div', 'pcsub', 'Checking account'));
     const g = h('div', 'dspec');
-    for (const [k, v] of [['Balance', money(save.cash)], ['Jobs done', String(save.jobs)], ['Stunt jumps', String(save.jumps.length)], ['Cars owned', String(save.garage.length)], ['Engine', 'Level ' + save.eng], ['Armour', 'Level ' + save.armor]]) { const d = h('div'); d.append(h('span', null, k), h('b', null, v)); g.append(d); }
+    for (const [k, v] of [['Balance', money(save.cash)], ['Cars owned', String(save.garage.length)], ['Engine', 'Level ' + save.eng], ['Armour', 'Level ' + save.armor]]) { const d = h('div'); d.append(h('span', null, k), h('b', null, v)); g.append(d); }
     P.append(g);
   } else if (INT.page === 'cars') {
     P.append(h('h3', null, 'Car finder'), h('div', 'pcsub', 'Every store sells every car, from a Pip to a Chiron. Pick one for a route.'));

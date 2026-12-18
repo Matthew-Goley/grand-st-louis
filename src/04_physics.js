@@ -275,7 +275,7 @@ function circleVsTiles(px, py, r, waterSolid, out, z) {
   // (its wings and a Cessna's are high enough to pass under)
   for (const p of game.planes || []) {
     if (p.air || p === player.plane || Math.abs(z - p.z) > 50) continue;
-    const jet = p.type === 'jet', ftr = p.type === 'fighter', reach = jet ? 160 : ftr ? 95 : 45;
+    const jet = p.type === 'jet' || p.type === 'gunship', ftr = p.type === 'fighter', reach = jet ? 160 : ftr ? 95 : 45;
     if (Math.abs(px - p.x) > reach + r || Math.abs(py - p.y) > reach + r) continue;
     const ca = Math.cos(p.a), sa = Math.sin(p.a), dx = px - p.x, dy = py - p.y, lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
     const before = _cb;
@@ -437,7 +437,6 @@ function onImpact(c, imp, other, x, y, fx) {
   c.touched = true;
   if (imp > 65) c.damage((imp - 65) * 0.11 * (c.player && other && other.cop ? 0.5 : 1));
   if (c.ai && c.ai.crash && imp > 110) c.ai.crash(imp);
-  if (c.player && game.job && game.job.type === 'fragile' && imp > 55) game.job.cargo -= imp * 0.16;
   if (fx && imp > 85 && game.time - c.lastHit > 0.12) {
     c.lastHit = game.time;
     const n = Math.min(14, Math.floor(imp / 22));

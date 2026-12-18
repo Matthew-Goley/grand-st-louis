@@ -57,7 +57,7 @@ function bounty(x, y) {
 // ---------- weapons ----------
 // One row per weapon, in the order of the number keys 1 to 9 (fists are 1). The basics:
 //   rate shots a second, dmg per bullet, spread aim wobble in radians, range in px, pellets per shot,
-//   pickup rounds from a crate or a store pack, max rounds carried, snd shot sound (07_audio.js),
+//   pickup rounds in a store pack, max rounds carried, snd shot sound (07_audio.js),
 //   price to buy in the gun store (0 = not sold), ammoPrice for one pack, free = always owned with endless ammo,
 //   endless = endless ammo once owned (the Golden Gun, unlocked by typing g u n).
 //   melee  a punch: no bullet, tracer, flash or gunfire; people take a few to go down (PED_HP)
@@ -507,11 +507,13 @@ function updateWeapons(dt) {
   for (let k = cashPops.length - 1; k >= 0; k--) { cashPops[k].t -= dt; if (cashPops[k].t <= 0) cashPops.splice(k, 1); }
   updateGrenades(dt);
   fjProjectiles(dt); // the fighter's rounds, rockets, bombs and missiles in flight
+  gsProjectiles(dt); // the gunship's (06e_gunship.js)
   // the minigun winds up while the trigger is held and winds down when it is let go
   const held = ctl.fire && !game.fade && player.down <= 0 && !!WEAPONS[player.weapon].spin;
   player.spin = clamp((player.spin || 0) + (held ? dt / 1.1 : -dt / 0.6), 0, 1);
   fjWeapons(dt); // (its engine sounds, and in the fighter its own weapons instead of the gun in your hand)
-  if (fjIn()) return;
+  gsWeapons(dt); // (the gunship's too)
+  if (fjIn() || gsIn()) return;
   if (game.fade || game.state !== 'play' || player.down > 0 || !ctl.fire || player.fireT > 0 || (player.swim && !player.car && !player.plane)) return; // (not while swimming, nor behind a menu online)
   const i = player.weapon, tank = inTank();
   if (!tank && ammoOf(i) <= 0) { cycleWeapon(1, true); if (ammoOf(player.weapon) <= 0) player.weapon = 0; player.fireT = 0.25; return; }
@@ -591,43 +593,6 @@ function punch(w) {
   if (!best) return;
   hitThing(best, kind, w.dmg, dx, dy, best.x, best.y, false, w);
   addPart('spark', hx + dx * 6, hy + dy * 6, rr(-40, 40), rr(-40, 40), 0.1, 1, '#fff2c8', true);
-}
-
-// ---------- weapon and health crates ----------
-const PICKUPS = {
-  smg: { col: '#5aa8ff', name: 'SMG' },
-  shotgun: { col: '#ff9f43', name: 'Shotgun' },
-  ammo: { col: '#ffd23f', name: 'Ammo' },
-  health: { col: '#5ee08a', name: 'Health' },
-};
-const PICK_ORDER = ['smg', 'health', 'shotgun', 'ammo'];
-function initPickups() { game.pickups = world.pickupSpots.map((s, k) => ({ x: s[0], y: s[1], type: PICK_ORDER[k % 4], t: 0 })); }
-function updatePickups(dt) {
-  for (const p of game.pickups) {
-    if (p.t > 0) { p.t -= dt; continue; }
-    if (Math.hypot(PP.x - p.x, PP.y - p.y) <= (player.car ? 46 : 24)) collectPickup(p);
-  }
-}
-function collectPickup(p) {
-  let msg = '';
-  if (p.type === 'smg' || p.type === 'shotgun') {
-    const i = p.type === 'smg' ? 2 : 3, first = !hasGun(i);
-    save.guns |= 1 << i; save.ammo[i] = Math.min(WEAPONS[i].max, save.ammo[i] + WEAPONS[i].pickup);
-    if (first) player.weapon = i;
-    msg = (first ? 'New weapon: ' : 'More ammo: ') + WEAPONS[i].name + ', ' + save.ammo[i] + ' rounds';
-  } else if (p.type === 'ammo') {
-    const takesAmmo = WEAPONS.map((w, i) => i).filter(i => !WEAPONS[i].free && !WEAPONS[i].endless && hasGun(i));
-    if (!takesAmmo.length) { toastOnce('Find or buy a gun that takes ammo first', 5); return; }
-    for (const i of takesAmmo) save.ammo[i] = Math.min(WEAPONS[i].max, (save.ammo[i] || 0) + Math.ceil(WEAPONS[i].pickup * 0.6));
-    msg = 'Ammo restocked';
-  } else {
-    player.hp = 100;
-    if (player.car) player.car.health = Math.min(player.car.maxHp, player.car.health + player.car.maxHp * 0.35);
-    msg = player.car ? 'Patched up the car' : 'Patched up';
-  }
-  p.t = 45;
-  SYNC.emit('pk', 0, game.pickups.indexOf(p), 45); // (online: gone for everyone until it comes back)
-  toast(msg, 2.2); sfxPickup(); persist();
 }
 
 // ---------- roadblocks ahead of a fleeing car ----------
@@ -796,7 +761,7 @@ function shellHit(g) {
   if (heli.on && Math.hypot(heli.x - x, heli.y - y) < 36 && Math.abs((heli.alt || 300) - z) < 30) return { kind: 'heli', o: heli };
   for (const p of game.planes || []) {
     if (p === player.plane) continue;
-    const r = p.type === 'jet' ? 120 : p.type === 'fighter' ? 70 : 45;
+    const r = p.type === 'jet' || p.type === 'gunship' ? 120 : p.type === 'fighter' ? 70 : 45;
     if (Math.hypot(p.x - x, p.y - y) < r && Math.abs(p.z + 12 - z) < 26) return { kind: p.air ? 'plane' : 'car', o: p };
   }
   if (z < 24) for (const p of game.peds) if (p.state !== 'down' && Math.abs(p.x - x) < 9 && Math.abs(p.y - y) < 9) return { kind: 'ped', o: p };
