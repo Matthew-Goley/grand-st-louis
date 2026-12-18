@@ -2567,44 +2567,13 @@ async function genWorld(seed) {
     });
   });
 
-  // ----- roadside spots for jobs, crates and stunt ramps -----
+  // ----- roadside spots (where the scatter keeps clear of, 08zr_scatter.js) -----
   for (const e of W.edges) {
     if (!e.walk || e.z) continue;
     for (let s = W.nodes[e.a].r + 80; s < e.len - W.nodes[e.b].r - 80; s += 260) {
       edgeSample(e, s, tmp);
       const o = e.w / 2 + e.walk * 0.5, x = tmp[0] - tmp[3] * o, y = tmp[1] + tmp[2] * o;
       if (tileAt(x, y) === WALK && W.styleAt(x, y)) W.spots.push([x, y]); // only in the towns, not the bare land
-    }
-  }
-  {
-    const cs = W.spots.slice();
-    for (let i = cs.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); const t = cs[i]; cs[i] = cs[j]; cs[j] = t; }
-    for (const s of cs) { if (W.pickupSpots.length >= 60) break; if (W.pickupSpots.every(q => Math.hypot(q[0] - s[0], q[1] - s[1]) > 1500)) W.pickupSpots.push(s); }
-  }
-  {
-    const treeIn = (tx, ty) => W.tGrid.has(ty * MAP + tx);
-    const rampOK = (tx, ty, d) => {
-      const px = -DY[d], py = DX[d];
-      for (let k = -7; k <= 15; k++) for (let s = -1; s <= 1; s++) {
-        const x = tx + DX[d] * k + px * s, y = ty + DY[d] * k + py * s, t = tile(x, y);
-        if (t === SOLID || t === WATER || t === MEDIAN || treeIn(x, y)) return false;
-        if (k <= 1 && t === ROAD) return false;
-      }
-      return true;
-    };
-    for (let k = 0; k < 60000 && W.ramps.length < 18; k++) {
-      const tx = Ri(4, MAP - 5), ty = Ri(4, MAP - 5), t = tile(tx, ty);
-      if (t !== PARK && t !== PAVE && t !== SAND && t !== GRASS) continue;
-      if (t === GRASS && R() < 0.85) continue;
-      const d = Ri(0, 3);
-      if (!rampOK(tx, ty, d)) continue;
-      const x = (tx + 0.5) * T, y = (ty + 0.5) * T;
-      // only in the built part of the map, near a road you can drive up
-      const st = W.styleAt(x, y);
-      if (!st || st === 'woods') continue;
-      let road = false; for (let a = 0; a < 8 && !road; a++) for (const r of [120, 240, 360]) if (tileAt(x + Math.cos(a * TAU / 8) * r, y + Math.sin(a * TAU / 8) * r) === ROAD) { road = true; break; }
-      if (!road || W.ramps.some(r => Math.hypot(r.x - x, r.y - y) < 1800)) continue;
-      W.ramps.push({ x, y, a: DIR_A[d], id: W.ramps.length });
     }
   }
 

@@ -1,5 +1,5 @@
 // ---------- HUD and map ----------
-// the little gun, crate and health icons, used by the HUD and painted onto the 3D crates
+// the little gun and health icons, used by the HUD
 function drawPickupGlyph(type, x, y, s, col) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.fillStyle = col || '#101612';
   if (type === 'health') { ctx.fillRect(-2, -6, 4, 12); ctx.fillRect(-6, -2, 12, 4); }
@@ -138,6 +138,14 @@ function drawHUD() {
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   // (a Story cutscene: only its black bars, subtitles and cards; 09e_story.js)
   if (STORY.cineOn || STORY.cineK > 0.5) { STORY.hud(L); drawToasts(L.W / 2, 14 + L.H * 0.11, L.W - 40); drawBanner(L.W / 2, L.H * 0.34, L.W); drawFade(L.W, L.H); return; }
+  // (the gunship's sensor: its own screen fills the picture, 09ba_gunship_hud.js)
+  if (gsGunner()) {
+    drawGunnerScreen(L);
+    drawToasts(L.W / 2, L.H * 0.17, Math.min(560, L.W - 40)); drawBanner(L.W / 2, L.H * 0.34, L.W);
+    if (game.state === 'map') drawBigMap(L.W, L.H);
+    drawHurt(L.W, L.H); drawFade(L.W, L.H);
+    return;
+  }
   drawStatus(14, 14);
   drawWanted(L.W - 14, 14);
   NAV.drawHUD(L); // (the route's next turn, 09c_nav.js)
@@ -145,6 +153,7 @@ function drawHUD() {
   drawRadar(L.radar.x, L.radar.y, L.radar.r);
   // (in the fighter jet its own cards take their place in the chase view, and in the cockpit the HUD shows it all)
   if (fjIn()) { if (!fjCockpit()) drawFighterCards(L); else drawFighterStores(L); }
+  else if (gsIn()) drawGunshipCards(L); // (09ba_gunship_hud.js)
   else {
     drawWeaponCard(L.weapon.x, L.weapon.y);
     if (L.vehicle) { if (player.plane) drawPlaneCard(L.vehicle.x, L.vehicle.y); else drawCarCard(L.vehicle.x, L.vehicle.y); }
@@ -152,13 +161,12 @@ function drawHUD() {
   if (fjIn() && game.state !== 'map') drawFighterHUD(); // (09b_fighter_hud.js)
   if (MOUSE.active() && game.state === 'play') drawCrosshair(L.W / 2, L.H / 2);
   const narrow = L.W < 820, topY = narrow ? 104 : 14, maxW = narrow ? L.W - 28 : Math.max(300, L.W - 560);
-  const objH = drawObjective(L.W / 2, topY, maxW) || STORY.drawObj(L.W / 2, topY, maxW);
+  const objH = STORY.drawObj(L.W / 2, topY, maxW);
   drawToasts(L.W / 2, topY + (objH ? objH + 10 : 0), maxW);
   drawBanner(L.W / 2, L.H * 0.34, L.W);
   // the prompt sits low in the middle, or above the cards where the screen is narrow
   const cardsLeft = L.vehicle ? Math.min(L.vehicle.x, L.weapon.x) : L.weapon.x;
   drawPrompt(L.W / 2, L.W / 2 + 180 > cardsLeft ? L.cardsTop - 24 : L.H - 40, L.W);
-  drawEdgeArrow(L.W, L.H, L.hs);
   STORY.hud(L); // (Story: subtitles, markers, its mission's panels)
   if (game.state === 'map') drawBigMap(L.W, L.H);
   drawHurt(L.W, L.H);
@@ -252,13 +260,12 @@ function drawRadar(cx, cy, R) {
     if (d > R - 7) { if (!edge) return; dx *= (R - 7) / d; dy *= (R - 7) / d; }
     ctx.fillStyle = col; circle(dx, dy, r); ctx.strokeStyle = '#0a0f0c'; ctx.lineWidth = 1.3; ctx.stroke();
   };
-  for (const p of game.pickups) if (p.t <= 0) blip(p.x, p.y, PICKUPS[p.type].col, 2.8, false);
-  for (const m of game.markers) blip(m.x, m.y, JOBS[m.type].col, 5, true);
   blip(world.places.shop.x, world.places.shop.y, '#ff7a1f', 4.5, false);
   for (const d of world.dealers || []) blip(d.x, d.y, '#ff4fa3', 4.5, false);
   const fl = Math.floor(game.time * 6) % 2;
   for (const c of game.cars) if (c.ai instanceof PoliceAI && !c.dead && !c.ai.leave) blip(c.x, c.y, fl ? '#ff4a3d' : '#3d7bff', 4, false);
   if (heli.on) blip(heli.x, heli.y, '#ffffff', 4, false);
+  if (gsIn() && GS.has) blip(GS.tx, GS.ty, '#ff5a4e', 5, true); // (the gunship's orbit, 06e_gunship.js)
   if (NET.on) SYNC.radar(blip); // (online: the other players, in their colours, on the rim when far)
   if (player.plane && world.rings) {
     // sky rings still to fly: the nearest one stays on the rim so you can always head for it
@@ -266,7 +273,6 @@ function drawRadar(cx, cy, R) {
     for (const r of world.rings) if (!(save.rings & (1 << r.id))) { const d = Math.hypot(r.x - PP.x, r.y - PP.y); if (d < nd) { nd = d; near = r; } }
     for (const r of world.rings) if (!(save.rings & (1 << r.id))) blip(r.x, r.y, '#ffb347', 4.5, r === near);
   }
-  if (game.job) blip(game.job.tx, game.job.ty, '#ffd23f', 6.5, true);
   FILL.radar(ctx, k, R); // (the main line's train, 08z_fill.js)
   const a = player.plane ? player.plane.a : player.car ? player.car.a : player.dir;
   ctx.save(); ctx.rotate(a);
@@ -367,31 +373,6 @@ function drawHurt(W, H) {
   g.addColorStop(0, 'rgba(210,30,30,0)'); g.addColorStop(1, 'rgba(210,30,30,' + a.toFixed(3) + ')');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
-function jobLine(J) {
-  const m = Math.round(Math.hypot(J.tx - PP.x, J.ty - PP.y) / 10) + ' m';
-  if (J.type === 'courier') return 'Deliver the package. ' + m;
-  if (J.type === 'fragile') return 'Cargo ' + Math.max(0, Math.round(J.cargo)) + '% intact. ' + m;
-  if (J.type === 'race') return 'Checkpoint ' + (J.cp + 1) + ' of ' + J.cps.length + '. ' + m;
-  if (J.stage === 0) return J.wait > 0 ? 'Hold still while the crew boards' : 'Stop at the pickup. ' + m;
-  return heatLevel() >= 1 ? 'Lose the police, then reach the hideout' : 'Hideout. ' + m;
-}
-function drawObjective(cx, y, maxW) {
-  const J = game.job;
-  if (!J) return 0;
-  const info = JOBS[J.type], timer = J.time !== undefined ? Math.max(0, J.time) : null, sub = jobLine(J);
-  ctx.font = hudFont(600, 14);
-  const w = Math.min(maxW, Math.max(270, ctx.measureText(sub).width + 44 + (timer !== null ? 74 : 0))), x = cx - w / 2, h = 58;
-  ctx.fillStyle = UI.accent; rrect(ctx, x, y, w, h, 10); ctx.fill();
-  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = UI.ink;
-  ctx.font = hudFont(900, 16); ctx.fillText(info.name, x + 16, y + 25);
-  ctx.font = hudFont(600, 14); ctx.fillText(fitText(sub, w - 32 - (timer !== null ? 74 : 0)), x + 16, y + 45);
-  if (timer !== null) {
-    ctx.textAlign = 'right'; ctx.font = hudFont(900, 24);
-    ctx.fillStyle = timer < 10 && Math.floor(game.time * 4) % 2 ? '#b3261e' : UI.ink;
-    ctx.fillText(fmtTime(timer), x + w - 16, y + 38);
-  }
-  return h;
-}
 function drawToasts(cx, y, maxW) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = hudFont(700, 15);
   for (const t of toasts) {
@@ -424,7 +405,6 @@ function promptText() {
   const c = player.car;
   if (c) {
     if (c.fire > 0 && !c.dead) return ['E', 'Bail out, the engine is on fire'];
-    if (game.job && game.job.type === 'getaway' && game.job.stage === 0 && Math.hypot(game.job.tx - PP.x, game.job.ty - PP.y) < 54 && c.speed > 45) return [null, 'Stop in the marker so the crew can climb in'];
     return null;
   }
   // (in the fighter's air the prompt would sit in the way of the HUD: E still ejects)
@@ -448,26 +428,9 @@ function drawPrompt(cx, y, W) {
   ctx.font = hudFont(700, 15); ctx.textAlign = 'left'; ctx.fillStyle = '#f6f6f0';
   ctx.fillText(fitText(p[1], w - (p[0] ? 54 : 24)), x + (p[0] ? 44 : 14), y + 1);
 }
-function drawEdgeArrow(W, H, hs) {
-  const J = game.job;
-  if (!J || game.state !== 'play') return;
-  const q = screenToward(J.tx, J.ty), x = q.x / hs, y = q.y / hs, m = 50;
-  if (q.on && x > m && x < W - m && y > m + 60 && y < H - m) return;
-  const cx = W / 2, cy = H / 2, dx = x - cx, dy = y - cy;
-  const t = Math.min((W / 2 - m) / Math.max(1e-6, Math.abs(dx)), (H / 2 - m) / Math.max(1e-6, Math.abs(dy)));
-  const ax = cx + dx * t, ay = cy + dy * t;
-  ctx.save(); ctx.translate(ax, ay); ctx.rotate(Math.atan2(dy, dx));
-  ctx.fillStyle = JOBS[J.type].col; ctx.strokeStyle = '#101612'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-10, -13); ctx.lineTo(-4, 0); ctx.lineTo(-10, 13); ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.restore();
-  ctx.font = hudFont(800, 12); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const lx = ax - Math.cos(Math.atan2(dy, dx)) * 30, ly = ay - Math.sin(Math.atan2(dy, dx)) * 30, txt = Math.round(Math.hypot(J.tx - PP.x, J.ty - PP.y) / 10) + ' m';
-  ctx.fillStyle = 'rgba(8,22,28,0.8)'; rrect(ctx, lx - 24, ly - 10, 48, 20, 8); ctx.fill();
-  ctx.fillStyle = '#f6f6f0'; ctx.fillText(txt, lx, ly + 1);
-}
 // ---------- the city map (M): drag to move, wheel or + and - to zoom, chips turn markers on and off ----------
-const MAPV = { z: 4, cx: 0, cy: 0, t: 0, show: { jobs: true, places: true, landmarks: true, jumps: true, crates: true, names: true, hwnow: false, hwplan: false, grid: true }, btns: [], ptr: new Map(), moved: 0 };
-const MAP_LAYERS = [['jobs', 'Jobs'], ['places', 'Services'], ['landmarks', 'Landmarks'], ['jumps', 'Jumps'], ['crates', 'Crates'], ['names', 'Names'], ['hwnow', 'Highways now'], ['hwplan', 'Highway plan'], ['grid', 'New grid']];
+const MAPV = { z: 4, cx: 0, cy: 0, t: 0, show: { places: true, landmarks: true, names: true, hwnow: false, hwplan: false, grid: true }, btns: [], ptr: new Map(), moved: 0 };
+const MAP_LAYERS = [['places', 'Services'], ['landmarks', 'Landmarks'], ['names', 'Names'], ['hwnow', 'Highways now'], ['hwplan', 'Highway plan'], ['grid', 'New grid']];
 // the highway layer's colours and names, in the order the key lists them: what each stretch of interstate is
 // built as now (world.hwLines) or planned as (GEO.hwPlan)
 const HW_TYPES = {
@@ -648,6 +611,7 @@ function drawBigMap(W, H) {
   LAM.map(ctx, P, s);
   // the route and its pin (09c_nav.js)
   NAV.drawMap(ctx, P, s);
+  gsMapDraw(P, s); // (in the gunship: the circle it flies, 06e_gunship.js)
   // the downtown fill: Mill Creek Valley's tracks, the drainage channel and the small parks (08z_fill.js)
   FILL.map(ctx, P, s);
   // Forest Park's buildings and the names of its places (08zp_forest.js)
@@ -709,12 +673,6 @@ function drawBigMap(W, H) {
       ctx.font = hudFont(800, fs); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(6,20,26,0.8)'; ctx.strokeText(D.name, px, py); ctx.fillStyle = '#f6f6f0'; ctx.fillText(D.name, px, py);
     }
   }
-  if (SH.jumps) for (const r of world.ramps) {
-    const [px, py] = P(r.x, r.y), found = save.jumps.includes(r.id);
-    ctx.save(); ctx.translate(px, py); ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = found ? '#7fe3ff' : 'rgba(0,0,0,0)'; ctx.strokeStyle = found ? '#101612' : '#7fe3ff'; ctx.lineWidth = 1.6;
-    ctx.fillRect(-4, -4, 8, 8); ctx.strokeRect(-4, -4, 8, 8); ctx.restore();
-  }
   const pl = world.places;
   if (SH.landmarks) {
     // each name goes under its star, or over it, or to one side, wherever it overlaps no name already drawn; one
@@ -741,9 +699,6 @@ function drawBigMap(W, H) {
   }
   icon(pl.spawn.x, pl.spawn.y, '#f6f6f0', '\u2302', 8);
   if (pl.houseSpawn) icon(pl.houseSpawn.x, pl.houseSpawn.y, '#cbbfe2', '\u2302', 7); // (your house in St. Charles)
-  if (SH.crates) for (const p of game.pickups) { const [qx, qy] = P(p.x, p.y); ctx.fillStyle = p.t > 0 ? 'rgba(246,246,240,0.25)' : PICKUPS[p.type].col; ctx.fillRect(qx - 3, qy - 3, 6, 6); ctx.strokeStyle = '#101612'; ctx.lineWidth = 1; ctx.strokeRect(qx - 3, qy - 3, 6, 6); }
-  if (SH.jobs) for (const m of game.markers) icon(m.x, m.y, JOBS[m.type].col, JOBS[m.type].letter, 8);
-  if (game.job) { const [px, py] = P(game.job.tx, game.job.ty); ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, py, 10 + Math.sin(game.time * 6) * 2, 0, TAU); ctx.stroke(); }
   // (online: the other players, a dot in their colour with their name)
   if (NET.on) for (const o of SYNC.rps.values()) {
     const v = o.plane || o.car || o, [qx, qy] = P(v.x, v.y);
@@ -794,14 +749,14 @@ function drawBigMap(W, H) {
   }
   MAPV.top = cy + 42;
   ctx.font = hudFont(600, 13); ctx.fillStyle = '#d4ead9'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  const found = world.ramps.filter(r => save.jumps.includes(r.id)).length;
-  ctx.fillText(fitText('Drag or WASD to move, wheel or + and - to zoom, M to close.' + ' Stunt jumps found: ' + found + ' of ' + world.ramps.length + '.', W - 30), W / 2, H - 14);
+  ctx.fillText(fitText('Drag or WASD to move, wheel or + and - to zoom, M to close.', W - 30), W / 2, H - 14);
 }
 // the black-and-white of the wasted moment, set on the 3D picture's canvas (only when it changes)
 let _wastedF = '';
 function drawFade(W, H) {
   const f = game.fade, wk = wastedK();
-  const flt = wk >= 0 ? 'grayscale(' + Math.min(1, wk * 4).toFixed(2) + ') contrast(' + (1 + Math.min(1, wk * 4) * 0.15).toFixed(2) + ') brightness(' + (1 - wk * 0.25).toFixed(2) + ')' : '';
+  // (or the gunship sensor's picture: grey infrared, white hot or black hot, or its grey TV, 09ba_gunship_hud.js)
+  const flt = wk >= 0 ? 'grayscale(' + Math.min(1, wk * 4).toFixed(2) + ') contrast(' + (1 + Math.min(1, wk * 4) * 0.15).toFixed(2) + ') brightness(' + (1 - wk * 0.25).toFixed(2) + ')' : gsGunner() ? gsFilter() : '';
   if (flt !== _wastedF && typeof glCanvas !== 'undefined') { _wastedF = flt; glCanvas.style.filter = flt; }
   if (!f) return;
   if (wk >= 0) {

@@ -690,7 +690,7 @@ function fjSweep(x0, y0, z0, x1, y1, z1, skip, things) {
     if (heli.on) { const f = fjSegBall(x0, y0, z0, dx, dy, dz, heli.x, heli.y, heli.alt || 300, 36); if (f >= 0 && f < best) { best = f; kind = 'air'; obj = heli; } }
     for (const q of game.planes || []) {
       if (q.dead || q === skip || q === player.plane || q.x < mx0 - 150 || q.x > mx1 + 150 || q.y < my0 - 150 || q.y > my1 + 150) continue;
-      const big = q.type === 'jet', ftr = q.type === 'fighter', f = fjSegBox(x0, y0, z0, dx, dy, dz, q.x, q.y, q.a, big ? 140 : ftr ? 82 : 40, big ? 60 : ftr ? 34 : 45, q.z, q.z + (big ? 70 : ftr ? 32 : 36));
+      const big = q.type === 'jet', gs = q.type === 'gunship', ftr = q.type === 'fighter', f = fjSegBox(x0, y0, z0, dx, dy, dz, q.x, q.y, q.a, gs ? 125 : big ? 140 : ftr ? 82 : 40, gs ? 150 : big ? 60 : ftr ? 34 : 45, q.z, q.z + (gs ? 95 : big ? 70 : ftr ? 32 : 36));
       if (f >= 0 && f < best) { best = f; kind = 'plane'; obj = q; }
     }
   }

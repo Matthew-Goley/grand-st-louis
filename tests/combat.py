@@ -62,16 +62,6 @@ with sync_playwright() as p:
     # (the game begins up in your apartment: step out onto the street first)
     page.wait_for_timeout(300); ev("() => __ph.INT.exitToStreet()")
 
-    # ---- crates ----
-    info = ev("""() => ({ n: __ph.game.pickups.length, types: [...new Set(__ph.game.pickups.map(p => p.type))],
-      bad: __ph.game.pickups.filter(p => { const t = __ph.tileAt(p.x, p.y); return t === 6 || t === 0; }).length,
-      minGap: Math.min(...__ph.game.pickups.map((a, i) => Math.min(...__ph.game.pickups.filter((b, j) => j !== i).map(b => Math.hypot(a.x - b.x, a.y - b.y))))) })""")
-    print('crates', info)
-    check(info['n'] >= 12, 'crates placed (%d)' % info['n'])
-    check(sorted(info['types']) == ['ammo', 'health', 'shotgun', 'smg'], 'all four crate types present')
-    check(info['bad'] == 0, 'crates sit on open ground')
-    check(info['minGap'] > 900, 'crates spread out (min gap %d)' % info['minGap'])
-
     # ---- zoom on foot ----
     page.wait_for_timeout(4500)
     sz = ev("() => __ph.cam.sz")
@@ -128,14 +118,9 @@ with sync_playwright() as p:
       return { away, back, moved: Math.round(Math.hypot(__tgt.x - b[0], __tgt.y - b[1])), hit: __ph.carHitsBody ? 1 : 0 }; }""")
     check(r['away'] and r['back'] and r['moved'] < 2, 'away from them they are put away, and back again they lie where they fell (%s)' % r)
 
-    # ---- SMG crate ----
-    print('before smg', ev("() => ({ fade: __ph.game.fade && __ph.game.fade.title, down: __ph.player.down, police: __ph.game.cars.filter(c => c.ai && c.ai.constructor.name === 'PoliceAI').length })"))
-    ev("() => { __ph.clearPolice(); __ph.game.fade = null; const c = __ph.game.pickups.find(p => p.type === 'smg'); __ph.player.x = c.x; __ph.player.y = c.y; }")
-    page.wait_for_timeout(400)
-    r = ev("() => ({ guns: __ph.save.guns, ammo: __ph.save.ammo.slice(), w: __ph.player.weapon, crate: __ph.game.pickups.find(p => p.type === 'smg' && Math.hypot(p.x - __ph.player.x, p.y - __ph.player.y) < 30).t })")
-    print('smg pickup', r)
-    check(r['guns'] & 4 and r['ammo'][2] == 180 and r['w'] == 2, 'SMG crate gives the SMG with 180 rounds and equips it')
-    check(r['crate'] > 40, 'crate goes on cooldown after pickup')
+    # ---- the SMG (the crates are gone: given straight away) ----
+    ev("() => { __ph.clearPolice(); __ph.game.fade = null; __ph.save.guns |= 4; __ph.save.ammo[2] = 180; __ph.player.weapon = 2; __ph.persist(); }")
+    page.wait_for_timeout(200)
     store = ev("() => JSON.parse(localStorage.getItem('port-halcyon-save-v1') || '{}')")
     check(store.get('guns', 0) & 4 and store.get('ammo', [0, 0, 0])[2] == 180, 'weapons and ammo saved to localStorage')
     a0 = ev("() => __ph.save.ammo[2]")
@@ -147,25 +132,15 @@ with sync_playwright() as p:
     page.keyboard.press('3'); page.wait_for_timeout(100)
     check(ev("() => __ph.player.weapon") == 2, 'number key 3 selects the SMG')
     page.keyboard.press('4'); page.wait_for_timeout(100)
-    check(ev("() => __ph.player.weapon") == 2, 'number key 4 does nothing before finding the shotgun')
+    check(ev("() => __ph.player.weapon") == 2, 'number key 4 does nothing before owning the shotgun')
 
     # ---- shotgun: 7 pellets ----
     print('before shotgun', ev("() => ({ fade: __ph.game.fade && __ph.game.fade.title, heat: __ph.game.heat, down: __ph.player.down })"))
-    ev("() => { __ph.game.heat = 0; __ph.clearPolice(); __ph.game.fade = null; __ph.player.down = 0; const c = __ph.game.pickups.find(p => p.type === 'shotgun'); __ph.player.x = c.x; __ph.player.y = c.y; }")
-    page.wait_for_timeout(400)
-    check(ev("() => __ph.player.weapon === 3 && __ph.save.ammo[3] === 16"), 'shotgun crate equips the shotgun with 16 shells')
+    ev("() => { __ph.game.heat = 0; __ph.clearPolice(); __ph.game.fade = null; __ph.player.down = 0; __ph.save.guns |= 8; __ph.save.ammo[3] = 16; __ph.player.weapon = 3; }")
+    page.wait_for_timeout(200)
     print('shotgun state', ev("() => ({ fireT: __ph.player.fireT, fire: __ph.ctl.fire, w: __ph.player.weapon, ammo: __ph.ammoOf(__ph.player.weapon), state: __ph.game.state, fade: !!__ph.game.fade, down: __ph.player.down, car: !!__ph.player.car, lock: !!__ph.lock.t, tracers: __ph.tracers.length })"))
     n = ev("() => { __ph.tracers.length = 0; __ph.player.fireT = 0; __ph.keys.KeyJ = true; __ph.tick(1); __ph.keys.KeyJ = false; return __ph.tracers.length; }")
     check(n >= 7, 'one shotgun blast fires 7 pellets (%d tracers)' % n)
-
-    # ---- ammo crate and health crate ----
-    ev("() => { __ph.player.hp = 40; const c = __ph.game.pickups.find(p => p.type === 'health' && p.t <= 0); __ph.player.x = c.x; __ph.player.y = c.y; }")
-    page.wait_for_timeout(400)
-    check(ev("() => __ph.player.hp") >= 99, 'health crate patches the player up')
-    ev("() => { __ph.save.ammo[2] = 10; __ph.save.ammo[3] = 2; const c = __ph.game.pickups.find(p => p.type === 'ammo' && p.t <= 0); __ph.player.x = c.x; __ph.player.y = c.y; }")
-    page.wait_for_timeout(400)
-    r = ev("() => __ph.save.ammo.slice()")
-    check(r[2] == 118 and r[3] == 12, 'ammo crate restocks both guns (%s)' % r)
 
     # ---- gun store ----
     ev("() => { __ph.game.heat = 0; __ph.clearPolice(); __ph.save.cash = 5000; }")
@@ -471,7 +446,7 @@ with sync_playwright() as p:
     check(z_fast < 0.7, 'at top speed the camera zooms out (sz %.2f)' % z_fast)
     check(ev("() => __ph.viewR()") > 900, 'spawn ring grows with the zoomed out view')
 
-    # ---- big map shows crates ----
+    # ---- the big map ----
     page.keyboard.press('m'); page.wait_for_timeout(300)
     page.screenshot(path=OUT + '47_map.png')
     page.keyboard.press('m'); page.wait_for_timeout(200)
@@ -517,7 +492,9 @@ with sync_playwright() as p:
     check(r['guns'] == 15 and r['ammo'][2] == 77 and r['ammo'][3] == 9, 'an older save moves its guns up a slot for the fists (%s)' % r)
 
     # ---- cheats: g u n and t a n k ----
-    page.click('#play'); page.wait_for_timeout(700); ev("() => __ph.INT.exitToStreet()") # (out of the apartment)
+    page.click('#play'); page.wait_for_timeout(700)
+    page.wait_for_function('!window.__ph.game.fade && window.__ph.game.state === "play"', timeout=20000)
+    ev("() => __ph.INT.exitToStreet()") # (out of the apartment, once the start has settled)
     page.mouse.click(400, 300); page.keyboard.press('g'); page.keyboard.press('u'); page.keyboard.press('n'); page.wait_for_timeout(150)
     check(ev("() => __ph.hasGun(9) && __ph.player.weapon === 9"), 'typing g u n gives the Golden Gun and puts it in hand')
     page.keyboard.press('g'); page.keyboard.press('u'); page.keyboard.press('n'); page.wait_for_timeout(150)

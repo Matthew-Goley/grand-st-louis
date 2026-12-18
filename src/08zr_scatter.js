@@ -56,7 +56,7 @@ function fillGrass(W, tiles, ctx) {
   const zones = (W.plan && W.plan.zones) || [];
   for (const Z of zones) for (let y = Math.max(0, Math.floor(Z.y0 / T)); y <= Math.min(N - 1, Math.floor(Z.y1 / T)); y++) for (let x = Math.max(0, Math.floor(Z.x0 / T)); x <= Math.min(N - 1, Math.floor(Z.x1 / T)); x++) keep[y * N + x] = 0;
   // the spots the game's activities use: jobs, crates, stunt jumps and their run-ups, the places
-  const spots = [...(W.spots || []), ...(W.pickupSpots || [])].map(p => [p.x === undefined ? p[0] : p.x, p.y === undefined ? p[1] : p.y, 70]);
+  const spots = (W.spots || []).map(p => [p.x === undefined ? p[0] : p.x, p.y === undefined ? p[1] : p.y, 70]);
   for (const r of W.ramps || []) spots.push([r.x, r.y, 420]);
   for (const k of ['hospitals', 'polices']) for (const p of (W.places && W.places[k]) || []) spots.push([p.x, p.y, 90]);
   for (const [sx, sy, sr] of spots) { const n = Math.ceil(sr / T), tx = Math.floor(sx / T), ty = Math.floor(sy / T); for (let dy = -n; dy <= n; dy++) for (let dx = -n; dx <= n; dx++) { const x = tx + dx, y = ty + dy; if (x >= 0 && y >= 0 && x < N && y < N) keep[y * N + x] = 0; } }

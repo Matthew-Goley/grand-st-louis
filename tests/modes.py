@@ -88,10 +88,10 @@ with sync_playwright() as p:
             page.keyboard.press('Enter')
             page.wait_for_timeout(900)
             r = ev("""() => ({ state: __ph.game.state, mode: __ph.game.mode, cash: __ph.save.cash, home: __ph.save.garage[__ph.save.homeCar].t, n: __ph.save.garage.length,
-              step: __ph.M1.S && __ph.M1.S.step, inside: __ph.INT.on, markers: __ph.game.markers.length })""")
+              step: __ph.M1.S && __ph.M1.S.step, inside: __ph.INT.on })""")
             check(r['state'] == 'play' and r['mode'] == 'story', 'Enter on Story starts Story', r)
             check(r['cash'] == 77 and r['home'] == 'flatbed' and r['n'] == 1, "Story plays its own save (Renny's)", r)
-            check(r['step'] == 'pull' and not r['inside'] and r['markers'] == 0, 'Story opens on its first mission, not in the apartment, with no jobs', r)
+            check(r['step'] == 'pull' and not r['inside'], 'Story opens on its first mission, not in the apartment', r)
             r = ev("""() => { __ph.save.cash = 555; __ph.persist(); const sb = JSON.parse(localStorage.getItem('port-halcyon-save-v1')), st = JSON.parse(localStorage.getItem('port-halcyon-save-v1-story'));
               return { sandbox: sb && sb.cash, story: st && st.cash }; }""")
             check(r['story'] == 555 and r['sandbox'] == SANDBOX_SAVE['cash'], "Story saves under its own key and leaves Sandbox's progress alone", r)
@@ -103,10 +103,10 @@ with sync_playwright() as p:
             page.wait_for_timeout(900)
             r = ev("""() => { const S = __ph.save, car = __ph.game.cars.find(c => c.garage === S.homeCar), bay = __ph.world.places.startCar;
               return { state: __ph.game.state, mode: __ph.game.mode, cash: S.cash, guns: S.guns, up: [S.eng, S.tire, S.armor], garage: S.garage.map(g => g.t), inside: __ph.INT.on,
-                markers: __ph.game.markers.length, story: __ph.STORY.on, parked: car ? [car.type, Math.round(Math.hypot(car.x - bay.x, car.y - bay.y))] : null }; }""")
+                story: __ph.STORY.on, parked: car ? [car.type, Math.round(Math.hypot(car.x - bay.x, car.y - bay.y))] : null }; }""")
             check(r['state'] == 'play' and r['mode'] == 'sandbox', 'a click on Sandbox starts Sandbox', r)
             check(SANDBOX_SAVE['cash'] <= r['cash'] < SANDBOX_SAVE['cash'] + 600 and r['garage'] == ['rally', 'muscle'] and r['guns'] == 3 and r['up'] == [0, 0, 0], 'Sandbox plays the progress saved as always, nothing unlocked (a badge may pay on arrival)', r)
-            check(r['inside'] and r['markers'] > 0 and not r['story'], 'Sandbox starts in your apartment, with the jobs', r)
+            check(r['inside'] and not r['story'], 'Sandbox starts in your apartment', r)
             check(r['parked'] and r['parked'][0] == 'rally' and r['parked'][1] < 40, 'your car waits in the bay', r)
             # (its progress under the old key; Story's, seeded at the start of this page, untouched)
             r = ev("""() => { __ph.save.cash = 12345; __ph.persist(); const sb = JSON.parse(localStorage.getItem('port-halcyon-save-v1')), st = JSON.parse(localStorage.getItem('port-halcyon-save-v1-story'));

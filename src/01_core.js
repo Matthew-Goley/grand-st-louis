@@ -78,7 +78,8 @@ const SAVE_KEY = 'port-halcyon-save-v1';
 // save.guns has one bit per gun the player owns
 // Fists are slot 0; saves from before they were added (no `fists` field) are moved up one slot when loaded.
 const GUN_SLOTS = 10;
-// the map's version: raise it when a change to the roads moves the stunt jumps (a save from another version forgets them)
+// the map's version: raise it when a change to the map should show the tips again (a save from another version
+// clears its old stunt jumps, which are gone now, and its tips)
 const MAP_V = 18;
 // save.garage is your cars: model t, paint c and condition h (0 to 1). homeCar is the one on the driveway.
 const GARAGE_START = () => [{ t: 'rally', c: '#ff6a1f', h: 1 }];

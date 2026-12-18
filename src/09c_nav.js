@@ -79,6 +79,8 @@ NAV.mapClick = (sx, sy) => {
   const R = mapRect();
   if (sx < R.x || sx > R.x + R.w || sy < R.y || sy > R.y + R.h) return false;
   const s = mapScale(R), wx = MAPV.cx + (sx - R.x - R.w / 2) / s, wy = MAPV.cy + (sy - R.y - R.h / 2) / s;
+  // (in the gunship a click picks the place to circle instead, and the map closes: 06e_gunship.js)
+  if (gsIn()) { gsSetTarget(wx, wy); game.state = 'play'; return true; }
   if (NAV.on && NAV.dest) {
     const px = R.x + R.w / 2 + (NAV.dest.x - MAPV.cx) * s, py = R.y + R.h / 2 + (NAV.dest.y - MAPV.cy) * s;
     if (Math.hypot(sx - px, sy - (py - 12)) < 16) { NAV.end(); return true; }

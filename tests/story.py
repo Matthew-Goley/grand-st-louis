@@ -69,13 +69,12 @@ def main():
         # ---------------------------------------------------------------- a new Story
         start_story(True)
         r = ev('''() => { const S = __ph.STORY, M = __ph.M1, P = M.P; return { mode: __ph.game.mode, ready: S.ready, step: M.S && M.S.step, clock: __ph.game.clock,
-          cash: __ph.save.cash, garage: __ph.save.garage.map(g => g.t), markers: __ph.game.markers.length, inside: __ph.INT.on, cp: __ph.save.story.cp,
+          cash: __ph.save.cash, garage: __ph.save.garage.map(g => g.t), inside: __ph.INT.on, cp: __ph.save.story.cp,
           shell: P && P.H.proto, oph: P && P.O.proto, list: P && P.L.proto, town: P && P.town.r, signs: P && P.signs.length, cast: S.cast.length, err: window.__phErr || null } }''')
         print(json.dumps(r))
         check('story starts the first mission', r['mode'] == 'story' and r['ready'] and r['step'] == 'pull', r)
         check('it is two in the morning', 1.9 < r['clock'] < 2.3, r['clock'])
         check('a new Story: $60 and the flatbed', r['cash'] == 60 and r['garage'] == ['flatbed'], r)
-        check('no jobs in Story', r['markers'] == 0)
         check('not in the apartment', not r['inside'])
         check('the street: a shell, a house across, the list house', r['shell'] and r['oph'] and r['list'], r)
         check('Pembrook has a line and signs', r['town'] and r['town'] > 300 and r['signs'] >= 1, r)
@@ -303,9 +302,9 @@ def main():
         key('Space', 4)
         tick(10)
         r = ev('''() => ({ m: !!__ph.STORY.m, done: __ph.save.story.done1, garage: __ph.save.garage.map(g => g.t), car: __ph.game.startCar && __ph.game.startCar.type,
-          home: Math.hypot(__ph.player.x - __ph.world.places.spawn.x, __ph.player.y - __ph.world.places.spawn.y), clock: __ph.game.clock, markers: __ph.game.markers.length })''')
+          home: Math.hypot(__ph.player.x - __ph.world.places.spawn.x, __ph.player.y - __ph.world.places.spawn.y), clock: __ph.game.clock })''')
         check('mission complete: free roam at home, the truck in your garage', not r['m'] and r['done'] == 1 and r['garage'][0] == 'flatbed' and r['car'] == 'flatbed' and r['home'] < 40, r)
-        check('morning, and still no jobs', 8 < r['clock'] < 11 and r['markers'] == 0, r)
+        check('morning', 8 < r['clock'] < 11, r)
         shot('19_free_roam')
         # Go home in free roam goes to Renny's place
         ev('() => { __ph.player.x += 600; }')
@@ -342,9 +341,9 @@ def main():
         goto(page)
         page.click('#play')
         tick(10)
-        r = ev('''() => ({ mode: __ph.game.mode, inside: __ph.INT.on, story: __ph.STORY.on, P: !!__ph.M1.P, cast: __ph.STORY.cast.length, markers: __ph.game.markers.length,
+        r = ev('''() => ({ mode: __ph.game.mode, inside: __ph.INT.on, story: __ph.STORY.on, P: !!__ph.M1.P, cast: __ph.STORY.cast.length,
           cars: __ph.game.cars.filter(c => c.type === 'flatbed').length, cash: __ph.save.cash })''')
-        check('Sandbox: the apartment, the jobs, no story anywhere', r['mode'] == 'sandbox' and r['inside'] and not r['story'] and not r['P'] and r['cast'] == 0 and r['markers'] > 0 and r['cars'] == 0, r)
+        check('Sandbox: the apartment, no story anywhere', r['mode'] == 'sandbox' and r['inside'] and not r['story'] and not r['P'] and r['cast'] == 0 and r['cars'] == 0, r)
         b.close()
     print('JS ERRORS:', JS_ERRORS[:5])
     print('FAILS:', len(fails), fails)

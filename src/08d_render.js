@@ -138,7 +138,6 @@ function glSetup() {
   R3.atlas = texFromCanvas(drawAtlas(), true);
   R3.signs = texFromCanvas(drawSignAtlas(), false);
   for (const [k, v] of Object.entries(AT)) { UV[k] = atlasUV(v); UVF[k] = atlasUV(v, true); }
-  R3.jobUV = Object.keys(JOBS).map((k, n) => atlasUV(AT.job + n, true)); R3.pickUV = PICK_ORDER.map((k, n) => atlasUV(AT.pick + n));
   // stand-ins so every sampler always has a texture of the right kind bound
   R3.black = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, R3.black); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
   R3.shTex = null; R3.lmTex = null; GQ.shadow = -1; GQ.lm = -1;
@@ -146,7 +145,7 @@ function glSetup() {
   // start-up timings in milliseconds, for checking load time (window.__ph.GQ.boot)
   const tm = GQ.boot = {}, t0 = performance.now(), mark = k => { tm[k] = Math.round(performance.now() - t0); };
   for (const t of Object.keys(CAR_TYPES)) MESH.cars[t] = t === 'tank' ? buildTankMesh() : EXO[t] ? buildBlockyCar(t) : buildCarMesh(t);
-  MESH.heli = buildHeliMesh(); MESH.cessna = buildCessnaMesh(); MESH.jet = buildJetMesh(true); MESH.jetUp = buildJetMesh(false); fjMeshes(); MESH.ring = buildRingMesh(); buildMiscMeshes(); mark('models');
+  MESH.heli = buildHeliMesh(); MESH.cessna = buildCessnaMesh(); MESH.jet = buildJetMesh(true); MESH.jetUp = buildJetMesh(false); fjMeshes(); gsMeshes(); MESH.ring = buildRingMesh(); buildMiscMeshes(); mark('models');
   buildCity(); OWN.build(); buildProps(); buildBldMeshes(); bldSolidTops(); buildFloods(); buildFarLights(); mark('city'); buildTerrain(); mark('terrain'); groundSetup(); mark('ground');
   R3.ready = true;
   return true;
@@ -178,6 +177,8 @@ function updateCam3(dt) {
   // they tilt (every other camera keeps the horizon level)
   C.upv = null; C.near = 3;
   if (!title && fjIn() && !C.fixed) { fjCamera(C, dt); return; }
+  C.lodK = 1;
+  if (!title && gsIn() && !C.fixed) { gsCamera(C, dt); return; } // (the gunship's sensor and chase cameras, 06e_gunship.js)
   // indoors (your apartment, its lobby): close behind your shoulder (08df_apartment.js)
   if (!title && INT.on && (player.car || player.plane)) INT.leave();
   if (!title && INT.on && !C.fixed) { INT.camera(C, dt); return; }
@@ -600,6 +601,8 @@ function setCommon(P, vp) {
   if (u.uSunSky) gl.uniform3fv(u.uSunSky, L.skySun);
   if (u.uFog) gl.uniform2f(u.uFog, C.fogS, C.fogE);
   if (u.uTint) gl.uniform3fv(u.uTint, L.tint);
+  if (u.uIR) gl.uniform2f(u.uIR, gsIR(), 0.5 + L.night * 1.6); // (the gunship's infrared picture, 06e_gunship.js)
+  if (u.uHeat) gl.uniform1f(u.uHeat, 0);
   if (u.uTime) gl.uniform1f(u.uTime, game.time);
   if (u.uNight) gl.uniform1f(u.uNight, L.night);
   if (u.uOccT) gl.uniform1f(u.uOccT, occT(game.clock));
@@ -946,8 +949,6 @@ function renderLightMap() {
     if (c.siren) { const ph = Math.floor(game.time * 8 + c.id) % 2; Lst.add(1, c.x, 0, c.y, 0, 0, 0, 0, 85, 85, ph ? 1 : 0.15, ph ? 0.12 : 0.3, ph ? 0.1 : 1, 0.6, UV.blob); }
   }
   for (const p of parts) if ((p.type === 'fire' || p.type === 'flash') && inR(p.x, p.y, 100)) { const r = p.type === 'flash' ? p.size * 2.2 : p.size * 4; Lst.add(1, p.x, 0, p.y, 0, 0, 0, 0, r, r, 1, 0.6, 0.25, 0.6 * p.life / p.max, UV.blob); }
-  for (const mk of game.markers) if (inR(mk.x, mk.y, 90)) { const c = colOf(JOBS[mk.type].col); Lst.add(1, mk.x, 0, mk.y, 0, 0, 0, 0, 85, 85, c[0], c[1], c[2], 0.55, UV.blob); }
-  if (game.job) { const c = colOf(JOBS[game.job.type].col); Lst.add(1, game.job.tx, 0, game.job.ty, 0, 0, 0, 0, 95, 95, c[0], c[1], c[2], 0.6, UV.blob); }
   const sp = world.places.shop; if (inR(sp.x, sp.y, 90)) Lst.add(1, sp.x, 0, sp.y, 0, 0, 0, 0, 95, 95, 1, 0.5, 0.15, 0.6, UV.blob);
   if (heli.on) Lst.add(1, heli.sx, 0, heli.sy, 0, 0, 0, 0, 140, 140, 1, 1, 1, 1, UV.blob);
   if (!player.car && !player.plane && game.state !== 'title') Lst.add(1, player.x, 0, player.y, 0, 0, 0, 0, 60, 60, 1, 1, 1, 0.4, UV.blob);
@@ -981,6 +982,7 @@ function renderMain() {
   const S = R3.prog.sky, u = S.u; gl.useProgram(S.p);
   gl.uniform3fv(u.uRight, C.right); gl.uniform3fv(u.uUp, C.up); gl.uniform3fv(u.uFwd, C.fwd);
   gl.uniform3fv(u.uZen, L.zen); gl.uniform3fv(u.uHor, L.fog); gl.uniform3fv(u.uSunDir, L.sunDir); gl.uniform3fv(u.uTint, L.tint);
+  if (u.uIR) gl.uniform2f(u.uIR, gsIR(), 0);
   gl.uniform3fv(u.uSunGlow, L.glow);
   gl.uniform2f(u.uTan, C.tanX, C.tanY); gl.uniform1f(u.uStars, L.stars);
   gl.uniform3fv(u.uFogSun, L.fogSun); gl.uniform3fv(u.uSunSky, L.skySun); gl.uniform1f(u.uTime, game.time); gl.uniform1f(u.uClouds, GQ.soft || GQ.level < 1 ? 0 : 1);
@@ -1007,7 +1009,7 @@ function renderMain() {
   gl.uniform1f(M.u.uNkMode, 4);
   OWN.draw(M); // (the car stores and the apartment tower, inside and out: 08dc_own.js)
   gl.uniform1f(M.u.uNkMode, 0);
-  drawCars(M); STORY.draw(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawChute(M); drawRings(M); drawCrates(M); drawHeli(M);
+  drawCars(M); STORY.draw(M); FILL.draw(M); drawPlanes(M); drawFighters(M); drawGunships(M); drawChute(M); drawRings(M); drawHeli(M);
   // (trees and lamps stop at 4500 when the fighter's view reaches much further: there would be far too many)
   setCommon(R3.prog.meshI); gl.uniform1f(R3.prog.meshI.u.uNkMode, 3);
   drawProps(FR, C.eye[0], C.eye[2], fjIn() ? Math.min(C.fogE, 4500) : C.fogE, C.mode !== 'top' && game.state !== 'title' ? 26 : 0, R3.prog.meshI.u);
@@ -1049,7 +1051,8 @@ const groundPools = () => _gPools || (_gPools = new Float32Array([FP.BASIN, ...F
 // the patches that hold water, with the water shader, see-through where it is shallow (drawn after everything solid)
 function groundVisit(draw, water) {
   if (!water) GT.stamp++;
-  const C = cam3, fogE = C.fogE, near = GT.near, P = water ? R3.prog.water : R3.prog.ground;
+  // (near: how close a patch must be for the finest ground textures; through the gunship's long lens, much further)
+  const C = cam3, fogE = C.fogE, near = Math.min(4200, GT.near / Math.max(0.05, C.lodK || 1)), P = water ? R3.prog.water : R3.prog.ground;
   let curTex = null, curRect = null;
   if (draw) {
     setCommon(P); gl.disable(gl.CULL_FACE);
@@ -1132,19 +1135,6 @@ function drawProps(F, cx, cz, maxD, minD, u) {
 }
 
 // ---------- vehicles ----------
-// how far a car is lifted by a stunt ramp it is driving over, and the ramp's slope under it
-function rampLift(c) {
-  if (c.z > 1) return null;
-  for (const r of world.ramps) {
-    const dx = c.x - r.x, dy = c.y - r.y;
-    if (dx * dx + dy * dy > 3600 || r.gone) continue;
-    const ca = Math.cos(r.a), sa = Math.sin(r.a), lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
-    if (Math.abs(lx) > 34 || Math.abs(ly) > 24 + c.wid * 0.3) continue;
-    const along = Math.cos(c.a - r.a);
-    return [clamp((lx + 32) / 64, 0, 1) * 15, Math.atan2(15, 64) * along];
-  }
-  return null;
-}
 function carMatrix(c) {
   const dt = Math.max(0, Math.min(0.1, game.time - (c._rt || 0))); c._rt = game.time;
   let pitch = 0, roll = 0, lift = 0;
@@ -1152,9 +1142,7 @@ function carMatrix(c) {
     const acc = dt > 0 ? (c.u - (c._pu || 0)) / dt : 0; c._pu = c.u;
     let tp = clamp(acc * 0.00011, -0.05, 0.05), tr = clamp(-c.w * c.u * 0.00012, -0.07, 0.07);
     if (c.z > 0.5) { tp = clamp(c.vz * 0.0007, -0.3, 0.3); tr = 0; }
-    const rl = rampLift(c);
-    if (rl) { lift = rl[0]; tp = rl[1]; }
-    else if (c.z <= groundAt(c.x, c.y, c.z) + 3) {
+    if (c.z <= groundAt(c.x, c.y, c.z) + 3) {
       // on a sloping road the car tilts with it, from the road height under its front and back wheels
       const L = c.len * 0.4, ca = Math.cos(c.a), sa = Math.sin(c.a), zq = c.z + 10;
       const zf = groundAt(c.x + ca * L, c.y + sa * L, zq), zb = groundAt(c.x - ca * L, c.y - sa * L, zq);
@@ -1163,8 +1151,8 @@ function carMatrix(c) {
     }
     const e = 1 - Math.exp(-dt * 9);
     // (the tank rocks on its suspension like a spring instead, 08v_tank.js)
-    if (c.type === 'tank' && !rl) tankBody(c, dt, tp, tr);
-    else { c._pp = (c._pp || 0) + (tp - (c._pp || 0)) * (rl ? 1 : e); c._pr = (c._pr || 0) + (tr - (c._pr || 0)) * e; }
+    if (c.type === 'tank') tankBody(c, dt, tp, tr);
+    else { c._pp = (c._pp || 0) + (tp - (c._pp || 0)) * e; c._pr = (c._pr || 0) + (tr - (c._pr || 0)) * e; }
     pitch = c._pp; roll = c._pr;
   } else { pitch = c._pp || 0; roll = (c._pr || 0) + 0.04; }
   // the wheels' roll: the distance driven over their radius, capped at a turn rate the eye can still follow
@@ -1188,6 +1176,8 @@ function drawCars(M) {
     const hp = c.health / c.maxHp;
     gl.uniform1f(u.uDmg, !c.dead && hp < 0.6 ? (0.6 - hp) * 0.7 : 0);
     gl.uniform1f(u.uWreck, c.dead ? 1 : 0);
+    // (to the gunship's infrared sensor a car is warm, hotter the harder it is driven, a burning wreck white hot)
+    if (u.uHeat && GS.irOn) gl.uniform1f(u.uHeat, c.dead ? (c.deadAt && game.time - c.deadAt < 25 ? 0.95 : 0.32) : 0.48 + 0.3 * clamp(Math.abs(c.speed || 0) / 400, 0, 1));
     gl.uniform1f(u.uBrake, c.braking && !c.dead ? 1 : 0);
     gl.uniform1f(u.uSiren, c.siren && !c.dead ? (Math.floor(game.time * 8 + c.id) % 2 ? 1 : 2) : 0);
     gl.uniform1f(u.uSteer, -c.steer); gl.uniform1f(u.uSpin, c._spin || 0);
@@ -1197,6 +1187,7 @@ function drawCars(M) {
     carPlumes(c, R3.m);
   }
   gl.uniform1f(u.uDmg, 0); gl.uniform1f(u.uWreck, 0); gl.uniform1f(u.uBrake, 0); gl.uniform1f(u.uSiren, 0); gl.uniform1f(u.uSteer, 0); gl.uniform1f(u.uSpin, 0);
+  if (u.uHeat) gl.uniform1f(u.uHeat, 0);
 }
 // the boost flame and the backfires: a plume out of every tailpipe the model has (CAR_PIPES, 08b_models.js), the
 // same hot gas the F/A-18's afterburner is drawn with (FS_AB in 08_gl.js, queued in R3.sab and drawn by
@@ -1251,7 +1242,7 @@ function drawPlanes(M) {
   const u = M.u, E = cam3.eye, far = cam3.fogE + 200;
   for (const p of game.planes || []) {
     const dx = p.x - E[0], dz = p.y - E[2];
-    if (p.type === 'fighter' || dx * dx + dz * dz > far * far) continue; // (the fighter is drawn by drawFighters)
+    if (p.type === 'fighter' || p.type === 'gunship' || dx * dx + dz * dz > far * far) continue; // (the fighter is drawn by drawFighters, the gunship by drawGunships)
     if (p._col !== p.color) { p._col = p.color; p._rgb = colOf(p.color); }
     M4.model(R3.m, p.x, p.z, p.y, p.a, p.pitch, p.roll);
     gl.uniformMatrix4fv(u.uModel, false, R3.m); gl.uniform3fv(u.uPaint, p._rgb);
@@ -1279,20 +1270,6 @@ function drawRings(M) {
   }
   gl.uniform1f(u.uGlow, 0); gl.enable(gl.CULL_FACE);
 }
-function drawCrates(M) {
-  const u = M.u, t = game.time;
-  gl.bindTexture(gl.TEXTURE_2D, R3.atlas);
-  for (const p of game.pickups) {
-    if (p.t > 0 || !onScreen(p.x, p.y, 30)) continue;
-    M4.model(R3.m, p.x, 15 + Math.sin(t * 3 + p.y) * 3, p.y, t * 1.3 + p.x * 0.01, 0.25, 0.25);
-    gl.uniformMatrix4fv(u.uModel, false, R3.m);
-    gl.uniform4fv(u.uUVR, R3.pickUV[PICK_ORDER.indexOf(p.type)]);
-    gl.uniform1f(u.uGlow, 0.25);
-    gl.bindVertexArray(MESH.crate.vao); gl.drawElements(gl.TRIANGLES, MESH.crate.count, gl.UNSIGNED_INT, 0);
-  }
-  gl.uniform1f(u.uGlow, 0);
-}
-
 // (people: pedCols, writePed and drawPeds are in 08y_people.js)
 
 // ---------- sprites: shadows, markings, particles, lights ----------
@@ -1318,40 +1295,14 @@ function collectSprites() {
     G.add(2, ax, 0.25, ay, skid[o + 2], 0.25, skid[o + 3], 0, 1.7, 0, 0.1, 0.086, 0.078, 0.36, UV.square);
   }
   for (const dc of game.decals) if (near(dc.x, dc.y, 1500)) G.add(1, dc.x, 0.3, dc.y, 0, 0, 0, 0, dc.r, dc.r * 0.8, 0.08, 0.07, 0.06, 0.55, UV.blob);
-  // job markers: a disc, a pulsing ring, a column of light and the floating letter
-  for (const m of game.markers) {
-    if (!near(m.x, m.y, cam3.fogE + 200)) continue;
-    const c = colOf(JOBS[m.type].col), p = (t * 1.3) % 1, idx = Object.keys(JOBS).indexOf(m.type);
-    G.add(1, m.x, 0.4, m.y, 0, 0, 0, 0, 40, 40, c[0], c[1], c[2], 0.28, UV.disc);
-    G.add(1, m.x, 0.45, m.y, 0, 0, 0, 0, 16 + p * 32, 16 + p * 32, c[0], c[1], c[2], 1 - p, UV.ring);
-    G.add(1, m.x, 0.45, m.y, 0, 0, 0, 0, 40, 40, c[0], c[1], c[2], 1, UV.ring);
-    A.add(0, m.x, 50 + Math.sin(t * 3 + m.x) * 4, m.y, 0, 0, 0, 0, 15, 15, 1, 1, 1, 1, R3.jobUV[idx]);
-    B.push([m.x, m.y, 34, 90, c, 0.5]);
-  }
   // the route's blue arrows on the road ahead and its destination (09c_nav.js)
   NAV.sprites(G, D, B);
   STORY.sprites(G, D, B); // (Story: a fire's glow over the rooftops)
-  const J = game.job;
-  if (J) {
-    const c = colOf(JOBS[J.type].col), R = J.type === 'race' ? 76 : 52, p = (t * 1.6) % 1;
-    if (J.type === 'race' && J.cps[J.cp + 1]) { const nx = J.cps[J.cp + 1]; G.add(1, nx[0], 0.45, nx[1], 0, 0, 0, t * 0.5, 60, 60, c[0], c[1], c[2], 0.4, UV.dash); B.push([nx[0], nx[1], 10, 160, c, 0.25]); }
-    G.add(1, J.tx, 0.4, J.ty, 0, 0, 0, 0, R, R, c[0], c[1], c[2], 0.24, UV.disc);
-    G.add(1, J.tx, 0.45, J.ty, 0, 0, 0, 0, R, R, c[0], c[1], c[2], 1, UV.ring);
-    G.add(1, J.tx, 0.45, J.ty, 0, 0, 0, 0, R * (0.4 + p * 0.6), R * (0.4 + p * 0.6), c[0], c[1], c[2], 1 - p, UV.ring);
-    B.push([J.tx, J.ty, 16, 420, c, 0.95]);
-  }
   const sp = world.places.shop;
   if (near(sp.x, sp.y, cam3.fogE + 200)) {
     G.add(1, sp.x, 0.45, sp.y, 0, 0, 0, -t * 0.6, sp.r, sp.r, 1, 0.48, 0.12, 0.95, UV.dash);
     A.add(0, sp.x, 54, sp.y, 0, 0, 0, 0, 15, 15, 1, 1, 1, 1, UVF.shop);
     B.push([sp.x, sp.y, sp.r * 0.9, 55, [1, 0.48, 0.12], 0.3]);
-  }
-  for (const p of game.pickups) {
-    if (p.t > 0 || !near(p.x, p.y, 1200)) continue;
-    const c = colOf(PICKUPS[p.type].col), ph = (t * 1.1 + p.x * 0.013) % 1;
-    G.add(1, p.x, 0.4, p.y, 0, 0, 0, 0, 21, 21, c[0], c[1], c[2], 0.25, UV.disc);
-    G.add(1, p.x, 0.45, p.y, 0, 0, 0, 0, 7 + ph * 16, 7 + ph * 16, c[0], c[1], c[2], 0.85 * (1 - ph), UV.ring);
-    D.add(0, p.x, 15, p.y, 0, 0, 0, 0, 16, 16, c[0], c[1], c[2], 0.22 + k * 0.3, UV.blob);
   }
   for (const g of grenades) {
     // (the tank's shell is a glowing tracer in flight, 06b_combat.js; its streak is drawn with the tracers)
@@ -1491,8 +1442,6 @@ function drawWorldOverlay() {
     ctx.lineWidth = 4; ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(q[0], q[1], r, -Math.PI / 2, -Math.PI / 2 + frac * TAU); ctx.stroke();
   };
   if (game.arrest > 0.02) ring(game.arrest, '#ff4a3d', 32);
-  const J = game.job;
-  if (J && J.type === 'getaway' && J.stage === 0 && J.wait > 0) ring(clamp(J.wait / 2.4, 0, 1), '#ff6b81', 34);
   // "+$20" bounty text that rises and fades over an elimination
   if (cashPops.length) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '900 ' + Math.round(15 * s) + 'px Overpass, system-ui, sans-serif';
@@ -1511,7 +1460,7 @@ function drawWorldOverlay() {
 // the lock-on marker: a red dot on whatever the gun is pointed at
 function lockHeight(o) { return o.iobj ? o.z : o === heli ? (heli.alt || 300) : o instanceof Plane ? o.z + 16 : o instanceof Car ? o.z + C3[o.type][0] + 2 : (o.state === 'down' ? 4 : 12); }
 function drawLockDot() {
-  if (fjIn()) return; // (the fighter's HUD boxes its target instead)
+  if (fjIn() || gsIn()) return; // (the fighter's HUD boxes its target instead, and the gunner's screen its own)
   const o = lock.t;
   if (!o || game.state !== 'play') return;
   const [x, y] = lockPos(o), q = w2s(x, lockHeight(o), y);

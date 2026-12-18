@@ -348,7 +348,7 @@ FILL.after = function (W, tiles) {
   const F = FILL;
   if (!F.grid) return;
   const on = (x, y) => F.taken(x, y);
-  // whatever the generator scattered over it goes: trees, street lamps, stunt jumps, job and crate spots, lots
+  // whatever the generator scattered over it goes: trees, street lamps, lots
   for (let k = W.trees.length - 1; k >= 0; k--) {
     const t = W.trees[k]; if (!on(t.x, t.y)) continue;
     W.trees.splice(k, 1);
@@ -357,7 +357,7 @@ FILL.after = function (W, tiles) {
   }
   W.lamps = W.lamps.filter(l => !on(l.x, l.y));
   W.ramps = W.ramps.filter(r => !on(r.x, r.y)); W.ramps.forEach((r, i) => { r.id = i; });
-  W.spots = W.spots.filter(s => !on(s[0], s[1])); W.pickupSpots = W.pickupSpots.filter(s => !on(s[0], s[1]));
+  W.spots = W.spots.filter(s => !on(s[0], s[1]));
   W.lots = W.lots.filter(L => !on(L.x, L.y)); W.parkSlots = W.parkSlots.filter(s => !on(s.x, s.y));
   // ----- the level crossings: wherever a track crosses a road on the ground (the track and the road both at
   // ground level there). The tracks' pieces go in a grid first, so each road piece only looks at those near it -----

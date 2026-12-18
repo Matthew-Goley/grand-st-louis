@@ -10,7 +10,7 @@
 //   - heaps of rubble and thrown blocks round every building that came down (part kind 13: each rises as the front
 //     reaches it), and boulders thrown out of the crater
 //   - the game's own solid things changed as the front reaches them (RUIN.update): buildings cut down to their
-//     stumps (b.cTop, b.roofZ and the height map planes crash into, world.hgt), decks, walls, columns and stunt ramps
+//     stumps (b.cTop, b.roofZ and the height map planes crash into, world.hgt), decks, walls, columns
 //     gone in the fireball's reach (d[10], w.gone, r.gone), trees knocked down out of the way (t.gone), street lamps
 //     dark (l.off)
 //   - fires burning in the ruins for minutes (RUIN.fires), and no traffic, people or parked cars in the dead zone

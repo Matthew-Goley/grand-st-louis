@@ -10,7 +10,7 @@
 //  - In the street: people glance at you as you pass and step aside, dive out of the way of a fast car and
 //    shake a fist after it, flee from gunfire and explosions, gather at a safe distance to watch a wreck or a
 //    fire (some filming it on their phone), phone the police after a crime they saw (which pushes your wanted
-//    level up a little), clap and cheer a stunt jump, stop to chat in pairs, text as they walk.
+//    level up a little), stop to chat in pairs, text as they walk.
 // p.rx is what someone is doing about you (or anything else out of the ordinary); while they have one their
 // state is 'react' and pedReact moves them (called from Ped.update). Their animation (animChoose) follows it.
 
@@ -293,16 +293,6 @@ function updatePeople(dt) {
     }
   }
   if (game.state !== 'play') return;
-  // a stunt jump landed: everyone near claps and cheers
-  if (PEO.jump && !game.jump && player.car && PEO.jumpT > 0.35) {
-    const c = player.car;
-    for (const p of game.peds) {
-      if (p.cop || p.rx || p.state === 'down' || p.state === 'flee' || p.state === 'idle' || Math.hypot(p.x - c.x, p.y - c.y) > 480 || Math.random() < 0.25) continue;
-      startReact(p, 'cheer', { at: [c.x, c.y], dur: rr(2.5, 4.5), anim: pick(['clap', 'clap', 'cheer', 'wave', 'point']) });
-      if (Math.random() < 0.4) pedSay(p, 'cheer', 2);
-    }
-  }
-  PEO.jump = game.jump; PEO.jumpT = game.jump ? game.jump.t : 0;
   PEO.scanT -= dt;
   if (PEO.scanT > 0) return;
   PEO.scanT = 0.25;

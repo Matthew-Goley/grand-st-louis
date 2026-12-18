@@ -11,7 +11,7 @@ const world = {
   tiles: new Uint8Array(MAP * MAP), flags: new Uint8Array(MAP * MAP), treeTile: new Uint8Array(MAP * MAP),
   nogo: new Uint8Array(MAP * MAP), hgt: new Uint16Array(MAP * MAP),
   nodes: [], edges: [], walls: [], decks: [], arches: [], buildings: [], trees: [], lamps: [], lots: [], parks: [], ponds: [],
-  runways: [], lands: [], ramps: [], spots: [], pickupSpots: [], parkSlots: [], copSlots: [], places: {}, signs: [],
+  runways: [], lands: [], ramps: [], spots: [], parkSlots: [], copSlots: [], places: {}, signs: [],
   cross: new Map(), bridges: [], spills: [],
   GC: 256, GN: 0, bGrid: [], treeCells: [], lampCells: [], tGrid: new Map(), eGrid: [], EG: 512, EGN: 0,
   CG: 128, CGN: 0, cB: [], cW: [], DG: 256, DGN: 0, dGrid: [], minimap: null, districts: [],

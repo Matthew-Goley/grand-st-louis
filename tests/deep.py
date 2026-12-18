@@ -73,47 +73,12 @@ with sync_playwright() as p:
     nan_ok(page, 'traffic soak')
     page.screenshot(path=OUT + '10_traffic.png')
 
-    # ---- courier job ----
+    # ---- into the start car ----
     ev("""() => { const c = __ph.game.cars.find(c => c.color === '#ff6a1f'); __ph.player.x = c.x - 28; __ph.player.y = c.y; }""")
     page.wait_for_timeout(200); page.keyboard.press('e'); page.wait_for_timeout(200)
     check(ev("() => !!__ph.player.car"), 'entered the start car')
-    cash0 = ev("() => __ph.save.cash")
-    ev("""() => { const m = __ph.game.markers.find(m => m.type === 'courier'); const c = __ph.player.car; c.x = m.x; c.y = m.y; c.vx = c.vy = 0; c.sleep = false; }""")
-    page.wait_for_timeout(400)
-    j = ev("() => __ph.game.job && { type: __ph.game.job.type, time: __ph.game.job.time, tx: __ph.game.job.tx }")
-    check(bool(j) and j['type'] == 'courier', 'courier job started ' + json.dumps(j))
-    page.screenshot(path=OUT + '11_job.png')
-    ev("""() => { const J = __ph.game.job; const c = __ph.player.car; c.x = J.tx; c.y = J.ty; c.vx = c.vy = 0; }""")
-    page.wait_for_timeout(400)
-    cash1 = ev("() => __ph.save.cash")
-    check(ev("() => __ph.game.job === null") and cash1 > cash0, 'courier job completed, cash %d -> %d' % (cash0, cash1))
-
-    # ---- race job ----
-    page.wait_for_timeout(2500)
-    ev("""() => { __ph.refillMarkers(); const m = __ph.game.markers.find(m => m.type === 'race'); const c = __ph.player.car; c.x = m.x; c.y = m.y; c.vx = c.vy = 0; }""")
-    page.wait_for_timeout(400)
-    n = ev("() => __ph.game.job && __ph.game.job.type === 'race' ? __ph.game.job.cps.length : 0")
-    check(n >= 5, 'race started with %d checkpoints' % n)
-    for k in range(n):
-        ev("""() => { const J = __ph.game.job; if (!J) return; const c = __ph.player.car; c.x = J.tx; c.y = J.ty; c.vx = c.vy = 0; }""")
-        page.wait_for_timeout(150)
-    check(ev("() => __ph.game.job === null"), 'race completed')
-
-    # ---- getaway job ----
-    page.wait_for_timeout(2500)
-    ev("""() => { __ph.refillMarkers(); const m = __ph.game.markers.find(m => m.type === 'getaway'); const c = __ph.player.car; c.x = m.x; c.y = m.y; c.vx = c.vy = 0; }""")
+    check(ev("() => __ph.game.markers === undefined && __ph.game.job === undefined && __ph.game.pickups === undefined && __ph.world.ramps.length === 0"), 'no jobs, crates or stunt jumps')
     page.wait_for_timeout(300)
-    ev("""() => { const J = __ph.game.job; const c = __ph.player.car; c.x = J.tx; c.y = J.ty; c.vx = c.vy = 0; }""")
-    page.wait_for_timeout(3000)
-    g1 = ev("() => ({ stage: __ph.game.job && __ph.game.job.stage, heat: __ph.game.heat })")
-    check(g1['stage'] == 1 and g1['heat'] >= 3, 'getaway pickup done, heat up ' + json.dumps(g1))
-    page.screenshot(path=OUT + '12_getaway.png')
-    ev("""() => { __ph.clearPolice(); __ph.player.hp = 100; __ph.game.heat = 0.5; const J = __ph.game.job; const c = __ph.player.car; c.x = J.tx; c.y = J.ty; c.vx = c.vy = 0; }""")
-    page.wait_for_timeout(500)
-    gs = ev("() => ({ job: !!__ph.game.job, inCar: !!__ph.player.car, heat: __ph.game.heat, fade: __ph.game.fade && __ph.game.fade.title })")
-    check(not gs['job'], 'getaway completed after losing heat ' + json.dumps(gs))
-    page.wait_for_timeout(3000)
-    ev("() => { __ph.game.heat = 0; }")
 
     # ---- shop ----
     ev("""() => { __ph.save.cash = 6000; const s = __ph.world.places.shop; const c = __ph.player.car; c.health = 40; c.x = s.x + 200; c.y = s.y; c.vx = c.vy = 0; }""")
@@ -129,17 +94,6 @@ with sync_playwright() as p:
     check(r['hp'] == r['max'] and r['eng'] == 1 and r['armor'] == 1, 'shop purchases applied ' + json.dumps(r))
     page.keyboard.press('Escape'); page.wait_for_timeout(200)
     check(ev("() => __ph.game.state") == 'play', 'left the shop')
-
-    # ---- stunt jump ----
-    ev("""() => { const r = __ph.world.ramps[0]; const c = __ph.player.car; const ca = Math.cos(r.a), sa = Math.sin(r.a); c.x = r.x - ca * 120; c.y = r.y - sa * 120; c.a = r.a; c.vx = ca * 420; c.vy = sa * 420; c.w = 0; c.z = 0; c.vz = 0; window.__maxZ = 0; }""")
-    for k in range(12):
-        page.wait_for_timeout(100)
-        ev("() => { window.__maxZ = Math.max(window.__maxZ, __ph.player.car ? __ph.player.car.z : 0); }")
-    page.wait_for_timeout(1200)
-    mz = ev("() => window.__maxZ")
-    check(mz > 20, 'car got airborne off a ramp (max z %.0f)' % mz)
-    print('jumps found', ev("() => __ph.save.jumps"))
-    nan_ok(page, 'after jump')
 
     # ---- explosion / knockout ----
     ev("() => { const c = __ph.player.car; c.damage(999); }")

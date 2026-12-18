@@ -179,6 +179,10 @@ float nkProp(inout vec3 p, vec2 c, float leaf) {
 const GLSL_LIGHT = `
 uniform vec3 uEye, uSunDir, uSunCol, uAmbSky, uAmbGnd, uFogCol, uTint, uFogSun, uSunSky;
 uniform vec2 uFog;
+// the gunship's infrared sensor (06e_gunship.js): uIR.x 1 while it is on, uIR.y how bright the cool world shows;
+// uHeat how hot the thing being drawn is (0 the cold city, a car's engine and tyres, a person near 1)
+uniform vec2 uIR;
+uniform float uHeat;
 uniform float uTime, uNight, uShadowOn, uLMOn;
 uniform highp sampler2DShadow uShadow;
 uniform mat4 uShadowVP;
@@ -232,6 +236,12 @@ vec3 lit(vec3 alb, vec3 n, vec3 wp, float spec, float sh) {
 // distance haze: warm toward the sun, dusky away from it (the sky's horizon uses the same colours)
 vec3 fogged(vec3 c, vec3 wp) {
   float d = distance(wp, uEye);
+  // (infrared: everything by its warmth, not its colour; the page then shows it grey, or turned black hot)
+  if (uIR.x > 0.5) {
+    float l = dot(c, vec3(0.3, 0.59, 0.11));
+    vec3 ir = vec3(mix(0.05 + l * uIR.y, 1.0, clamp(uHeat, 0.0, 1.0)));
+    return mix(ir, vec3(0.1), smoothstep(uFog.x, uFog.y, d));
+  }
   vec3 v = (wp - uEye) / max(d, 1.0);
   vec3 fc = mix(uFogCol, uFogSun, pow(max(dot(v, uSunSky), 0.0), 3.0));
   return mix(c, fc, smoothstep(uFog.x, uFog.y, d)) * uTint;
@@ -812,6 +822,7 @@ uniform vec3 uRight, uUp, uFwd, uZen, uHor, uSunDir, uSunGlow, uTint, uFogSun, u
 uniform vec3 uMid, uMidSun, uCShade, uCShadeSun, uCLit, uCCore, uCity, uCityDir, uMoonDir;
 uniform vec2 uTan;
 uniform float uStars, uTime, uClouds, uCloudAmt, uSunDisc, uMoonVis;
+uniform vec2 uIR;
 out vec4 o;
 float h3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -865,7 +876,7 @@ void main() {
     cc += uCity * 0.7 * cityDir * (1.0 - smoothstep(0.0, 0.5, e));
     c = mix(c, cc, den * 0.88);
   }
-  o = vec4(c * uTint, 1.0);
+  o = vec4(uIR.x > 0.5 ? vec3(0.04 + 0.08 * (1.0 - e)) : c * uTint, 1.0); // (to the infrared sensor the sky is cold)
 }`;
 // ---------- post-processing: the scene is drawn into a texture, then finished in a few full-screen passes ----------
 const VS_POST = `#version 300 es
@@ -1153,7 +1164,7 @@ void main() {
   o = vec4(col * f, a * f);
 }`;
 // (people: VS_PED and FS_PED are in 08y_people.js)
-// see-through light columns over job markers
+// see-through light columns (the route's destination, 09c_nav.js)
 const VS_BEAM = `#version 300 es
 layout(location=0) in vec3 aPos;
 uniform mat4 uVP;
