@@ -125,6 +125,12 @@ with sync_playwright() as p:
     check(sa['host'] and not sb['host'], 'Ann hosts, Bob does not', [sa, sb])
     check(sb['cars'] <= 2 and sb['peds'] == 0 and sb['mc'] >= 10 and sb['mp'] >= 10, "Bob's game makes no city of its own: its traffic and people are the host's", sb)
     check(sa['rps'] == 1 and sb['rps'] == 1, 'each sees the other player', [sa['rps'], sb['rps']])
+    # (no Golden Gun online, even on a save that owns it, and typing g u n does not give it)
+    r = B.evaluate("""() => { const G = __ph.WEAPONS.findIndex(w => w.cheat), had = __ph.save.guns; __ph.save.guns |= 1 << G;
+      const owned = __ph.hasGun(G); __ph.selectWeapon(G); const picked = __ph.player.weapon === G;
+      __ph.save.guns &= ~(1 << G); for (const k of ['KeyG', 'KeyU', 'KeyN']) { dispatchEvent(new KeyboardEvent('keydown', { code: k })); dispatchEvent(new KeyboardEvent('keyup', { code: k })); }
+      const cheat = !!(__ph.save.guns & (1 << G)); __ph.save.guns = had; return { owned, picked, cheat }; }""")
+    check(not r['owned'] and not r['picked'] and not r['cheat'], 'online the Golden Gun cannot be had or picked, and g u n does not give it', r)
 
     # ---- the same things in the same places ----
     def compare():

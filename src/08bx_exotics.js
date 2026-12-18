@@ -39,6 +39,10 @@ for (const [t, make, price, hp] of [['compact', 'Pip', 19500, 128], ['taxi', 'Me
   const s = CAR_TYPES[t];
   CAR_SHOP[t] = { make, price, hp, t60: Math.round(470 / s.accel * 10) / 10, mph: Math.round(s.vmax * 0.2237), lb: Math.round(s.mass * 2.2046), exotic: false };
 }
+// the sports cars (the Vireo GT, the Thunderhead, the Kestrel RS) and every exotic: their tyres grip half as hard
+// again as the numbers above, and their exhausts backfire (carEffects, 06_systems.js)
+const SPORTY = new Set(['sports', 'muscle', 'rally', ...EXO_LIST.map(e => e[0])]);
+for (const t of SPORTY) CAR_TYPES[t].grip = Math.round(CAR_TYPES[t].grip * 1.5 * 1000) / 1000;
 // (the store lists the everyday cars first and the exotics after, each by price)
 const SHOP_ORDER = Object.keys(CAR_SHOP).sort((a, b) => (CAR_SHOP[a].exotic - CAR_SHOP[b].exotic) || (CAR_SHOP[a].price - CAR_SHOP[b].price));
 const shopName = t => (CAR_TYPES[t].make && CAR_TYPES[t].make !== CAR_TYPES[t].name.split(' ')[0] ? CAR_TYPES[t].make + ' ' : '') + CAR_TYPES[t].name;
@@ -202,7 +206,8 @@ function buildBlockyCar(type, raw) {
   mb.box(xR - 0.12, 4.0, -2.2, xR + 0.2, 5.1, 2.2, CK.plate, 0, 'e');
   carBox(mb, xR - 0.4, 1.0, -8, xR + 3.2, 2.8, 8, 0.3, CK.blk, 0);
   for (let k = 0; k < 5; k++) mb.box(xR - 0.3, 1.2, -6 + k * 3, xR + 2.6, 2.7, -5.6 + k * 3, CK.dlo, 0);
-  if (S.exh) { const [ey, ez, er, en] = S.exh; for (let k = 0; k < en; k++) { const z = en === 1 ? ez : (en === 4 ? [-1, -0.33, 0.33, 1][k] * ez : (k ? ez : -ez)); carTube(mb, [[xR - 0.35, ey, z], [xR + 1.8, ey, z]], er, [70, 70, 74], 0, 8); mb.box(xR - 0.37, ey - er * 0.6, z - er * 0.6, xR - 0.3, ey + er * 0.6, z + er * 0.6, [20, 20, 22], 0); } }
+  const pipes = []; // (each tailpipe's open end, CAR_PIPES in 08b_models.js)
+  if (S.exh) { const [ey, ez, er, en] = S.exh; for (let k = 0; k < en; k++) { const z = en === 1 ? ez : (en === 4 ? [-1, -0.33, 0.33, 1][k] * ez : (k ? ez : -ez)); carTube(mb, [[xR - 0.35, ey, z], [xR + 1.8, ey, z]], er, [70, 70, 74], 0, 8); pipes.push([xR - 0.35, ey, z, er]); mb.box(xR - 0.37, ey - er * 0.6, z - er * 0.6, xR - 0.3, ey + er * 0.6, z + er * 0.6, [20, 20, 22], 0); } }
   // dark side intakes behind the doors, louvres on the hood or engine cover, a shark fin down the engine cover
   if (S.intake) { const [x0, x1, y0, y1] = S.intake; for (const sd of [-1, 1]) { const z = W((x0 + x1) / 2) + 0.05; carBox(mb, x0, y0, sd > 0 ? z - 1.2 : -z, x1, y1, sd > 0 ? z : -z + 1.2, 0.3, CK.dlo, 0); } }
   if (S.vents) { const [x0, x1] = S.vents; for (let x = x0; x < x1; x += 1.4) mb.box(x, top(x) - 0.05, -5.6, x + 0.6, top(x) + 0.25, 5.6, CK.blk, 0); }
@@ -230,6 +235,7 @@ function buildBlockyCar(type, raw) {
   // the wheels: front ones steer; big callipers seen through the spokes
   for (const ax of S.ax) for (const sd of [1, -1]) carWheel(mb, ax, sd * zW, wr, S.tw, sd, ax === S.ax[0], { k: 0.74, col: S.rim.col, n: 10, thin: true, cal: S.rim.cal });
   CAR_LAMP[type] = [xF - 0.3, L.head[1], (L.head[2] + L.head[3]) / 2, xR + 0.3, L.tail[0], (L.tail[1] + L.tail[2]) / 2];
+  CAR_PIPES[type] = pipes.length ? pipes : [[xR - 0.35, 2.6, -5, 0.7]];
   if (raw) return mb;
   const m = mb.upload(); m.verts = mb.n;
   return m;

@@ -188,6 +188,9 @@ function fjUpdate(p, dt) {
     p.wHold = keys.KeyW && p.thr > 0.995 ? (p.wHold || 0) + dt : 0;
     ab = !!(keys.ShiftLeft || keys.ShiftRight) || p.wHold > 0.25;
   }
+  // (the nuke's camera is away from the jet: it pulls itself up if it is about to fly into the ground)
+  if (flying && p.air && NKCAM.on) { const ap = fjAutoPull(p); if (ap) { pitchIn = ap[0]; rollIn = ap[1]; } }
+  else p.apull = false;
   if (flying) p.thr = clamp(p.thr + thrIn * dt * 0.8, 0, 1);
   else if (p.air) p.thr = Math.max(0, p.thr - dt * 0.1);
   else p.thr = 0;
@@ -452,9 +455,91 @@ function fjDropNuke(p) {
   st.n = 0; p.nk--;
   const s = fjBombStart(p, st, {});
   s.W = FJ_W[FJ_NUKE]; s.tti = tti; FJ.bombs.push(s);
+  if (p === player.plane) NKCAM.watch(s); // (the camera that cuts to the blast two seconds before it, below)
   sfxThud(0.8, p.x, p.y);
   NUKE.prepare();
   toast('Weapon away. Get clear of the blast', 3);
+}
+// where a bomb already falling will land and when (its own t at the moment it lands): the same fixed steps it falls
+// by (fjBombStep), stepped ahead on a copy until it reaches something solid, so this is where it really goes off
+// (unless something flying gets in its way first)
+function fjBombImpact(b) {
+  const s = { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, t: b.t }, h = FJ_STEP * 2;
+  let px = s.x, py = s.y, pz = s.z;
+  while (s.t < 40) {
+    px = s.x; py = s.y; pz = s.z;
+    fjBombStep(s, h, b.W);
+    if (fjSolid(s.x, s.y, s.z)) {
+      let lo = 0, hi = 1;
+      for (let k = 0; k < 7; k++) { const f = (lo + hi) / 2; if (fjSolid(px + (s.x - px) * f, py + (s.y - py) * f, pz + (s.z - pz) * f)) hi = f; else lo = f; }
+      return { x: px + (s.x - px) * hi, y: py + (s.y - py) * hi, z: pz + (s.z - pz) * hi, t: s.t - h * (1 - hi) };
+    }
+  }
+  return { x: s.x, y: s.y, z: Math.max(0, groundAt(s.x, s.y, s.z + 5)), t: s.t };
+}
+// ---------- the nuke's camera ----------
+// About two seconds (LEAD) before a nuke you dropped goes off, the camera leaves the jet for a view of ground zero
+// from far off (DIST across, so the fireball, the cloud and the shockwave are all in it), circling it slowly, and
+// stays until two seconds (HOLD) after the blast, then cuts back to the jet. V ends it at once. Meanwhile, if the
+// jet is heading into the ground, it pulls itself up (fjAutoPull in fjUpdate); if not, it flies on as you fly it.
+// It is the hand-placed camera (cam3.fixed, which also leaves the cockpit and its HUD for the chase view's while it
+// is on), and never starts while something else (a test, the story, a store) has placed the camera; enabled false
+// turns it off (the tests).
+const NKCAM = { enabled: true, on: false, b: null, x: 0, y: 0, z: 0, ang: 0, t: 0, boomT: -1, LEAD: 2, HOLD: 2, DIST: 5200, UP: 650, LOOK: 1000, SPIN: 0.1,
+  F: { eye: [0, 0, 0], tgt: [0, 0, 0], fov: 52, fog: 17000, near: 8 } };
+NKCAM.watch = b => { NKCAM.end(); NKCAM.b = b; b.imp = fjBombImpact(b); };
+NKCAM.start = (x, y, z) => {
+  const p = player.plane;
+  NKCAM.on = true; NKCAM.x = x; NKCAM.y = y; NKCAM.z = z; NKCAM.t = 0; NKCAM.boomT = -1;
+  // (from the side the jet is on, so the cut keeps you roughly where you were)
+  NKCAM.ang = p ? Math.atan2(p.y - y, p.x - x) : 0;
+  cam3.fixed = NKCAM.F; NKCAM.place();
+};
+// the camera's place: DIST out from ground zero at the angle it has turned to, UP over the ground (never in a hill or
+// a building), looking at a point LOOK over ground zero
+NKCAM.place = () => {
+  const F = NKCAM.F, ex = NKCAM.x + Math.cos(NKCAM.ang) * NKCAM.DIST, ey = NKCAM.y + Math.sin(NKCAM.ang) * NKCAM.DIST;
+  let ez = NKCAM.z + NKCAM.UP;
+  if (ex > 0 && ey > 0 && ex < WORLD && ey < WORLD) ez = Math.max(ez, (world.hgt[Math.floor(ey / T) * MAP + Math.floor(ex / T)] || 0) + 60, groundAt(ex, ey, ez) + 60);
+  F.eye[0] = ex; F.eye[1] = ez; F.eye[2] = ey; F.tgt[0] = NKCAM.x; F.tgt[1] = NKCAM.z + NKCAM.LOOK; F.tgt[2] = NKCAM.y;
+};
+NKCAM.end = () => {
+  if (NKCAM.on && cam3.fixed === NKCAM.F) { cam3.fixed = null; cam3.trans = 0; }
+  NKCAM.on = false; NKCAM.b = null; NKCAM.boomT = -1;
+};
+NKCAM.cancel = () => { NKCAM.end(); toast('Back to the jet', 1); };
+// (where it really went off: it may have hit something flying on the way down)
+NKCAM.boom = (b, x, y, z) => {
+  if (b !== NKCAM.b) return;
+  if (!NKCAM.on && NKCAM.enabled && fjIn() && !cam3.fixed && !game.fade) NKCAM.start(x, y, z);
+  if (!NKCAM.on) { NKCAM.b = null; return; }
+  NKCAM.x = x; NKCAM.y = y; NKCAM.z = z; NKCAM.boomT = game.time;
+};
+NKCAM.update = dt => {
+  const b = NKCAM.b;
+  if (b && !NKCAM.on && NKCAM.boomT < 0) {
+    if (!FJ.bombs.includes(b)) NKCAM.b = null;
+    else if (NKCAM.enabled && fjIn() && !cam3.fixed && !game.fade && b.imp && b.imp.t - b.t <= NKCAM.LEAD) NKCAM.start(b.imp.x, b.imp.y, b.imp.z);
+  }
+  if (!NKCAM.on) return;
+  // (something else took the camera, you left the jet or it went down: back to the game's own camera at once)
+  if (cam3.fixed !== NKCAM.F) { NKCAM.on = false; NKCAM.b = null; NKCAM.boomT = -1; return; }
+  if (!fjIn() || game.fade || (NKCAM.boomT >= 0 && game.time - NKCAM.boomT > NKCAM.HOLD) || NKCAM.t > NKCAM.LEAD + NKCAM.HOLD + 4) { NKCAM.end(); return; }
+  NKCAM.t += dt; NKCAM.ang += dt * NKCAM.SPIN;
+  NKCAM.place();
+};
+// while the nuke's camera is away from the jet: if the way it is flying meets the ground (or a building) within the
+// next five seconds, pull up: roll the wings level, then the stick right back, until it is climbing clear again.
+// Gives [pitch, roll] to fly with instead of the keys, or null to leave it to you.
+function fjAutoPull(p) {
+  const V = Math.max(40, p.V), F = p.fv;
+  let hit = false;
+  for (let t = 0.25; t <= 5 && !hit; t += 0.25) hit = fjSolid(p.x + F[0] * V * t, p.y + F[1] * V * t, p.z + F[2] * V * t - 120);
+  if (hit) p.apull = true;
+  else if (F[2] > 0.08) p.apull = false;
+  if (!p.apull) return null;
+  const bank = Math.atan2(-p.rv[2], p.uv[2]);
+  return [Math.abs(bank) < 1.0 ? 1 : 0.15, clamp(-bank * 2.5, -1, 1)];
 }
 // a bomb's start: where it hangs, with the jet's speed and the ejector's push away from the jet
 function fjBombStart(p, st, s) {
@@ -657,6 +742,7 @@ function fjBlast(x, y, z, W) {
 }
 // moves every round, rocket, bomb and missile in flight; called every frame
 function fjProjectiles(dt) {
+  NKCAM.update(dt);
   // cannon rounds: a straight path (falling a little) each frame, checked for what it hits on the way
   for (let i = FJ.rounds.length - 1; i >= 0; i--) {
     const r = FJ.rounds[i], x1 = r.x + r.vx * dt, y1 = r.y + r.vy * dt, z1 = r.z + r.vz * dt - 0.5 * FG * dt * dt;
@@ -684,7 +770,7 @@ function fjProjectiles(dt) {
     if (hit || b.t > 40) {
       const f = hit ? hit.f : 1, x = x0 + (b.x - x0) * f, y = y0 + (b.y - y0) * f, z = Math.max(groundAt(x, y, z0 + (b.z - z0) * f + 5), z0 + (b.z - z0) * f);
       FJ.bombs.splice(i, 1);
-      if (b.W.k === 'nuke') NUKE.boom(x, y, z); // (the blast, the cloud and the shockwave: 08zn_nuke.js)
+      if (b.W.k === 'nuke') { NUKE.boom(x, y, z); NKCAM.boom(b, x, y, z); } // (the blast, the cloud and the shockwave: 08zn_nuke.js)
       else fjBlast(x, y, z, b.W);
     }
   }

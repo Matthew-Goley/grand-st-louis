@@ -102,7 +102,8 @@ const TANK_GUN = { name: '120 mm gun', rate: 0.9, dmg: 320, blast: 140, spread: 
 const inTank = () => !!(player.car && player.car.type === 'tank');
 const tracers = [];
 let lastPing = 0, shotCrimeT = -9, copShotT = -9, lastShotSnd = -9;
-const hasGun = i => !!WEAPONS[i] && (WEAPONS[i].free || (save.guns & (1 << i)) !== 0);
+// (online, the Golden Gun is never yours, even when Sandbox's save, which online plays on, has it)
+const hasGun = i => !!WEAPONS[i] && !(WEAPONS[i].cheat && NET.on) && (WEAPONS[i].free || (save.guns & (1 << i)) !== 0);
 const ammoOf = i => WEAPONS[i].free || WEAPONS[i].endless ? Infinity : (save.ammo[i] || 0);
 function cycleWeapon(dir, quiet) {
   const n = WEAPONS.length;
@@ -204,9 +205,17 @@ function cycleTarget(dir) {
   lock.t = L[k]; lock.manual = true; lock.badT = 0; lock.lookT = 1;
   sfxLock();
 }
-function rayWall(x0, y0, dx, dy, maxD) {
+// how far a shot goes before a wall or building stops it. With z0 (its height where it starts) and k (how much it
+// rises per unit along), only what stands at its height stops it: it passes over a building lower than it is there
+// (world.hgt) or a wall under it, and it stops where it would go into the ground or a deck (shooting up a ramp, out
+// of a cut, at the underside of a deck). Without z0, flat, as walls always were.
+function rayWall(x0, y0, dx, dy, maxD, z0, k) {
   let tx = Math.floor(x0 / T), ty = Math.floor(y0 / T);
-  if (tile(tx, ty) === SOLID) return 0;
+  const tall = z0 !== undefined;
+  // (a solid tile stops it unless it passes over: a building's height where there is one, else 30 for a wall)
+  const stops = (i, j, t) => { if (tile(i, j) !== SOLID) return false; if (!tall) return true; const h = world.hgt[j * MAP + i] || 30; return z0 + k * t < h + 1; };
+  const under = t => { if (!tall) return false; const h = z0 + k * t, x = x0 + dx * t, y = y0 + dy * t; return h < groundAt(x, y, h + 2) - 1; };
+  if (stops(tx, ty, 0)) return 0;
   const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, ax = Math.abs(dx), ay = Math.abs(dy);
   const tdx = ax > 1e-9 ? T / ax : 1e9, tdy = ay > 1e-9 ? T / ay : 1e9;
   let tmx = ax > 1e-9 ? (sx > 0 ? (tx + 1) * T - x0 : x0 - tx * T) / ax : 1e9;
@@ -214,8 +223,8 @@ function rayWall(x0, y0, dx, dy, maxD) {
   for (let n = 0; n < 80; n++) {
     let t;
     if (tmx < tmy) { t = tmx; tmx += tdx; tx += sx; } else { t = tmy; tmy += tdy; ty += sy; }
-    if (t > maxD) return maxD;
-    if (tile(tx, ty) === SOLID) return t;
+    if (t > maxD) return under(maxD) ? Math.max(0, t - Math.max(tdx, tdy) * 0.5) : maxD;
+    if (stops(tx, ty, t) || under(t)) return t;
   }
   return maxD;
 }
@@ -244,31 +253,58 @@ function rayCircle(x0, y0, dx, dy, cx, cy, r) {
 // w is the player's gun (cops leave it out); its abilities are described above WEAPONS.
 // where the player's shot starts: from the plane in the air it clears the walls below and starts up high
 const shotFrom = { air: false, z: 0 };
-function shoot(x0, y0, ang, dmg, range, cop, ignore, upward, w) {
+// ---------- shots in 3D ----------
+// The map is flat, but people, cars and the player stand at heights (decks, roofs, cuts, tunnels, a plane), so every
+// shot has a height: it starts at the shooter's own (feet or seat plus the gun's height, shotZ) and flies level, or
+// sloping straight at what it is aimed at (shotSlope), and only what it passes at that height stops it (shotPasses),
+// with a margin that grows a little with distance. SHOT holds the shot being worked out: its starting height z and
+// its rise per unit along k. Tracers, sparks and the muzzle flash use the same heights.
+const SHOT = { z: 11, k: 0 };
+const bodyZ = o => (o && typeof o.z === 'number' && isFinite(o.z) ? o.z : 0);
+// the height a shot aimed at o goes for: the middle of a person, a car, a plane, the helicopter
+function aimZ(o) {
+  if (!o) return 11;
+  if (o === heli) return heli.alt || 300;
+  if (o === player) return (player.car ? player.car.z + 8 : player.plane ? player.plane.z + 14 : bodyZ(player) + 11);
+  if (o instanceof Car) return o.z + 8;
+  if (typeof Plane !== 'undefined' && o instanceof Plane) return o.z + 14;
+  return bodyZ(o) + 11;
+}
+// the slope that brings a shot from height z0 to height tz, d along
+const shotSlope = (z0, tz, d) => d > 1 ? clamp((tz - z0) / d, -3, 3) : 0;
+function shotPasses(o, kind, t) {
+  const h = SHOT.z + SHOT.k * t, lo = bodyZ(o), m = 3 + t * 0.03;
+  const top = kind === 'car' ? (C3[o.type] ? C3[o.type][1] : 16) + (o.spec && o.spec.tracked ? 12 : 0) : kind === 'plane' ? 34 : 19;
+  return h > lo - m && h < lo + top + m;
+}
+// z0: the shot's height where it starts (from shotZ; 11, the street's gun height, if left out), k: how much it rises
+// per unit along (0, level, if left out)
+function shoot(x0, y0, ang, dmg, range, cop, ignore, upward, w, z0, k) {
   const dx = Math.cos(ang), dy = Math.sin(ang), pierce = !!(w && w.pierce);
+  SHOT.z = z0 !== undefined ? z0 : 11; SHOT.k = k || 0;
   // a shot aimed up at the helicopter passes over walls, cars and people on the street
-  const wall = upward || (!cop && shotFrom.air) ? range : rayWall(x0, y0, dx, dy, range), hits = [];
+  const wall = upward || (!cop && shotFrom.air) ? range : rayWall(x0, y0, dx, dy, range, SHOT.z, SHOT.k), hits = [];
   if (!upward) {
     for (const c of carsAll()) {
-      if (c === ignore || c.z > 60 || Math.abs(c.x - x0) > wall + 40 || Math.abs(c.y - y0) > wall + 40) continue;
+      if (c === ignore || Math.abs(c.x - x0) > wall + 40 || Math.abs(c.y - y0) > wall + 40) continue;
       const t = rayOBB(x0, y0, dx, dy, c);
-      if (t >= 0 && t < wall) hits.push({ t, o: c, kind: 'car' });
+      if (t >= 0 && t < wall && shotPasses(c, 'car', t)) hits.push({ t, o: c, kind: 'car' });
     }
     // (online: other players on foot; the police after you never shoot at them)
     if (!cop && NET.on) for (const o of SYNC.figures()) {
       if (o.state === 'down') continue;
       const t = rayCircle(x0, y0, dx, dy, o.x, o.y, 8);
-      if (t >= 0 && t < wall) hits.push({ t, o, kind: 'rp' });
+      if (t >= 0 && t < wall && shotPasses(o, 'rp', t)) hits.push({ t, o, kind: 'rp' });
     }
     for (const p of pedsAll()) {
       if (p.state === 'down' || Math.abs(p.x - x0) > wall + 10 || Math.abs(p.y - y0) > wall + 10) continue;
       const t = rayCircle(x0, y0, dx, dy, p.x, p.y, 7);
-      if (t >= 0 && t < wall) hits.push({ t, o: p, kind: 'ped' });
+      if (t >= 0 && t < wall && shotPasses(p, 'ped', t)) hits.push({ t, o: p, kind: 'ped' });
     }
   }
   if (cop && !player.car && !player.plane && player.down <= 0) {
     const t = rayCircle(x0, y0, dx, dy, player.x, player.y, 8);
-    if (t >= 0 && t < wall) hits.push({ t, o: player, kind: 'me' });
+    if (t >= 0 && t < wall && shotPasses(player, 'me', t)) hits.push({ t, o: player, kind: 'me' });
   }
   if (!cop && heli.on && upward) {
     const t = rayCircle(x0, y0, dx, dy, heli.x, heli.y, 34);
@@ -278,20 +314,24 @@ function shoot(x0, y0, ang, dmg, range, cop, ignore, upward, w) {
   if (!cop) for (const p of game.planes || []) {
     if (p.dead || p === player.plane || planeUp(p) !== !!upward) continue;
     const t = rayCircle(x0, y0, dx, dy, p.x, p.y, upward ? 30 : 22);
-    if (t >= 0 && t < (upward ? range : wall)) hits.push({ t, o: p, kind: 'plane' });
+    if (t >= 0 && t < (upward ? range : wall) && (upward || shotPasses(p, 'plane', t))) hits.push({ t, o: p, kind: 'plane' });
   }
   hits.sort((a, b) => a.t - b.t);
   // a normal bullet stops at the first thing it meets; a piercing one carries on to the wall
   const struck = pierce ? hits : hits.slice(0, 1);
   const end = struck.length ? Math.max(pierce ? wall : 0, struck[struck.length - 1].t) : wall;
-  const ex = x0 + dx * end, ey = y0 + dy * end;
+  const ex = x0 + dx * end, ey = y0 + dy * end, zAt = t => SHOT.z + SHOT.k * t;
   const tr = addTracer(x0, y0, ex, ey, cop, w);
+  if (tr) { tr.z0 = SHOT.z; tr.z1 = zAt(end); }
   if (tr && upward) tr.z1 = planeUp(lock.t) ? lock.t.z + 8 : heli.alt;
   if (tr) SYNC.shot(x0, y0, ex, ey, tr.z0, tr.z1, w ? WEAPONS.indexOf(w) : -1, cop); // (online: the others see the shot)
-  for (const h of struck) hitThing(h.o, h.kind, dmg, dx, dy, x0 + dx * h.t, y0 + dy * h.t, cop, w);
+  // (each hit's sparks at the height the shot met it)
+  for (const h of struck) { PZ = zAt(h.t); hitThing(h.o, h.kind, dmg, dx, dy, x0 + dx * h.t, y0 + dy * h.t, cop, w); PZ = null; }
   if (!struck.length && end < range - 1) {
+    PZ = zAt(end);
     addPart('smoke', ex, ey, rr(-20, 20), rr(-20, 20), 0.35, 2.5, '#d8cfbd', false, 12, 3);
     addPart('spark', ex, ey, rr(-80, 80), rr(-80, 80), 0.12, 1, '#fff2c8', true);
+    PZ = null;
   }
   if (w && w.chain && struck.length) { const h = struck[0]; chainZap(h.o, x0 + dx * h.t, y0 + dy * h.t, dmg, w); }
   for (const p of game.peds) if (p.state !== 'down' && p.state !== 'flee' && Math.abs(p.x - ex) < 220 && Math.abs(p.y - ey) < 220) p.scare(ex, ey, rr(2, 3.5));
@@ -299,7 +339,8 @@ function shoot(x0, y0, ang, dmg, range, cop, ignore, upward, w) {
 function addTracer(x0, y0, x1, y1, cop, w, zap) {
   if (tracers.length >= 80) return null;
   // z0 and z1 are the heights of the two ends in the 3D view: gun height to about chest height
-  const life = (w && w.tt) || 0.07, r = { x0, y0, x1, y1, z0: !cop && player.plane ? shotFrom.z : player.car && !cop ? 12 : 11, z1: 10, t: life, max: life, cop, col: w && w.tc, wid: w && w.tw };
+  // (from the shot being worked out, SHOT: its height at each end)
+  const life = (w && w.tt) || 0.07, r = { x0, y0, x1, y1, z0: SHOT.z, z1: SHOT.z + SHOT.k * Math.hypot(x1 - x0, y1 - y0), t: life, max: life, cop, col: w && w.tc, wid: w && w.tw };
   if (zap) { // a jagged bolt: a few points knocked sideways off the straight line
     const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
     r.pts = [x0, y0];
@@ -364,7 +405,7 @@ function chainZap(first, x, y, dmg, w) {
       if (d < bd) { bd = d; best = p; kind = 'ped'; }
     }
     for (const c of carsAll()) {
-      if (c.dead || c === player.car || c.z > 60 || done.has(c)) continue;
+      if (c.dead || c === player.car || Math.abs(c.z - SHOT.z + 8) > 40 || done.has(c)) continue;
       const d = Math.hypot(c.x - cx, c.y - cy);
       if (d < bd) { bd = d; best = c; kind = 'car'; }
     }
@@ -378,10 +419,11 @@ function chainZap(first, x, y, dmg, w) {
 }
 // Boom Tube grenades fly to the spot they were aimed at, arcing over cars and people, and stop at buildings
 const grenades = [];
-function launchGrenade(x, y, ang, dist, w) {
-  const sp = 560, g = { x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, t: 0, T: Math.max(0.12, dist / sp), h: 0, w };
+// (z0: the floor it is thrown from, a deck, a roof, a cut: it arcs from there and goes off on whatever is under it)
+function launchGrenade(x, y, ang, dist, w, z0) {
+  const sp = 560, g = { x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, t: 0, T: Math.max(0.12, dist / sp), h: 0, w, z0: z0 || 0 };
   grenades.push(g);
-  SYNC.emit('gr', 0, Math.round(x), Math.round(y), Math.round(g.vx), Math.round(g.vy), Math.round(g.T * 100) / 100); // (online: the others see it fly)
+  SYNC.emit('gr', 0, Math.round(x), Math.round(y), Math.round(g.vx), Math.round(g.vy), Math.round(g.T * 100) / 100, Math.round(g.z0)); // (online: the others see it fly)
 }
 function updateGrenades(dt) {
   for (let k = grenades.length - 1; k >= 0; k--) {
@@ -397,34 +439,37 @@ function updateGrenades(dt) {
     g.t += dt;
     if (!wall) { g.x = nx; g.y = ny; }
     g.h = Math.sin(Math.PI * clamp(g.t / g.T, 0, 1)) * Math.min(60, 20 + g.T * 60);
-    if (wall || g.t >= g.T) { grenades.splice(k, 1); blast(g.x, g.y, g.w.blast, g.w.dmg); }
+    if (wall || g.t >= g.T) { grenades.splice(k, 1); blast(g.x, g.y, g.w.blast, g.w.dmg, groundAt(g.x, g.y, (g.z0 || 0) + g.h + 6)); }
   }
 }
 // a cartoon explosion: cars nearby take damage and get pushed, people fall over and get back up
 // an explosion's damage (and its sight, fxBoom in 06c_fx.js): R the reach, dmg the damage at its middle, z the height
-// it went off at (0 or left out: on the ground), size how big it looks (default from R)
-function blast(x, y, R, dmg, z, size) {
-  z = z || 0;
-  SYNC.emit('bl', 0, Math.round(x), Math.round(y), Math.round(R), Math.round(dmg), Math.round(z), size ? Math.round(size * 100) / 100 : 0); // (online: everyone's own things feel it)
+// it went off at (0 or left out: on the ground), size how big it looks (default from R), carK how much harder it hits
+// cars (the tank's shell: 2, so it still wrecks a car outright now that cars take a quarter of each hit, CAR_DMG)
+function blast(x, y, R, dmg, z, size, carK) {
+  z = z || 0; carK = carK || 1;
+  SYNC.emit('bl', 0, Math.round(x), Math.round(y), Math.round(R), Math.round(dmg), Math.round(z), size ? Math.round(size * 100) / 100 : 0, carK); // (online: everyone's own things feel it)
   fxBoom(x, y, z, size || clamp(R / 110, 0.5, 4));
   if (z < 20) { game.decals.push({ x, y, r: R * 0.32 }); if (game.decals.length > 30) game.decals.shift(); }
   sfxExplosion(x, y);
+  // (only what is at about its height: a grenade on a deck leaves the street under it alone, and the other way round)
+  const zTol = Math.max(40, R * 0.6), near = o => Math.abs(bodyZ(o) - z) < zTol;
   for (const c of game.cars.slice()) {
-    if (c.dead) continue;
+    if (c.dead || !near(c)) continue;
     const ddx = c.x - x, ddy = c.y - y, d = Math.hypot(ddx, ddy);
     if (d > R + c.len * 0.4) continue;
     const f = clamp(1 - d / (R + 20), 0.25, 1), ux = d > 1 ? ddx / d : 0, uy = d > 1 ? ddy / d : 0;
     // cars nearby also get bounced into the air
     if (c.z <= 0 && !c.spec.tracked) { c.vz = Math.max(c.vz, 170 * f); c.z = 0.1; c.sleep = false; } // (not the 60 tonne tank)
-    if (c === player.car) { const kb = c.spec.tracked ? 0.1 : 1; c.damage(dmg * 0.3 * f * kb); c.vx += ux * 120 * f * kb; c.vy += uy * 120 * f * kb; continue; }
-    hitThing(c, 'car', dmg * f, ux, uy, c.x, c.y, false, { kick: 240 * f });
+    if (c === player.car) { const kb = c.spec.tracked ? 0.1 : 1; c.damage(dmg * carK * 0.3 * f * kb); c.vx += ux * 120 * f * kb; c.vy += uy * 120 * f * kb; continue; }
+    hitThing(c, 'car', dmg * carK * f, ux, uy, c.x, c.y, false, { kick: 240 * f });
   }
   for (const p of game.peds) {
     const d = Math.hypot(p.x - x, p.y - y);
-    if (d < R * 0.8 && p.state !== 'down') { const ux = (p.x - x) / Math.max(1, d), uy = (p.y - y) / Math.max(1, d); p.shot(ux, uy, true); p.vx = ux * 190; p.vy = uy * 190; }
+    if (d < R * 0.8 && p.state !== 'down' && near(p)) { const ux = (p.x - x) / Math.max(1, d), uy = (p.y - y) / Math.max(1, d); p.shot(ux, uy, true); p.vx = ux * 190; p.vy = uy * 190; }
     else if (d < R * 2.6) p.scare(x, y, rr(2.5, 4));
   }
-  if (!player.car && !player.plane && player.down <= 0) {
+  if (!player.car && !player.plane && player.down <= 0 && near(player)) {
     const d = Math.hypot(player.x - x, player.y - y);
     if (d < R * 0.7) { hurtPlayer(30 * (1 - d / R)); knockPlayer(null, 200); }
   }
@@ -478,6 +523,11 @@ function updateWeapons(dt) {
   player.aimT = 0.8;
 }
 // one pull of the trigger: spends a round, then fires the bullets, bolt or grenade
+// the height your shots start at: the gun in your hands (11 over your feet), out of a car's window (12 over the
+// car), from the plane's nose
+function shotZ() { const c = player.car, pl = player.plane; return pl ? pl.z + 12 : c ? c.z + 12 : bodyZ(player) + 11; }
+// someone shooting at you from (x, y) at height z0 (the gun's height): the slope that brings the shot to you
+const shotAtMe = (x, y, z0) => shotSlope(z0, aimZ(player), Math.hypot(PP.x - x, PP.y - y));
 function fireOnce(w, i) {
   if (!w.free && !w.endless) save.ammo[i]--;
   lock.lookT = 0; // (the camera stops turning to the target picked with K or L once you shoot)
@@ -488,6 +538,9 @@ function fireOnce(w, i) {
   // from a car, on foot, or from the plane's nose (up in the air the shots pass over the buildings below)
   const c = player.car, pl = player.plane, ox = pl ? pl.x : c ? c.x : player.x, oy = pl ? pl.y : c ? c.y : player.y, face = pl ? pl.a : c ? (w === TANK_GUN ? c.turret : c.a) : player.dir;
   shotFrom.air = !!(pl && pl.z - groundAt(pl.x, pl.y, pl.z + 5) > 40); shotFrom.z = pl ? pl.z + 12 : 0;
+  // (the shot's height: from where you are, on a deck, a roof, down in a cut, in the air; and the floor under you,
+  // for the spent cases)
+  const z0 = shotZ(), floor = pl ? groundAt(pl.x, pl.y, pl.z + 5) : c ? c.z : bodyZ(player);
   // (with mouse aiming, a shot with nothing under the crosshair goes the way the camera looks)
   let ang = MOUSE.active() && !pl ? camYaw() : face, dist = w.range;
   if (lock.t) { const [tx, ty] = lockPos(lock.t); ang = Math.atan2(ty - oy, tx - ox); dist = Math.min(w.range, Math.hypot(tx - ox, ty - oy)); }
@@ -495,13 +548,17 @@ function fireOnce(w, i) {
   const off = pl ? 34 : w === TANK_GUN ? 46 : c ? Math.max(c.wid * 0.62, 12) : 12, mx = ox + Math.cos(ang) * off, my = oy + Math.sin(ang) * off;
   // log the gunfire first so a hit (assault, shooting at police) shows as the callout
   if (game.time - shotCrimeT > 1.5) { shotCrimeT = game.time; crime('shots'); }
-  if (w.blast) launchGrenade(mx, my, ang + rr(-w.spread, w.spread), Math.max(30, dist - off), w);
-  else for (let k = 0; k < w.pellets; k++) shoot(mx, my, ang + rr(-w.spread, w.spread), w.dmg, w.range, false, c, lock.t === heli || planeUp(lock.t), w);
+  // (level, or sloping straight at the locked target's height)
+  const up = lock.t === heli || planeUp(lock.t), k = lock.t && !up ? shotSlope(z0, aimZ(lock.t), Math.hypot(lockPos(lock.t)[0] - mx, lockPos(lock.t)[1] - my)) : 0;
+  if (w.blast) launchGrenade(mx, my, ang + rr(-w.spread, w.spread), Math.max(30, dist - off), w, floor);
+  else for (let n = 0; n < w.pellets; n++) shoot(mx, my, ang + rr(-w.spread, w.spread), w.dmg, w.range, false, c, up, w, z0, k);
+  const pzf = PZF; PZ = z0; PZF = floor + 0.6;
   addPart('flash', mx + Math.cos(ang) * 6, my + Math.sin(ang) * 6, 0, 0, 0.06, w.flash || 9, '', true, 0, 0);
   if (!w.noCase) {
     const pa = ang + Math.PI / 2, cs = addPart('debris', mx, my, Math.cos(pa) * rr(60, 110), Math.sin(pa) * rr(60, 110), 0.5, 1.3, w.col === '#ffd23f' ? '#ffe680' : '#d9a93f', false, 0, 4);
     if (cs) cs.vr = rr(-20, 20);
   }
+  PZ = null; PZF = pzf;
   // very fast guns would stack dozens of sounds a second, so they share one every 35 ms
   if (game.time - lastShotSnd > 0.035) { lastShotSnd = game.time; sfxShot(w.snd, mx, my); }
   if (w.shake) addShake(w.shake);
@@ -519,13 +576,14 @@ function punch(w) {
   player.dir = ang;
   const dx = Math.cos(ang), dy = Math.sin(ang), hx = ox + dx * 12, hy = oy + dy * 12;
   let best = null, kind = null, bd = w.range;
+  // (only someone at your height: not a person in the street under the deck you are on)
   for (const p of NET.on ? pedsAll().concat(SYNC.figures()) : game.peds) {
-    if (p.state === 'down') continue;
+    if (p.state === 'down' || Math.abs(bodyZ(p) - bodyZ(player)) > 14) continue;
     const d = Math.hypot(p.x - hx, p.y - hy);
     if (d < bd && (p.x - ox) * dx + (p.y - oy) * dy > 0) { bd = d; best = p; kind = SYNC.isRp(p) ? 'rp' : 'ped'; }
   }
   for (const c of carsAll()) {
-    if (c.dead || c.z > 20) continue;
+    if (c.dead || Math.abs(c.z - bodyZ(player)) > 20) continue;
     const t = rayOBB(ox, oy, dx, dy, c);
     if (t >= 0 && t < w.range + 4 && t < bd) { bd = t; best = c; kind = 'car'; }
   }
@@ -710,7 +768,7 @@ function tankShell(g, dt) {
         // (bursting high in the air: a fireball up there, and it reaches only what is up there with it)
         fxBoom(g.x, g.y, g.z, 1.3); sfxExplosion(g.x, g.y);
         if (heli.on && Math.hypot(heli.x - g.x, heli.y - g.y) < g.w.blast && Math.abs((heli.alt || 300) - g.z) < g.w.blast) hitHeli(g.w.dmg, g.x, g.y);
-      } else blast(g.x, g.y, g.w.blast, g.w.dmg, Math.max(0, up), 1.5);
+      } else blast(g.x, g.y, g.w.blast, g.w.dmg, Math.max(0, up), 1.5, 2);
       return true;
     }
   }

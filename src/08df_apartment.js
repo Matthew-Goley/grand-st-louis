@@ -475,6 +475,8 @@ INT.enter = (room, spot, reset) => {
   if (player.plane) { player.plane.pilot = false; player.plane = null; }
   const [lx, lz, la] = spot || R.start, p = OWN.toMap(b, lx, lz);
   INT.on = true; INT.room = room; INT.floor = R.floor;
+  // (no overhead view indoors: from it, the camera goes to chase until you are back outside, then overhead again)
+  if (cam3.mode === 'top') { cam3.mode = 'chase'; INT.wasTop = true; }
   player.x = p[0]; player.y = p[1]; player.z = R.floor; player.vx = player.vy = player.vz = 0; player.down = 0; player.chute = 0;
   player.dir = OWN.heading(b, la); player.hp = Math.max(player.hp, 1);
   cam3.yaw = player.dir; cam3.orbit = 0; cam3.trans = 0; INT.pitch = room === 'apt' ? -0.06 : -0.02;
@@ -485,6 +487,7 @@ INT.enter = (room, spot, reset) => {
 INT.leave = () => {
   if (!INT.on) return;
   INT.on = false; INT.room = ''; cam3.trans = 0.4;
+  if (INT.wasTop) { INT.wasTop = false; if (cam3.mode === 'chase') cam3.mode = 'top'; }
   if (INT.music) { INT.music = false; }
   lock.t = null; lock.manual = false;
   if (game.state === 'pc') INT.closePC();

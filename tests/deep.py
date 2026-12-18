@@ -226,11 +226,16 @@ with sync_playwright() as p:
     page.wait_for_timeout(2500)
     st = ev("() => ({ n: __ph.save.garage.length, n0: __g0, inCar: !!__ph.player.car, gone: !__ph.game.cars.includes(__gc), saved: JSON.parse(localStorage.getItem('port-halcyon-save-v1')).garage.length })")
     check(st['n'] == st['n0'] + 1 and st['gone'] and not st['inCar'] and st['saved'] == st['n'], 'a car driven home and stopped goes into the garage ' + json.dumps(st))
+    # (stored damaged, with $500 in the bank: taking it out services it to full health for its fee)
+    page.evaluate("(n) => { __ph.save.garage[n - 1].h = 0.4; __ph.save.cash = 500; }", st['n'])
     page.keyboard.press('i'); page.wait_for_timeout(200)
     check(ev("() => __ph.game.state") == 'garage', 'I opens the garage')
     page.click('#gatake' + str(st['n'] - 1)); page.wait_for_timeout(300)
-    st = ev("() => { const s = __ph.world.places.startCar, c = __ph.game.startCar; return { state: __ph.game.state, type: c && c.type, color: c && c.color, d: c ? Math.round(Math.hypot(c.x - s.x, c.y - s.y)) : -1 }; }")
+    st = page.evaluate("(n) => { const s = __ph.world.places.startCar, c = __ph.game.startCar; return { state: __ph.game.state, type: c && c.type, color: c && c.color, d: c ? Math.round(Math.hypot(c.x - s.x, c.y - s.y)) : -1, hp: c && c.health, max: c && c.maxHp, cash: __ph.save.cash, fee: __ph.garageFee('sedan') }; }", st['n'])
     check(st['state'] == 'play' and st['type'] == 'sedan' and st['color'] == '#2fae5f' and st['d'] < 5, 'taking it out at home puts it on the driveway ' + json.dumps(st))
+    check(st['hp'] == st['max'] and st['cash'] == 500 - st['fee'] and 20 <= st['fee'] <= 100, 'it comes out at full health for its fee (%s) ' % st['fee'] + json.dumps(st))
+    fees = ev("() => ({ cheap: __ph.garageFee('compact'), dear: __ph.garageFee('chiron'), top: Math.max(...Object.keys(__ph.CAR_SHOP).map(t => __ph.garageFee(t))) })")
+    check(fees['cheap'] < fees['dear'] and fees['top'] <= 100, 'dearer cars cost more to take out, never over $100 ' + json.dumps(fees))
 
     # ---- on foot: Space is a small hop that does no harm ----
     ev("() => { const P = __ph.player, s = __ph.world.places.spawn; if (P.car) __ph.toggleVehicle(); __ph.game.fade = null; P.x = s.x; P.y = s.y; P.z = 0; P.vz = 0; P.down = 0; P.hp = 100; window.__peak = 0; window.__pk = setInterval(() => { window.__peak = Math.max(window.__peak, __ph.player.z); }, 16); }")

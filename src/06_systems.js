@@ -61,15 +61,34 @@ function carEffects(c, dt) {
     if (vis && Math.random() < dt * 34) addPart('fire', c.x + ca * c.len * 0.3 + rr(-6, 6), c.y + sa * c.len * 0.3 + rr(-6, 6), rr(-20, 20), rr(-20, 20), rr(0.3, 0.6), rr(5, 9), pick(['#ffd27a', '#ff9a3c', '#ff5a1f']), true, -6, 2);
     if (c.fire <= 0 && !c.net) explode(c);
   }
-  if (c.boosting && vis && Math.random() < dt * 60) {
-    const ex = c.x - ca * (c.len * 0.5 + 2), ey = c.y - sa * (c.len * 0.5 + 2);
-    PZ = 4 + c.z; addPart('fire', ex + rr(-3, 3), ey + rr(-3, 3), -ca * 140 + c.vx * 0.6, -sa * 140 + c.vy * 0.6, rr(0.12, 0.22), rr(3, 6), pick(['#7fd0ff', '#ffd27a', '#ffffff']), true, -10, 3); PZ = null;
+  // the boost flame is drawn out of the tailpipes themselves (carPlumes, 08d_render.js); yours lights the road behind
+  if (c.boosting && vis && c === player.car && FX_LIGHTS.length < 5) {
+    const fl = 0.85 + Math.sin(game.time * 43) * 0.1;
+    FX_LIGHTS.push({ x: c.x - ca * (c.len * 0.5 + 14), y: c.z + 8, z: c.y - sa * (c.len * 0.5 + 14), r: 110, c: [1.6 * fl, 0.75 * fl, 0.25 * fl], t: 0, life: 0.012, steady: true });
   }
+  carBackfire(c, dt, vis, ca, sa);
   if (!c.ai && !c.player && c.z <= 0 && !c.net) {
     // (not while it is still sinking in a river)
     if (c.speed < 3 && Math.abs(c.w) < 0.05 && Math.abs(c.vz) < 1) { c.idle += dt; if (c.idle > 1.5) { c.sleep = true; c.vx = c.vy = c.w = 0; } }
     else c.idle = 0;
   }
+}
+// backfires, for the sports cars and the exotics (SPORTY, 08bx_exotics.js): lifting right off the throttle at speed,
+// or letting go of the boost, sets off a crackle of two to five pops; coasting fast off the throttle, the odd one now
+// and then. Each pop is a short burst of flame out of every tailpipe (c.bfT how long it has left, c.bfK how big;
+// drawn by carPlumes, 08d_render.js), a crack and a flash of light on the road behind.
+function carBackfire(c, dt, vis, ca, sa) {
+  if (c.bfT > 0) c.bfT -= dt;
+  if (!SPORTY.has(c.type) || c.dead || c.net || c.health <= 0) { c.bfN = 0; return; }
+  const thr = c.inThr || 0, prev = c._bfThr === undefined ? thr : c._bfThr, wasBoost = !!c._bfBoost, sp = c.speed;
+  c._bfThr = thr; c._bfBoost = c.boosting;
+  if (sp > 160 && ((prev > 0.6 && thr < 0.15) || (wasBoost && !c.boosting))) { c.bfN = Math.max(c.bfN || 0, ri(2, 5)); c.bfNext = rr(0.02, 0.09); }
+  else if (thr < 0.1 && sp > 260 && !c.bfN && Math.random() < dt * 0.45) { c.bfN = 1; c.bfNext = 0; }
+  if (!(c.bfN > 0) || (c.bfNext -= dt) > 0) return;
+  c.bfN--; c.bfNext = rr(0.07, 0.2); c.bfT = 0.09; c.bfK = rr(0.55, 1);
+  if (!vis) return;
+  sfxBackfire(c.bfK, c.x, c.y);
+  if (FX_LIGHTS.length < 6) FX_LIGHTS.push({ x: c.x - ca * (c.len * 0.5 + 8), y: c.z + 6, z: c.y - sa * (c.len * 0.5 + 8), r: 95, c: [2.2 * c.bfK, 1.0 * c.bfK, 0.3 * c.bfK], t: 0, life: 0.08 });
 }
 function explode(c) {
   if (c.dead) return;
@@ -99,15 +118,16 @@ function explodeArea(x, y, z, size, c) {
   sfxExplosion(x, y);
   game.decals.push({ x, y, r: rr(28, 38) });
   if (game.decals.length > 30) game.decals.shift();
+  // (only what is at about its height: a car blowing up on a deck leaves the street under it alone)
   for (const o of game.cars) {
-    if (o === c) continue;
+    if (o === c || Math.abs(o.z - z) > 45) continue;
     const dx = o.x - x, dy = o.y - y, d = Math.hypot(dx, dy);
     if (d > 130 || d < 1) continue;
     const f = 1 - d / 130;
     o.sleep = false; o.damage(f * 75); o.vx += dx / d * f * 200; o.vy += dy / d * f * 200; o.w += rr(-2.5, 2.5) * f;
   }
-  for (const p of game.peds) { const d = Math.hypot(p.x - x, p.y - y); if (d < 70) p.knock(null, 200); else if (d < 260) p.scare(x, y, rr(2.5, 4)); }
-  if (!player.car && !player.plane && player.z < 30 && Math.hypot(player.x - x, player.y - y) < 80) knockPlayer(c, 200);
+  for (const p of game.peds) { const d = Math.hypot(p.x - x, p.y - y); if (d < 70 && Math.abs(bodyZ(p) - z) < 45) p.knock(null, 200); else if (d < 260) p.scare(x, y, rr(2.5, 4)); }
+  if (!player.car && !player.plane && Math.abs(bodyZ(player) - z) < 40 && Math.hypot(player.x - x, player.y - y) < 80) knockPlayer(c, 200);
 }
 
 // ---------- heat and police ----------

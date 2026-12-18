@@ -134,7 +134,7 @@ function glSetup() {
   }
   R3.quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, R3.quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   pedGLInit(); // people's instance buffers and figure (08y_people.js)
-  R3.sg = new SpriteList(4200); R3.sa = new SpriteList(1600); R3.sd = new SpriteList(3200); R3.sl = new SpriteList(1600); R3.sfx = new SpriteList(FX_MAX); R3.sab = new SpriteList(16);
+  R3.sg = new SpriteList(4200); R3.sa = new SpriteList(1600); R3.sd = new SpriteList(3200); R3.sl = new SpriteList(1600); R3.sfx = new SpriteList(FX_MAX); R3.sab = new SpriteList(160);
   R3.atlas = texFromCanvas(drawAtlas(), true);
   R3.signs = texFromCanvas(drawSignAtlas(), false);
   for (const [k, v] of Object.entries(AT)) { UV[k] = atlasUV(v); UVF[k] = atlasUV(v, true); }
@@ -394,6 +394,7 @@ function updateCam3(dt) {
 function camYaw() { if (STORY.yaw !== null) return STORY.yaw; return cam3.mode !== 'top' ? cam3.yaw + cam3.orbit : -Math.PI / 2; } // (STORY.yaw: a Story mission's own camera)
 function setCamMode(m) {
   cam3.mode = m || CAM_MODES[(CAM_MODES.indexOf(cam3.mode) + 1) % CAM_MODES.length] || 'chase'; // V goes chase, close low, overhead
+  if (INT.on) { INT.wasTop = false; if (cam3.mode === 'top') cam3.mode = 'chase'; } // (indoors there is no overhead view: V goes chase, close low)
   cam3.trans = 0.9; cam3.orbit = 0;
   if (cam3.mode !== 'top') cam3.yaw = player.car ? player.car.a : player.dir;
   try { localStorage.setItem(SAVE_KEY + '-cam', cam3.mode); } catch (e) { /* storage unavailable */ }
@@ -1193,8 +1194,41 @@ function drawCars(M) {
     if (c.type === 'tank') tankUniforms(u, c); // (its turret, gun and tracks: 08v_tank.js)
     const m = MESH.cars[c.type]; gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
     if (c.type === 'tank') tankUniforms(u, null);
+    carPlumes(c, R3.m);
   }
   gl.uniform1f(u.uDmg, 0); gl.uniform1f(u.uWreck, 0); gl.uniform1f(u.uBrake, 0); gl.uniform1f(u.uSiren, 0); gl.uniform1f(u.uSteer, 0); gl.uniform1f(u.uSpin, 0);
+}
+// the boost flame and the backfires: a plume out of every tailpipe the model has (CAR_PIPES, 08b_models.js), the
+// same hot gas the F/A-18's afterburner is drawn with (FS_AB in 08_gl.js, queued in R3.sab and drawn by
+// drawAfterburners). Each pipe's open end and the way it points are put through the car's own matrix M (so they
+// tilt, bounce and pitch with the body), and the plume starts exactly there. Boost holds a long flickering flame;
+// a backfire (c.bfT, c.bfK from carEffects in 06_systems.js) is a short fat pop.
+function carPlumes(c, M) {
+  if (c.dead || !R3.sab) return;
+  const P = CAR_PIPES[c.type];
+  if (!P) return;
+  const t = game.time, boost = c.boosting ? 1 : 0, pop = c.bfT > 0 ? c.bfK * clamp(c.bfT / 0.05, 0, 1) : 0;
+  if (!boost && pop < 0.02) return;
+  // (the pipes point straight out of the back: the model's -x, put through M and made a unit vector)
+  let bx = -M[0], by = -M[1], bz = -M[2];
+  const bl = Math.hypot(bx, by, bz) || 1; bx /= bl; by /= bl; bz /= bl;
+  const E = cam3.eye, tank = c.type === 'tank';
+  for (let i = 0; i < P.length; i++) {
+    const q = P[i], wx = M[0] * q[0] + M[4] * q[1] + M[8] * q[2] + M[12], wy = M[1] * q[0] + M[5] * q[1] + M[9] * q[2] + M[13], wz = M[2] * q[0] + M[6] * q[1] + M[10] * q[2] + M[14];
+    const fl = 1 + Math.sin(t * 37 + i * 2.1 + c.id) * 0.07 + Math.sin(t * 61 + i) * 0.06;
+    // its size: from the pipe's own bore, a little wider than it as the gas leaves; boost runs long, a pop is short
+    const R0 = clamp(q[3] * 1.35, 0.85, tank ? 2.2 : 1.6);
+    const R = boost ? R0 * (1 + 0.15 * pop) : R0 * (1.05 + 0.35 * pop), L = (boost ? R0 * 20 + 9 : R0 * 9 * (0.6 + pop)) * fl;
+    const k = Math.min(1, boost ? 0.9 * fl + pop * 0.3 : pop * 1.15);
+    // looking straight up the pipe the strip is edge on: a bright disc stands in for the flame's heart
+    const ex = E[0] - wx, ey = E[1] - wy, ez = E[2] - wz, el = Math.hypot(ex, ey, ez) || 1;
+    const endOn = clamp((Math.abs(bx * ex + by * ey + bz * ez) / el - 0.9) / 0.09, 0, 1);
+    R3.sab.add(0, wx, wy, wz, bx * L, by * L, bz * L, 0, R, k, 0, 0, 0, 0, UV.flare);
+    const S = R3.sab.d, o = (R3.sab.n - 1) * 20; S[o + 10] = (c.id * 0.37 + i * 0.29) % 1; S[o + 11] = endOn * 0.7;
+    // (the pipe's mouth glows, and more so end on)
+    const g = R * (2.2 + endOn * 2.5);
+    R3.sd.add(0, wx + bx * 0.6, wy + by * 0.6, wz + bz * 0.6, 0, 0, 0, 0, g, g, 1, 0.62, 0.3, k * (0.45 + endOn * 0.5), UV.flare);
+  }
 }
 function heliMatrix() {
   const sp = Math.hypot(heli.vx, heli.vy), fa = Math.atan2(heli.vy, heli.vx), along = Math.cos(fa - heli.a) * sp, side = Math.sin(fa - heli.a) * sp;
@@ -1320,8 +1354,10 @@ function collectSprites() {
   for (const g of grenades) {
     // (the tank's shell is a glowing tracer in flight, 06b_combat.js; its streak is drawn with the tracers)
     if (g.shell) { D.add(0, g.x, g.z, g.y, 0, 0, 0, 0, 9, 9, 1, 0.8, 0.45, 1, UV.blob); continue; }
-    G.add(1, g.x, 0.4, g.y, 0, 0, 0, 0, 4, 3, 0, 0, 0, 0.35, UV.blob);
-    A.add(0, g.x, 4 + g.h, g.y, 0, 0, 0, g.t * 12, 3.6, 3.6, 1, 1, 1, 1, UV.grenade);
+    // (from the floor it was thrown from: z0, or for another player's, the z its message gave)
+    const gz = g.z0 !== undefined ? g.z0 : g.z || 0;
+    G.add(1, g.x, groundAt(g.x, g.y, gz + g.h + 6) + 0.4, g.y, 0, 0, 0, 0, 4, 3, 0, 0, 0, 0.35, UV.blob);
+    A.add(0, g.x, gz + 4 + g.h, g.y, 0, 0, 0, g.t * 12, 3.6, 3.6, 1, 1, 1, 1, UV.grenade);
   }
   // particles
   for (const p of parts) {
@@ -1338,7 +1374,7 @@ function collectSprites() {
   // bullet tracers and lightning bolts
   for (const r of tracers) {
     const a = clamp(r.t / (r.max || 0.07), 0, 1), f = (1 - a) * 0.7, c = colOf(r.cop ? '#ffb48c' : r.col || '#fff0b0');
-    const wd = (r.wid || 1.7) * (r.max > 0.1 ? 0.4 + a * 0.6 : 1) * 0.75, al = 0.3 + a * 0.7, z0 = r.z0 || 11, z1 = r.z1 || 10;
+    const wd = (r.wid || 1.7) * (r.max > 0.1 ? 0.4 + a * 0.6 : 1) * 0.75, al = 0.3 + a * 0.7, z0 = r.z0 !== undefined ? r.z0 : 11, z1 = r.z1 !== undefined ? r.z1 : 10;
     if (r.pts) { for (let n = 2; n < r.pts.length; n += 2) D.add(3, r.pts[n - 2], z0, r.pts[n - 1], r.pts[n], z0, r.pts[n + 1], 0, wd, 0, c[0], c[1], c[2], al, UV.line); }
     else D.add(3, r.x0 + (r.x1 - r.x0) * f, z0 + (z1 - z0) * f, r.y0 + (r.y1 - r.y0) * f, r.x1, z1, r.y1, 0, wd, 0, c[0], c[1], c[2], al, UV.line);
   }

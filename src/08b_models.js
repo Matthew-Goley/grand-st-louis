@@ -15,6 +15,10 @@ const CK = { blk: [30, 31, 34], blk2: [44, 45, 48], chr: [200, 204, 210], gls: [
 // where each car's headlights and tail lights are (local x, y, z of the + side), for the glow drawn at night
 // (filled in by buildCarMesh)
 const CAR_LAMP = {};
+// where each car's tailpipes end: [[x, y, z, r], ...] in the car's own units, the open end of each pipe (its middle)
+// and its radius, filled in as the model is built (K.exhaust, K.tip, K.hexTip; a car whose model has none is given
+// one). The boost flames and the backfires come out of exactly these (carPlumes, 08d_render.js)
+const CAR_PIPES = {};
 // a smooth curve through key points [[x, y], ...] with x rising. It is a monotone cubic, so it never
 // overshoots a key: a flat stretch stays flat, a slope never wobbles.
 function carCurve(keys) {
@@ -932,6 +936,7 @@ function buildCarMesh(type, raw) {
   const rail = st.map(q => [q.x, q.y - rDrop * Math.min(1, Math.max(0, q.y - base(q.x)) / 2)]);
   const railAt = x => { if (x <= rail[0][0]) return rail[0][1]; for (let i = 1; i < rail.length; i++) if (x <= rail[i][0]) return lerp(rail[i - 1][1], rail[i][1], (x - rail[i - 1][0]) / (rail[i][0] - rail[i - 1][0])); return rail[rail.length - 1][1]; };
   // ---- the kit: helpers for laying decals and adding parts, used below and by each type's `more` ----
+  const pipes = []; // (each tailpipe's open end, CAR_PIPES)
   const K = {
     mb, D, hx, P, W, top, YB, base, archGap: () => D.ax.map(ax => { const r = wrA(ax); let g = 1e9; for (let k = -10; k <= 10; k++) { const d = k / 10 * r * 0.98; g = Math.min(g, YB(ax + d) - (r + Math.sqrt(r * r - d * d))); } return Math.round(g * 100) / 100; }), zb, zr, bt, ct, xF, xR, railAt, roofY, R, s, lamps: {}, ytop: topY, zW: zWA, archY, RA, wrA,
     roofTop: x => roofY(x) + crn,
@@ -976,7 +981,7 @@ function buildCarMesh(type, raw) {
     bumpers(y0, y1) { const R2 = R + 1.1; K.doors([D.ax[0] + R2, D.ax[1] - R2], q => YB(q) + 0.3, y1 || (q => top(q) - 1.3)); },
     plateF(y, w, h) { K.front(carRound((u, v) => [u, v], 0, y, w || 4.6, h || 1.2, 0.15, 1), CK.plate, 0, 0.12, 0, 1); },
     plateR(y, w, h) { K.rear(carRound((u, v) => [u, v], 0, y, w || 4.6, h || 1.3, 0.15, 1), CK.plate, 0, 0.12, 0, 1); },
-    exhaust(z, y, r, n) { for (let k = 0; k < (n || 1); k++) carTube(mb, [[xR - 0.25, y, z + k * r * 2.4], [xR + 1.8, y, z + k * r * 2.4]], r, [70, 70, 74], 0, 8); },
+    exhaust(z, y, r, n) { for (let k = 0; k < (n || 1); k++) { carTube(mb, [[xR - 0.25, y, z + k * r * 2.4], [xR + 1.8, y, z + k * r * 2.4]], r, [70, 70, 74], 0, 8); pipes.push([xR - 0.25, y, z + k * r * 2.4, r]); } },
     // the windows: the side glass between the pillars (spans of x along the car, each from its front to its
     // rear), the windscreen and the rear window, each on a darker surround (the black edge round real glass)
     glass(o) {
@@ -1039,7 +1044,7 @@ function buildCarMesh(type, raw) {
     tipCheck(y, z) { const h = carHit(bt, [xR - 5, y, z], [1, 0, 0]); if (!h || h[0][0] > xR + 1.4) console.warn('car ' + type + ': exhaust at y ' + y + ', z ' + z + ' is not inside the tail'); },
     // an exhaust tip shaped as a hexagon w across and h tall (or with sq, a rounded square), its middle at y and z
     hexTip(y, z, w, h, col, sq) {
-      K.tipCheck(y, z);
+      K.tipCheck(y, z); pipes.push([xR - 0.3, y, z, Math.min(w, h) * 0.42]);
       const S = sq ? [[0.42, -0.5], [0.5, -0.4], [0.5, 0.4], [0.42, 0.5], [-0.42, 0.5], [-0.5, 0.4], [-0.5, -0.4], [-0.42, -0.5]] : [[0.3, -0.5], [0.5, 0], [0.3, 0.5], [-0.3, 0.5], [-0.5, 0], [-0.3, -0.5]];
       const ring = (dx, s) => S.map(([a, b]) => [xR - 0.3 + dx, y + b * h * s, z + a * w * s]);
       carLoft(mb, [ring(1.8, 1), ring(0, 1), ring(-0.02, 0.84), ring(1.0, 0.8)], j => j === 0 ? [col || [150, 150, 156], 3, 0] : j === 1 ? [col || [150, 150, 156], 3, 1] : [CK.dlo, 0, 2], { closed: true, flip: true, capB: [CK.dlo, 0] });
@@ -1153,7 +1158,7 @@ function buildCarMesh(type, raw) {
     },
     // an exhaust tip through the tail at height y, z across, radius r (oval: wider than tall by k)
     tip(y, z, r, k, col) {
-      K.tipCheck(y, z);
+      K.tipCheck(y, z); pipes.push([xR - 0.3, y, z, r * 0.82]);
       const pts = []; for (let i = 0; i < 12; i++) { const an = i / 12 * TAU; pts.push([xR - 0.3, y + Math.sin(an) * r, z + Math.cos(an) * r * (k || 1)]); }
       const ring = (dx, s) => pts.map(p => [p[0] + dx, y + (p[1] - y) * s, z + (p[2] - z) * s]);
       carLoft(mb, [ring(1.8, 1), ring(0, 1), ring(-0.02, 0.82), ring(1.0, 0.8)], j => j === 0 ? [col || [150, 150, 156], 3, 0] : j === 1 ? [col || [150, 150, 156], 3, 1] : [CK.dlo, 0, 2], { closed: true, flip: true, capB: [CK.dlo, 0] });
@@ -1167,6 +1172,9 @@ function buildCarMesh(type, raw) {
     if (!front && D.dual) carWheel(mb, ax, sd * (zW - tw - 0.15), wr, tw, sd, false, { ...rim, style: 'steel' });
   }
   if (D.more) D.more(K);
+  // (a car whose model has no tailpipe gets one, low on the left under the back, so its flames have a pipe to leave)
+  if (!pipes.length) { const x = xR + 1.5; K.exhaust(-Math.max(2, W(x + 2) * 0.55), Math.max(1.4, YB(x) - 0.2), 0.45); }
+  CAR_PIPES[type] = pipes;
   if (raw) mb.archGap = K.archGap();
   const lf = K.lamps.front || [W(xF - 2) - 3, top(xF - 2) - 1.2], lr = K.lamps.rear || [W(xR + 2) - 2.5, top(xR + 2) - 1.2];
   CAR_LAMP[type] = D.lamps || [xF - 0.3, lf[1], lf[0], (D.xT === undefined ? xR : D.xT) + 0.3, lr[1], lr[0]];

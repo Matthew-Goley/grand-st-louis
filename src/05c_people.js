@@ -177,9 +177,9 @@ function pedReact(p, dt) {
           r.fireT = rr(0.8, 1.4);
           if (d < 400 && lineOfSight(p.x, p.y, PP.x, PP.y, false)) {
             const inacc = 0.1 + d / 2400 + Math.hypot(PP.vx, PP.vy) / 2000, ang = Math.atan2(dy, dx) + rr(-inacc, inacc);
-            const mx = p.x + Math.cos(ang) * 10, my = p.y + Math.sin(ang) * 10;
-            shoot(mx, my, ang, PP.foot ? 5 : 3, 400, true, null);
-            addPart('flash', mx, my, 0, 0, 0.06, 7, '', true, 0, 0);
+            const mx = p.x + Math.cos(ang) * 10, my = p.y + Math.sin(ang) * 10, z0 = bodyZ(p) + 11;
+            shoot(mx, my, ang, PP.foot ? 5 : 3, 400, true, null, false, null, z0, shotAtMe(mx, my, z0));
+            PZ = z0; addPart('flash', mx, my, 0, 0, 0.06, 7, '', true, 0, 0); PZ = null;
             sfxShot(0, mx, my);
             r.shots = (r.shots || 0) + 1;
           }

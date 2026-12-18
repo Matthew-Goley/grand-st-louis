@@ -66,6 +66,7 @@ SYNC.start = () => {
   SYNC.tables();
   SYNC.pre = ((NET.slot % 8) * 10 + Math.floor(Math.random() * 10) + 1) * 100000;
   player.shirt = SLOT_COLS[NET.slot % SLOT_COLS.length];
+  if (!hasGun(player.weapon)) player.weapon = 0; // (no Golden Gun online: hasGun, 06b_combat.js)
   if (!NET.host) {
     // (the city comes from the host: what the title screen had spawned for its own camera goes)
     game.cars.length = 0; game.peds.length = 0; game.startCar = null;
@@ -554,7 +555,7 @@ SYNC.onEvent = (uid, type, a) => {
       case 'hpl': { const p = game.planes[a[0]]; if (p && p.own && !p.dead) { p.hp = (p.hp === undefined ? 70 : p.hp) - a[1]; if (p.hp <= 0) crashPlane(p); } break; }
       case 'hh': if (heli.on) hitHeli(a[0], heli.x, heli.y); break;
       case 'bo': explodeArea(a[0], a[1], a[2], a[3], null); break;
-      case 'bl': blast(a[0], a[1], a[2], a[3], a[4], a[5]); break;
+      case 'bl': blast(a[0], a[1], a[2], a[3], a[4], a[5], a[6]); break;
       case 'fx': fxBoom(a[0], a[1], a[2], a[3]); sfxExplosion(a[0], a[1]); break;
       case 'sh': {
         const w = WEAPONS[a[6]] || null;

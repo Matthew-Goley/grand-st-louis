@@ -36,8 +36,8 @@ const TYPE_COLORS = {
   van: ['#e9e9e4', '#e9e9e4', '#e9e9e4', '#9ea4aa', '#1c1d20', '#24406b'],
 };
 let carSerial = 0;
-// how much of each hit a car takes (Car.damage): half, so cars last twice as long; their health is unchanged
-const CAR_DMG = 0.5;
+// how much of each hit a car takes (Car.damage): a quarter, so cars last four times as long; their health is unchanged
+const CAR_DMG = 0.25;
 class Car {
   constructor(type, x, y, a, color) {
     const s = CAR_TYPES[type];
@@ -56,8 +56,8 @@ class Car {
   }
   get speed() { return Math.hypot(this.vx, this.vy); }
   repaint(color) { this.color = color; }
-  // (every knock, crash, bullet and blast a car takes is halved, CAR_DMG; a car's health itself is as it always was.
-  // raw: a share of the car's whole health given on purpose (the nuke), not halved)
+  // (every knock, crash, bullet and blast a car takes is cut to a quarter, CAR_DMG; a car's health itself is as it
+  // always was. raw: a share of the car's whole health given on purpose (the nuke), not cut)
   damage(n, raw) {
     if (this.dead || !(n > 0)) return;
     if (!raw) n *= CAR_DMG;

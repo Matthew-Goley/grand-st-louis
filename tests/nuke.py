@@ -243,6 +243,61 @@ with sync_playwright() as p:
     check(r['top'] > 120 and r['moved'] > 20, 'the shockwave shoves the car away from the blast (%d a second)' % r['top'])
     check(not r['fade'], 'out there it does not knock you out')
 
+    # ---- the nuke's camera (NKCAM): two seconds before it goes off the view cuts to it from far off, circles it,
+    # holds two seconds after the blast and cuts back; V ends it; a jet diving at the ground meanwhile pulls up ----
+    DROP = """([x, y, view]) => { const f = __ph.fighter(), P = __ph.player, g = __ph.game;
+      g.fade = null; __ph.cam3.fixed = null; __ph.clearPolice(); f.shk = null;
+      __ph.fjPlace(f, x, y, 2200, 0, 0, 900); __ph.fjRearm(f); __ph.fjSelect(4); __ph.FJ.view = view;
+      const n0 = __ph.NUKE.list.length; window.__nkN = __ph.NUKE.list.slice(-1)[0];
+      __ph.keys.KeyJ = true; __ph.tick(1, 16.7); __ph.keys.KeyJ = false;
+      const b = __ph.FJ.bombs.find(b => b.W.k === 'nuke'); window.__nkB = b;
+      let left = null;
+      for (let k = 0; k < 900 && !__ph.NKCAM.on; k++) { __ph.tick(1, 16.7); if (__ph.NKCAM.on) left = b.imp.t - b.t; }
+      const F = __ph.cam3.fixed, N = __ph.NKCAM;
+      return { b: !!b, imp: b && b.imp && [b.imp.x, b.imp.y, b.imp.z, b.imp.t], on: N.on, left, mine: F === N.F, ck: __ph.fjCockpit(),
+        dist: F ? Math.hypot(F.eye[0] - N.x, F.eye[2] - N.y) : 0, look: F ? [F.tgt[0], F.tgt[2]] : null, err: window.__phErr || null }; }"""
+    page.evaluate(BOARD)
+    r = page.evaluate(DROP, [tx - 2400, ty + 300, 'cockpit'])
+    print(json.dumps(r))
+    check(r['b'] and r['imp'] is not None, 'a dropped nuke knows where and when it will land')
+    check(r['on'] and r['mine'], 'the camera cuts away from the jet to the blast')
+    check(r['left'] is not None and 1.8 < r['left'] <= 2.0, 'it cuts about two seconds before the blast (%s s)' % r['left'])
+    check(not r['ck'], 'the cockpit view gives way to it')
+    check(abs(r['dist'] - 5200) < 80, 'it watches from far off, about 5200 away (%d)' % r['dist'])
+    if r['look'] and r['imp']:
+        check(math.hypot(r['look'][0] - r['imp'][0], r['look'][1] - r['imp'][1]) < 5, 'it looks at where the nuke will go off')
+    r = page.evaluate("""() => { const N = __ph.NUKE, a0 = __ph.NKCAM.ang; let t = 0, pull = false;
+      for (let k = 0; k < 400 && __ph.FJ.bombs.includes(window.__nkB); k++) { __ph.tick(1, 16.7); pull = pull || !!__ph.fighter().apull; }
+      const b = N.list[N.list.length - 1]; __ph.tick(60, 16.7); const at1 = __ph.NKCAM.on;
+      __ph.tick(70, 16.7);
+      return { boom: b && b !== window.__nkN ? [b.x, b.y] : null, turned: __ph.NKCAM.ang - a0, at1, after: __ph.NKCAM.on, fixed: !!__ph.cam3.fixed, ck: __ph.fjCockpit(), pull, err: window.__phErr || null }; }""")
+    print(json.dumps(r))
+    imp = page.evaluate("() => { const b = window.__nkB; return [b.imp.x, b.imp.y]; }")
+    check(r['boom'] is not None and math.hypot(r['boom'][0] - imp[0], r['boom'][1] - imp[1]) < 30, 'it goes off where the camera was looking')
+    check(r['turned'] > 0.05, 'the camera circles slowly round the blast')
+    check(r['at1'] and not r['after'] and not r['fixed'], 'it stays about two seconds after the blast, then goes back to the jet')
+    check(r['ck'], 'back in the cockpit view it came from')
+    check(not r['pull'], 'flying level and high, the jet is left alone (no pull-up)')
+    # V ends it
+    page.evaluate(BOARD)
+    r = page.evaluate(DROP, [tx - 2400, ty + 300, 'cockpit'])
+    check(r['on'], 'the camera cuts away again for a second nuke')
+    page.keyboard.press('v'); tick(page, 1)
+    r = page.evaluate("() => ({ on: __ph.NKCAM.on, fixed: !!__ph.cam3.fixed, view: __ph.FJ.view })")
+    check(not r['on'] and not r['fixed'] and r['view'] == 'cockpit', 'V cancels it, without also switching the jet view ' + json.dumps(r))
+    tick(page, 300)
+    # a jet diving at the ground while the camera is away pulls itself up
+    page.evaluate(BOARD)
+    r = page.evaluate(DROP, [tx - 2400, ty + 300, 'chase'])
+    check(r['on'], 'the camera cuts away for a third nuke')
+    r = page.evaluate("""([x, y]) => { const f = __ph.fighter(); __ph.fjPlace(f, x, y, 650, Math.PI, -0.55, 750);
+      let low = 1e9, pull = false;
+      for (let k = 0; k < 200; k++) { __ph.tick(1, 16.7); if (f.dead) break; low = Math.min(low, f.z - __ph.groundAt(f.x, f.y, f.z + 5)); pull = pull || !!f.apull; }
+      return { dead: f.dead, low: Math.round(low), pull, climbing: f.fv[2] > 0, err: window.__phErr || null }; }""", [tx - 14000, ty])
+    print(json.dumps(r))
+    check(r['pull'] and not r['dead'] and r['low'] > 0 and r['climbing'], 'diving at the ground while it is away, the jet pulls itself up ' + json.dumps(r))
+    tick(page, 300)
+
     r = page.evaluate("() => ({ err: window.__phErr || null })")
     check(not r['err'], 'no runtime errors ' + json.dumps(r))
     print('JS ERRORS', errors[:10])

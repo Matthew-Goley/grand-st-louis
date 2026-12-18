@@ -670,6 +670,8 @@ function buildTankMesh() {
 // headlights and tail lights are for their glow at night
 C3.tank = [STL_M1.U.deck, STL_M1.U.roof, 4, STL_M1.U.rw];
 CAR_LAMP.tank = [3.70 * STL_M1.K, 1.42 * STL_M1.K, 1.42 * STL_M1.K, -3.97 * STL_M1.K, 1.40 * STL_M1.K, 1.42 * STL_M1.K];
+// (its boost flame comes out of the turbine's exhaust grille in the rear plate, across its width: CAR_PIPES, 08b_models.js)
+CAR_PIPES.tank = [-0.6, 0, 0.6].map(z => [-3.97 * STL_M1.K, 1.36 * STL_M1.K, z * STL_M1.K, 0.12 * STL_M1.K]);
 // the tank's hull rocking on its suspension (called from carMatrix in 08d_render.js): its pitch and roll follow
 // where the road and the driving would tilt it (tp, tr) like a heavy spring that is a little under-damped, so the
 // hull nods when it brakes hard and rocks back when the gun fires (c._kp and c._kr are kicks added by tankFire)

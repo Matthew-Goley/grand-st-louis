@@ -73,6 +73,8 @@ function sfxCrash(k, x, y) {
 }
 function sfxThud(k, x, y) { if (!audio.ready) return; const v = vol3d(x, y) * k, t = audio.ctx.currentTime; tone(t, 140, 50, 0.12, 0.35 * v); noiseBurst(t, 0.08, 600, 200, 0.15 * v); }
 function sfxExplosion(x, y) { if (!audio.ready) return; const v = vol3d(x, y), t = audio.ctx.currentTime; noiseBurst(t, 1.5, 1800, 90, 0.9 * v); tone(t, 70, 28, 0.9, 0.8 * v); }
+// an exhaust backfire: a sharp crack with a low thump under it, k how big the pop (0 to 1)
+function sfxBackfire(k, x, y) { if (!audio.ready) return; const v = vol3d(x, y) * k, t = audio.ctx.currentTime; if (v < 0.01) return; noiseBurst(t, 0.06, 3200, 700, 0.32 * v, 'bandpass'); tone(t, 95, 42, 0.09, 0.4 * v); }
 function sfxDoor() { if (!audio.ready) return; const t = audio.ctx.currentTime; noiseBurst(t, 0.05, 2500, 800, 0.12, 'bandpass'); tone(t + 0.03, 180, 120, 0.06, 0.1, 'square'); }
 function sfxHorn(x, y) {
   if (!audio.ready) return;

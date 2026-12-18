@@ -187,9 +187,9 @@ class CopPed extends Ped {
       if (this.fireT <= 0) {
         this.fireT = rr(0.7, 1.4) / (1 + 0.15 * (lvl - 2));
         const inacc = 0.08 + d / 2600 + Math.hypot(PP.vx, PP.vy) / 2400, ang = Math.atan2(dy, dx) + rr(-inacc, inacc);
-        const mx = this.x + Math.cos(ang) * 10, my = this.y + Math.sin(ang) * 10;
-        shoot(mx, my, ang, PP.foot ? 6 : 3.5, 400, true, null);
-        addPart('flash', mx, my, 0, 0, 0.06, 7, '', true, 0, 0);
+        const mx = this.x + Math.cos(ang) * 10, my = this.y + Math.sin(ang) * 10, z0 = bodyZ(this) + 11; // (from their own height, at yours: 06b_combat.js)
+        shoot(mx, my, ang, PP.foot ? 6 : 3.5, 400, true, null, false, null, z0, shotAtMe(mx, my, z0));
+        PZ = z0; addPart('flash', mx, my, 0, 0, 0.06, 7, '', true, 0, 0); PZ = null;
         sfxShot(0, mx, my);
       }
     } else this.fireT = Math.max(this.fireT, 0.5);
@@ -934,9 +934,9 @@ class PoliceAI {
     this.fireT = rr(0.55, 1.05) / (1 + 0.2 * (lvl - 3));
     const lead = d / 1500, inacc = 0.05 + d / 3200 + Math.hypot(PP.vx, PP.vy) / 2600;
     const ang = Math.atan2(PP.y + PP.vy * lead - c.y, PP.x + PP.vx * lead - c.x) + rr(-inacc, inacc);
-    const mx = c.x + Math.cos(ang) * 14, my = c.y + Math.sin(ang) * 14;
-    shoot(mx, my, ang, PP.foot ? 7 : 4.5, 430, true, c);
-    addPart('flash', mx, my, 0, 0, 0.06, 8, '', true, 0, 0);
+    const mx = c.x + Math.cos(ang) * 14, my = c.y + Math.sin(ang) * 14, z0 = c.z + 12;
+    shoot(mx, my, ang, PP.foot ? 7 : 4.5, 430, true, c, false, null, z0, shotAtMe(mx, my, z0));
+    PZ = z0; addPart('flash', mx, my, 0, 0, 0.06, 8, '', true, 0, 0); PZ = null;
     sfxShot(0, mx, my);
   }
   avoid(c) {
