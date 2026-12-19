@@ -211,7 +211,7 @@ with sync_playwright() as p:
 
     # 13: giving yourself up keeps your guns; a bust takes them
     ev(CLEAR)
-    ev("() => { __ph.save.guns |= 4 | 8; __ph.save.ammo[2] = 120; __ph.save.ammo[3] = 30; __ph.save.cash = 1000; __ph.addHeat(0, 1); }")
+    ev("() => { __ph.save.guns |= 4 | 8; __ph.save.ammo[2] = 120; __ph.save.ammo[3] = 30; __ph.save.cash = 900; __ph.addHeat(0, 1); }")  # (under $1,000: that earns a badge's $100 in the middle)
     r = ev("() => ({ ok: __ph.POL.surrender === null && __ph.polSurrender(), sur: !!__ph.POL.surrender })")
     check(r['ok'] and r['sur'], '13: Y at one star: hands up %s' % r)
     ev("() => { const P = __ph.player, c = new __ph.CopPed(P.x + 20, P.y, null); __ph.game.peds.push(c); window.__cuff = c; }")
@@ -222,14 +222,14 @@ with sync_playwright() as p:
         if not ev("() => !!__ph.game.fade"): break
         tick(30)
     r = ev("() => ({ stars: __ph.POL.stars, guns: __ph.save.guns, sub: %s })" % json.dumps(sub))
-    check(r['stars'] == 0 and r['guns'] & 4 and r['guns'] & 8 and '$50' in (r['sub'] or ''), '13: cuffed: fined 5%%, guns kept %s' % r)
+    check(r['stars'] == 0 and r['guns'] & 4 and r['guns'] & 8 and '$45' in (r['sub'] or ''), '13: cuffed: fined 5%%, guns kept %s' % r)
     ev(CLEAR)
-    ev("() => { __ph.save.cash = 1000; __ph.addHeat(0, 2); __ph.doArrest(); }")
+    ev("() => { __ph.save.cash = 900; __ph.addHeat(0, 2); __ph.doArrest(); }")
     for _ in range(40):
         if not ev("() => !!__ph.game.fade"): break
         tick(30)
     r = ev("() => ({ stars: __ph.POL.stars, guns: __ph.save.guns, pistol: __ph.hasGun(1), fists: __ph.hasGun(0), ammo: __ph.save.ammo[2], cash: __ph.save.cash })")
-    check(r['stars'] == 0 and not (r['guns'] & 4) and not (r['guns'] & 8) and r['ammo'] == 0 and r['pistol'] and r['fists'] and r['cash'] == 900, '13: busted: fined 10%%, guns taken (fists and pistol stay) %s' % r)
+    check(r['stars'] == 0 and not (r['guns'] & 4) and not (r['guns'] & 8) and r['ammo'] == 0 and r['pistol'] and r['fists'] and r["cash"] == 810, '13: busted: fined 10%%, guns taken (fists and pistol stay) %s' % r)
 
     # 14: the helicopter's sniper: a 1.5 s laser before the shot; cover blocks it
     ev(CLEAR)
@@ -280,6 +280,21 @@ with sync_playwright() as p:
     # 16: Mission 1 has no jurisdiction left in it (tests/story.py plays the run through)
     html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'index.html'), encoding='utf-8').read()
     check('jurisdiction' not in html.lower() and 'VILLAGE LIMIT' not in html and 'village line' not in html, '16: no jurisdiction, village line or limit signs anywhere in the game')
+
+    # 17: patrol cars drive in the traffic, more downtown, and the nearest answers a call at once
+    ev(CLEAR)
+    ev("() => { const P = __ph.player, z = __ph.world.places.spawn; P.x = z.x; P.y = z.y; __ph.STORY.holdPolice = false; }")
+    want = ev("() => __ph.polPatrolWant(__ph.player.x, __ph.player.y)")
+    for _ in range(12): tick(60, 33)
+    r = ev("() => ({ want: __ph.polPatrolWant(__ph.player.x, __ph.player.y), patrols: __ph.game.cars.filter(c => c.cop && !c.parked && !c.dead && c.ai instanceof __ph.TrafficAI).length, county: __ph.polPatrolWant(__ph.world.places.houseSpawn.x, __ph.world.places.houseSpawn.y) })")
+    check(r['want'] >= 5 and r['patrols'] >= 3 and r['county'] < r['want'], '17: downtown has patrol cars in the traffic, more than the suburbs %s' % r)
+    r = ev("""() => { const P = __ph.player; __ph.polReport(P.x, P.y); __ph.tick(10);
+      const ans = __ph.game.cars.filter(c => c.ai instanceof __ph.PoliceAI && c.patrol);
+      return { state: __ph.POL.state, answered: ans.length, siren: ans.every(c => c.siren), d: ans.map(c => Math.round(Math.hypot(c.x - P.x, c.y - P.y))) }; }""")
+    check(r['state'] in ('reported', 'pursuit') and r['answered'] >= 1 and r['siren'], '17: a call is answered at once by a patrol car nearby %s' % r)
+    r = ev("() => { __ph.polReport(__ph.player.x, __ph.player.y); __ph.polReport(__ph.player.x, __ph.player.y); __ph.polReport(__ph.player.x, __ph.player.y); __ph.polReport(__ph.player.x, __ph.player.y); return { stars: __ph.POL.stars, meter: __ph.POL.meter }; }")
+    check(r['stars'] >= 2, '17: a spree of calls climbs to the next star %s' % r)
+    ev(CLEAR)
 
     # the new vehicles build, and units of each kind come at higher stars
     r = ev("() => ['interceptor', 'swat'].map(t => !!__ph.MESH.cars[t] && __ph.CAR_TYPES[t].cop)")

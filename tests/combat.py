@@ -106,11 +106,15 @@ with sync_playwright() as p:
     print('ped shot', r)
     check(r['downs'] >= 1, 'a pedestrian was knocked down by the shot')
     check(r['crime'] == 'Assault', 'callout reads Assault (%s)' % r['crime'])
-    check(r['heat'] < 1, 'shooting someone with no officer about adds no star at once (heat %.2f)' % r['heat'])
+    # (no officer saw it: they are not after you; a passer-by may still have phoned it in, which is only a report)
+    pol = ev("() => __ph.POL.state")
+    check(r['heat'] < 1.2 and pol != 'pursuit', 'shooting someone with no officer about brings no pursuit at once (heat %.2f, %s)' % (r['heat'], pol))
     gain = ev("() => __ph.save.cash") - cash0
     check(gain == 20, 'knocking someone down pays $20 (got %d)' % gain)
     page.screenshot(path=OUT + '40_foot_shot.png')
     # step the game by hand (8 s of game time), so a slow test machine cannot run out the clock
+    # (the police held off meanwhile: a patrol answering a passer-by's call would arrest you in the middle of this)
+    ev("() => { __ph.clearPolice(); __ph.STORY.holdPolice = true; }")
     for _ in range(48): ev("() => __ph.tick(10)")
     check(ev("() => __tgt.state === 'down'"), 'the pedestrian stays down for good')
     # (going far away puts them away; coming back lays them down again where they fell, and traffic drives over them)
@@ -119,6 +123,7 @@ with sync_playwright() as p:
       P.x = x0; P.y = y0; for (let k = 0; k < 12; k++) __ph.tick(10); const back = G.peds.includes(__tgt) && __tgt.state === 'down';
       return { away, back, moved: Math.round(Math.hypot(__tgt.x - b[0], __tgt.y - b[1])), hit: __ph.carHitsBody ? 1 : 0 }; }""")
     check(r['away'] and r['back'] and r['moved'] < 2, 'away from them they are put away, and back again they lie where they fell (%s)' % r)
+    ev("() => { __ph.clearPolice(); __ph.STORY.holdPolice = false; }")
 
     # ---- the SMG (the crates are gone: given straight away) ----
     ev("() => { __ph.clearPolice(); __ph.game.fade = null; __ph.save.guns |= 4; __ph.save.ammo[2] = 180; __ph.player.weapon = 2; __ph.persist(); }")

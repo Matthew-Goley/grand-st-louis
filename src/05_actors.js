@@ -865,7 +865,7 @@ class TrafficAI {
   }
 }
 // a new traffic car on a random road in a ring around (fx, fy), out of sight unless anywhere is set
-function spawnTraffic(fx, fy, anywhere) {
+function spawnTraffic(fx, fy, anywhere, type) {
   const W = world, R = viewR(), dMin = anywhere ? 0 : Math.max(650, R * 0.5), dMax = anywhere ? 1500 : R + 600;
   for (let tries = 0; tries < (anywhere ? 40 : 18); tries++) {
     const a = rr(0, TAU), r = rr(dMin, dMax), px = fx + Math.cos(a) * r, py = fy + Math.sin(a) * r;
@@ -884,7 +884,7 @@ function spawnTraffic(fx, fy, anywhere) {
     const x = _lp[0], y = _lp[1], dd = Math.hypot(x - fx, y - fy);
     if (dd < dMin || dd > dMax || (!anywhere && onScreen(x, y, 80)) || ruinDead(x, y)) continue; // (nothing drives in a nuke's dead zone)
     if (game.cars.some(c => Math.abs(c.x - x) < 70 && Math.abs(c.y - y) < 70)) continue;
-    const c = new Car(pick(TRAFFIC_MIX), x, y, Math.atan2(_lp[3], _lp[2]));
+    const c = new Car(type || pick(TRAFFIC_MIX), x, y, Math.atan2(_lp[3], _lp[2]));
     c.ai = new TrafficAI(c, e, fwd, lane, s);
     const sp = e.speed * c.ai.cruise * 0.8; c.vx = _lp[2] * sp; c.vy = _lp[3] * sp;
     game.cars.push(c);

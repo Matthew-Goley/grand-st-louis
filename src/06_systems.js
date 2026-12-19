@@ -254,6 +254,7 @@ function manageWorld(dt) {
       if (net) traffic = SYNC.countNear(fx, fy, viewR() + 700, game.cars.filter(c => c.ai instanceof TrafficAI), SYNC.carArr.filter(c => c.net.f & CF.tr));
       else for (const c of game.cars) if (c.ai instanceof TrafficAI) traffic++;
       for (let n = 0; n < 2 && traffic < game.trafficTarget; n++) if (spawnTraffic(fx, fy)) traffic++;
+      polPatrol(fx, fy, net); // (police cars on patrol in the traffic, more where it is busier: 06p_police.js)
       const peds = net ? SYNC.countNear(fx, fy, pedR() + 650, game.peds.filter(p => p.state !== 'down'), SYNC.pedArr.filter(p => p.state !== 'down')) : livingPeds();
       for (let n = 0, m = peds; n < 3 && m < game.pedTarget; n++) if (spawnPed(fx, fy, false)) m++;
     };

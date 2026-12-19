@@ -81,7 +81,9 @@ function polAlley() {
 }
 // every unit: cop cars (driven, in traffic or parked), officers on foot and at the stations, the helicopters
 function polUnits(f) {
-  for (const c of game.cars) if (c.cop && !c.dead && !c.player) f(c);
+  // (while a mission holds the police, Pruett's chase, patrol cars in the traffic are not on the case: only his counts)
+  const held = STORY.holdPolice;
+  for (const c of game.cars) if (c.cop && !c.dead && !c.player && !(held && c.ai instanceof TrafficAI)) f(c);
   for (const p of game.peds) if (p.cop && p.state !== 'down') f(p);
   for (const h of HELIS) if (h.on && !h.leave) f(h);
 }
@@ -195,10 +197,14 @@ function polReport(x, y) {
     S.stars = 1; S.meter = 0; S.state = 'reported'; S.report = { x, y, t: game.time };
     game.starPop = 1; sfxWhoop(); toastOnce('A witness called the police', 6);
     polRadio('dispatch', { x, y });
-  } else if (S.state === 'search') {
-    S.searchC.x = x; S.searchC.y = y; S.escapeT = 0;
-    polRadio('witness', { x, y });
-  } else if (S.state === 'reported') S.report = { x, y, t: game.time };
+  } else {
+    // already wanted: another call adds to the meter, so a spree climbs toward the next star
+    const before = S.stars;
+    S.meter += POLICE.reportEsc;
+    if (S.meter >= 1 && S.stars < 5) { S.stars++; S.meter = 0; polStarsUp(before); }
+    if (S.state === 'search') { S.searchC.x = x; S.searchC.y = y; S.escapeT = 0; polRadio('witness', { x, y }); }
+    else if (S.state === 'reported') S.report = { x, y, t: game.time };
+  }
   polWrite();
 }
 
@@ -267,6 +273,42 @@ function polPickType(lvl) {
   if (r < D.riot[lvl] + D.swat[lvl] + D.interceptor[lvl]) return 'interceptor';
   return 'police';
 }
+// ---- patrols: police cars in the ordinary traffic (from manageWorld's spawning, the host's game online) ----
+function polPatrolAt(x, y) {
+  const Q = POLICE.patrol, ar = world.areaAt && world.planLandAt && world.planLandAt(x, y) ? world.areaAt(x, y) : null;
+  if (ar && Q.area[ar] != null) return Q.area[ar];
+  const st = world.styleAt ? world.styleAt(x, y) : null;
+  return st && Q.by[st] != null ? Q.by[st] : null;
+}
+// how many patrol cars round (x, y): by what is built there, or (in a park, a stadium's zone) the busiest spot round it
+function polPatrolWant(x, y) {
+  const Q = POLICE.patrol, here = polPatrolAt(x, y);
+  if (here != null) return here;
+  let best = null;
+  for (let k = 0; k < 8; k++) { const v = polPatrolAt(x + Math.cos(k * TAU / 8) * Q.look, y + Math.sin(k * TAU / 8) * Q.look); if (v != null && (best == null || v > best)) best = v; }
+  return best != null ? best : Q.other;
+}
+function polPatrol(fx, fy, net) {
+  if (STORY.holdPolice || ruinDead(fx, fy)) return;
+  const R = viewR() + POLICE.patrol.reach, near = c => c.cop && !c.dead && !c.parked && Math.abs(c.x - fx) < R && Math.abs(c.y - fy) < R;
+  let n = 0;
+  for (const c of game.cars) if (near(c) && (c.ai instanceof TrafficAI || c.ai instanceof PoliceAI)) n++;
+  if (net) for (const c of SYNC.carArr) if (near(c)) n++;
+  if (n < polPatrolWant(fx, fy)) { const c = spawnTraffic(fx, fy, false, 'police'); if (c) c.patrol = true; }
+}
+// the nearest patrol car near where the police are making for takes the call (its siren on, chasing from here)
+function polRespond() {
+  const tg = polTarget(), Q = POLICE.patrol;
+  let best = null, bd = Q.respondR;
+  for (const c of game.cars) {
+    if (!c.cop || c.dead || c.parked || c.player || !(c.ai instanceof TrafficAI)) continue;
+    const d = Math.hypot(c.x - tg.x, c.y - tg.y);
+    if (d < bd) { bd = d; best = c; }
+  }
+  if (!best) return false;
+  best.ai = new PoliceAI(best); best.siren = true;
+  return true;
+}
 function managePolice(dt) {
   polCull(dt);
   polYield(dt);
@@ -286,12 +328,14 @@ function managePolice(dt) {
   if (chasing === 0) {
     if (D.eta < 0) D.eta = P.first[lvl] * rr(P.firstVar[0], P.firstVar[1]);
     D.eta -= dt;
-    if (D.eta <= 0 && D.backupT <= 0 && spawnPolice(polPickType(lvl))) { D.eta = 0; D.freshT = P.freshFirst; D.nextT = P.every[lvl]; D.sent++; polRadio('enroute'); }
+    // a patrol car nearby answers at once; otherwise one is sent once the delay is up
+    if (D.backupT <= 0 && polRespond()) { D.eta = 0; D.freshT = P.freshFirst; D.nextT = P.every[lvl]; D.sent++; polRadio('enroute'); }
+    else if (D.eta <= 0 && D.backupT <= 0 && spawnPolice(polPickType(lvl))) { D.eta = 0; D.freshT = P.freshFirst; D.nextT = P.every[lvl]; D.sent++; polRadio('enroute'); }
   } else {
     D.eta = 0;
     D.nextT -= dt;
     if (D.nextT <= 0 && chasing < P.cap[lvl] && D.backupT <= 0) {
-      if (spawnPolice(polPickType(lvl))) { D.freshT = P.freshNext; D.nextT = P.every[lvl] / (1 + P.chaseK * chasing); D.sent++; }
+      if (polRespond() || spawnPolice(polPickType(lvl))) { D.freshT = P.freshNext; D.nextT = P.every[lvl] / (1 + P.chaseK * chasing); D.sent++; }
       else D.nextT = P.retry;
     }
   }

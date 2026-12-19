@@ -5287,7 +5287,7 @@ function physicsStep(dt) {
 // Distances are in map units (about 10 to a metre), times in seconds, speeds in units a second.
 const POLICE = {
   // ---- the wanted states (06p_police.js, policeFrame) ----
-  reportExpire: 45,                       // a call nobody follows up (REPORTED) is closed after this long
+  reportExpire: 60,                       // a call nobody follows up (REPORTED) is closed after this long
   scent: 2.0,                             // out of sight this long, they still know where you are; then SEARCH
   searchR: [0, 450, 600, 750, 950, 1150], // the search circle's radius
   escapeTime: [0, 8, 12, 18, 25, 32],     // out of the circle (or hidden) this long and they give up
@@ -5315,7 +5315,20 @@ const POLICE = {
   callout: 2.6, calloutHold: 1.6,                         // the crime's name under the stars: how long, and how long before a lesser one replaces it
 
   // ---- witnesses phoning it in (05c_people.js, pedWitness) ----
-  witness: { range: 380, minD: 70, brave: 0.3, cooldown: 20, skip: 0.35, callT: 5.5 },
+  witness: { range: 450, minD: 70, brave: 0.3, cooldown: 8, skip: 0.15, callT: 2.5 },
+  // another call while they already want you (a spree): this much more on the meter, so it climbs toward the next star
+  reportEsc: 0.25,
+
+  // ---- patrols: police cars driving in ordinary traffic, by what is built round you (06p_police.js, polPatrol) ----
+  // (they see crimes like any unit, and the nearest answers a call at once, before any car is sent from further off)
+  patrol: {
+    // across the river by the buildings' area (world.areaAt), in St. Charles by its street style (world.styleAt)
+    area: { downtown: 6, clayton: 4, midtown: 4, southcity: 3, northcity: 3, hill: 2, innerring: 2, strip: 2, metroeast: 2, industrial: 2 },
+    by: { downtown: 5, midrise: 4, commercial: 3, oldtown: 3, campus: 2, town: 2, industrial: 2, suburb: 1, park: 1 }, other: 1,
+    look: 500,         // where the spot itself is built up by nothing (a park, a stadium), the busiest spot this far round counts
+    reach: 700,        // counted within viewR() + this
+    respondR: 3000,    // a patrol car this near where they are making for answers the call
+  },
 
   // ---- seeing you (unitSees) ----
   see: {
@@ -5337,8 +5350,8 @@ const POLICE = {
 
   // ---- dispatch (managePolice) ----
   dispatch: {
-    first: [0, 18, 13, 10, 7, 5], firstVar: [0.85, 1.15],  // the first unit's delay
-    every: [0, 26, 15, 9, 5.5, 3.6], chaseK: 0.45,         // backup: every / (1 + chaseK x units chasing)
+    first: [0, 8, 7, 6, 5, 4], firstVar: [0.85, 1.15],  // the first unit's delay
+    every: [0, 16, 11, 8, 5, 3.6], chaseK: 0.45,         // backup: every / (1 + chaseK x units chasing)
     cap: [0, 2, 4, 8, 13, 18],                             // most units chasing at once
     foot: [0, 1, 2, 3, 3, 4],                              // officers on foot walking in
     footEvery: 7, footR: [380, 620], footNear: 520,        // a walk-in: how often, how far from the target, nearest on screen
@@ -6265,7 +6278,7 @@ class TrafficAI {
   }
 }
 // a new traffic car on a random road in a ring around (fx, fy), out of sight unless anywhere is set
-function spawnTraffic(fx, fy, anywhere) {
+function spawnTraffic(fx, fy, anywhere, type) {
   const W = world, R = viewR(), dMin = anywhere ? 0 : Math.max(650, R * 0.5), dMax = anywhere ? 1500 : R + 600;
   for (let tries = 0; tries < (anywhere ? 40 : 18); tries++) {
     const a = rr(0, TAU), r = rr(dMin, dMax), px = fx + Math.cos(a) * r, py = fy + Math.sin(a) * r;
@@ -6284,7 +6297,7 @@ function spawnTraffic(fx, fy, anywhere) {
     const x = _lp[0], y = _lp[1], dd = Math.hypot(x - fx, y - fy);
     if (dd < dMin || dd > dMax || (!anywhere && onScreen(x, y, 80)) || ruinDead(x, y)) continue; // (nothing drives in a nuke's dead zone)
     if (game.cars.some(c => Math.abs(c.x - x) < 70 && Math.abs(c.y - y) < 70)) continue;
-    const c = new Car(pick(TRAFFIC_MIX), x, y, Math.atan2(_lp[3], _lp[2]));
+    const c = new Car(type || pick(TRAFFIC_MIX), x, y, Math.atan2(_lp[3], _lp[2]));
     c.ai = new TrafficAI(c, e, fwd, lane, s);
     const sp = e.speed * c.ai.cruise * 0.8; c.vx = _lp[2] * sp; c.vy = _lp[3] * sp;
     game.cars.push(c);
@@ -7001,7 +7014,7 @@ function pedWitness(key, at) {
   if (PEO.caller && game.peds.includes(PEO.caller) && PEO.caller.rx && PEO.caller.rx.k === 'call') return;
   let best = null, bd = Wt.range;
   for (const p of game.peds) {
-    if (p.cop || p.rx || p.state === 'down' || p.state === 'idle' || p.state === 'flee') continue;
+    if (p.cop || p.rx || p.state === 'down' || p.state === 'idle') continue; // (running away, they still phone it in)
     const d = Math.hypot(p.x - PP.x, p.y - PP.y);
     if (d > Wt.minD && d < bd && pedMind(p).brave > Wt.brave) { bd = d; best = p; }
   }
@@ -7436,6 +7449,7 @@ function manageWorld(dt) {
       if (net) traffic = SYNC.countNear(fx, fy, viewR() + 700, game.cars.filter(c => c.ai instanceof TrafficAI), SYNC.carArr.filter(c => c.net.f & CF.tr));
       else for (const c of game.cars) if (c.ai instanceof TrafficAI) traffic++;
       for (let n = 0; n < 2 && traffic < game.trafficTarget; n++) if (spawnTraffic(fx, fy)) traffic++;
+      polPatrol(fx, fy, net); // (police cars on patrol in the traffic, more where it is busier: 06p_police.js)
       const peds = net ? SYNC.countNear(fx, fy, pedR() + 650, game.peds.filter(p => p.state !== 'down'), SYNC.pedArr.filter(p => p.state !== 'down')) : livingPeds();
       for (let n = 0, m = peds; n < 3 && m < game.pedTarget; n++) if (spawnPed(fx, fy, false)) m++;
     };
@@ -10309,7 +10323,9 @@ function polAlley() {
 }
 // every unit: cop cars (driven, in traffic or parked), officers on foot and at the stations, the helicopters
 function polUnits(f) {
-  for (const c of game.cars) if (c.cop && !c.dead && !c.player) f(c);
+  // (while a mission holds the police, Pruett's chase, patrol cars in the traffic are not on the case: only his counts)
+  const held = STORY.holdPolice;
+  for (const c of game.cars) if (c.cop && !c.dead && !c.player && !(held && c.ai instanceof TrafficAI)) f(c);
   for (const p of game.peds) if (p.cop && p.state !== 'down') f(p);
   for (const h of HELIS) if (h.on && !h.leave) f(h);
 }
@@ -10423,10 +10439,14 @@ function polReport(x, y) {
     S.stars = 1; S.meter = 0; S.state = 'reported'; S.report = { x, y, t: game.time };
     game.starPop = 1; sfxWhoop(); toastOnce('A witness called the police', 6);
     polRadio('dispatch', { x, y });
-  } else if (S.state === 'search') {
-    S.searchC.x = x; S.searchC.y = y; S.escapeT = 0;
-    polRadio('witness', { x, y });
-  } else if (S.state === 'reported') S.report = { x, y, t: game.time };
+  } else {
+    // already wanted: another call adds to the meter, so a spree climbs toward the next star
+    const before = S.stars;
+    S.meter += POLICE.reportEsc;
+    if (S.meter >= 1 && S.stars < 5) { S.stars++; S.meter = 0; polStarsUp(before); }
+    if (S.state === 'search') { S.searchC.x = x; S.searchC.y = y; S.escapeT = 0; polRadio('witness', { x, y }); }
+    else if (S.state === 'reported') S.report = { x, y, t: game.time };
+  }
   polWrite();
 }
 
@@ -10495,6 +10515,42 @@ function polPickType(lvl) {
   if (r < D.riot[lvl] + D.swat[lvl] + D.interceptor[lvl]) return 'interceptor';
   return 'police';
 }
+// ---- patrols: police cars in the ordinary traffic (from manageWorld's spawning, the host's game online) ----
+function polPatrolAt(x, y) {
+  const Q = POLICE.patrol, ar = world.areaAt && world.planLandAt && world.planLandAt(x, y) ? world.areaAt(x, y) : null;
+  if (ar && Q.area[ar] != null) return Q.area[ar];
+  const st = world.styleAt ? world.styleAt(x, y) : null;
+  return st && Q.by[st] != null ? Q.by[st] : null;
+}
+// how many patrol cars round (x, y): by what is built there, or (in a park, a stadium's zone) the busiest spot round it
+function polPatrolWant(x, y) {
+  const Q = POLICE.patrol, here = polPatrolAt(x, y);
+  if (here != null) return here;
+  let best = null;
+  for (let k = 0; k < 8; k++) { const v = polPatrolAt(x + Math.cos(k * TAU / 8) * Q.look, y + Math.sin(k * TAU / 8) * Q.look); if (v != null && (best == null || v > best)) best = v; }
+  return best != null ? best : Q.other;
+}
+function polPatrol(fx, fy, net) {
+  if (STORY.holdPolice || ruinDead(fx, fy)) return;
+  const R = viewR() + POLICE.patrol.reach, near = c => c.cop && !c.dead && !c.parked && Math.abs(c.x - fx) < R && Math.abs(c.y - fy) < R;
+  let n = 0;
+  for (const c of game.cars) if (near(c) && (c.ai instanceof TrafficAI || c.ai instanceof PoliceAI)) n++;
+  if (net) for (const c of SYNC.carArr) if (near(c)) n++;
+  if (n < polPatrolWant(fx, fy)) { const c = spawnTraffic(fx, fy, false, 'police'); if (c) c.patrol = true; }
+}
+// the nearest patrol car near where the police are making for takes the call (its siren on, chasing from here)
+function polRespond() {
+  const tg = polTarget(), Q = POLICE.patrol;
+  let best = null, bd = Q.respondR;
+  for (const c of game.cars) {
+    if (!c.cop || c.dead || c.parked || c.player || !(c.ai instanceof TrafficAI)) continue;
+    const d = Math.hypot(c.x - tg.x, c.y - tg.y);
+    if (d < bd) { bd = d; best = c; }
+  }
+  if (!best) return false;
+  best.ai = new PoliceAI(best); best.siren = true;
+  return true;
+}
 function managePolice(dt) {
   polCull(dt);
   polYield(dt);
@@ -10514,12 +10570,14 @@ function managePolice(dt) {
   if (chasing === 0) {
     if (D.eta < 0) D.eta = P.first[lvl] * rr(P.firstVar[0], P.firstVar[1]);
     D.eta -= dt;
-    if (D.eta <= 0 && D.backupT <= 0 && spawnPolice(polPickType(lvl))) { D.eta = 0; D.freshT = P.freshFirst; D.nextT = P.every[lvl]; D.sent++; polRadio('enroute'); }
+    // a patrol car nearby answers at once; otherwise one is sent once the delay is up
+    if (D.backupT <= 0 && polRespond()) { D.eta = 0; D.freshT = P.freshFirst; D.nextT = P.every[lvl]; D.sent++; polRadio('enroute'); }
+    else if (D.eta <= 0 && D.backupT <= 0 && spawnPolice(polPickType(lvl))) { D.eta = 0; D.freshT = P.freshFirst; D.nextT = P.every[lvl]; D.sent++; polRadio('enroute'); }
   } else {
     D.eta = 0;
     D.nextT -= dt;
     if (D.nextT <= 0 && chasing < P.cap[lvl] && D.backupT <= 0) {
-      if (spawnPolice(polPickType(lvl))) { D.freshT = P.freshNext; D.nextT = P.every[lvl] / (1 + P.chaseK * chasing); D.sent++; }
+      if (polRespond() || spawnPolice(polPickType(lvl))) { D.freshT = P.freshNext; D.nextT = P.every[lvl] / (1 + P.chaseK * chasing); D.sent++; }
       else D.nextT = P.retry;
     }
   }
@@ -57320,7 +57378,7 @@ garBtn.addEventListener('mousedown', e => e.preventDefault());
 garBtn.addEventListener('click', () => openGarage());
 $('navbtn').addEventListener('mousedown', e => e.preventDefault());
 $('navbtn').addEventListener('click', () => NAV.end());
-window.__ph = { POL, POLICE, ceilingAt, WITNESSED, polEscape, unitSees, polScan, policeFrame, polReport, polRespray, polSurrender, polAddSpike, polSpikes, polFlatten, polPitApply, polPitFrame, polRoute, polEnterCar, polNoise, polArmed, polCoverAt, polTarget, polBox, polYield, managePolice, HELIS, heli2, SwatCop, RADIO, polRadio, isHeli, audio, ENGINE_WORKLET, ENGINE_PROFILES, ENGINE_VOL, engineProfile, CAR_PIPES, NKCAM, garageFee, shotAtMe, SHOT, NET, SYNC, FB, carsAll, pedsAll, persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, C4, c4Throw, c4Detonate, c4Clear, weaponText, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, CAM_MODES, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
+window.__ph = { POL, POLICE, polPatrol, polPatrolWant, polRespond, ceilingAt, WITNESSED, polEscape, unitSees, polScan, policeFrame, polReport, polRespray, polSurrender, polAddSpike, polSpikes, polFlatten, polPitApply, polPitFrame, polRoute, polEnterCar, polNoise, polArmed, polCoverAt, polTarget, polBox, polYield, managePolice, HELIS, heli2, SwatCop, RADIO, polRadio, isHeli, audio, ENGINE_WORKLET, ENGINE_PROFILES, ENGINE_VOL, engineProfile, CAR_PIPES, NKCAM, garageFee, shotAtMe, SHOT, NET, SYNC, FB, carsAll, pedsAll, persist, STORY, M1, loadSlot, CAR_DEF, buildCarMesh, TYPE_COLORS, carFingerprint: t => { const m = buildCarMesh(t, true); let a = 0, b = 0; for (let i = 0; i < m.n * 11; i++) { const v = m.f[i]; if (isFinite(v)) { a += v * ((i % 97) + 1); b += Math.abs(v); } } return [m.n, m.ni, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; }, RIVER, bedAt, waterDepth, RUIN, NKR, ruinGround, ruinDead, ruinCut, BADGES, openBadges, closeBadges, roofAt, climbProbe, MOUSE, INT, APT, DEALER, OWN, DOORS, NEON3, CAR_SHOP, SHOP_ORDER, SHOP_PAINTS, EXO, makeGarageCar, bldSurf, SMAT, texLevel, openness, openStats, SC, crashCam, wastedK, CHUTE, chuteCan, NAV, spawnPedNear: () => spawnPed(PP.x, PP.y, true), PEO, pedMind, pedThreat, startReact, pedDive, animate, PEDL, CLIP, playerPointing, RIG, fkLowest, FILL, CIVIC, BusAI, FP, BUS_LIVERIES, stationSpawn, game, player, world, save, cam, view, keys, ctl, heli, flow, PP, parts, toggleVehicle, startGame, addHeat, explode, knockOut, doArrest, openShop, closeShop, buyItem, pauseGame, resumeGame, spawnPolice, heatLevel, CAR_TYPES, crime, WEAPONS, lock, cycleTarget, lockPos, tracers, spawnRoadblock, shoot, cycleWeapon, selectWeapon, hurtPlayer, viewR, hudLayout, lineOfSight, MAPV, openMap, mapAct, mapRect, mapScale, tileAt, Car, PoliceAI, copSeesPlayer, clearPolice, nodePos, lanePoint, edgeSample, nearestEdge, groundAt, lightState, districtAt, spawnTraffic, goHome, footCops, CopPed, TrafficAI, Ped, openGarage, closeGarage, takeOut, storeCar, parkHomeCar, enterPlane, exitPlane, crashPlane, PL, openGuns, closeGuns, spawnTank, tankFits, tankFire, STL_M1, toggleGoldenGun, cheat, SETTINGS, openMenu, closeMenu, applySettings, buyGun, gunItems, grenades, blast, hasGun, ammoOf, C4, c4Throw, c4Detonate, c4Clear, weaponText, tick: (n, ms) => { for (let k = 0; k < n; k++) runFrame((lastT || performance.now()) + (ms || 16.7)); }, cam3, setCamMode, CAM_MODES, GQ, w2s, onScreen, computeView, GT, W3, MESH, R3, LT, GEO, underRoof, hwRoofAt, offsetPoly, STL, lmTop: b => b && (b.top3 || b.H), STL_DEF, C3, CAR_LAMP, BLD, BLD_AREA, BLDR, bldShowroom, CYCLE, LT, fxBoom, fxImpact, FXP, teleport, TELEPORTS,
   // the fighter jet (06d_fighter.js, 09b_fighter_hud.js)
   FJ, FJ_W, FJ_SPEC, fjIn, fjPlace, fjPredict, fjGunSolution, fjSelect, fjToggleView, fjAxes, fjSweep, fjRoundAt, fjEyeB, fjRunway, fjZone, fjRearm, fjHome, fjLaunchZone, fjCockpit, Plane, PLT,
   fighter: () => (game.planes || []).find(p => p.type === 'fighter'),

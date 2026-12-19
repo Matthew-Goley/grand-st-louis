@@ -245,7 +245,7 @@ function pedWitness(key, at) {
   if (PEO.caller && game.peds.includes(PEO.caller) && PEO.caller.rx && PEO.caller.rx.k === 'call') return;
   let best = null, bd = Wt.range;
   for (const p of game.peds) {
-    if (p.cop || p.rx || p.state === 'down' || p.state === 'idle' || p.state === 'flee') continue;
+    if (p.cop || p.rx || p.state === 'down' || p.state === 'idle') continue; // (running away, they still phone it in)
     const d = Math.hypot(p.x - PP.x, p.y - PP.y);
     if (d > Wt.minD && d < bd && pedMind(p).brave > Wt.brave) { bd = d; best = p; }
   }

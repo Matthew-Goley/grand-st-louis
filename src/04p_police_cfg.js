@@ -5,7 +5,7 @@
 // Distances are in map units (about 10 to a metre), times in seconds, speeds in units a second.
 const POLICE = {
   // ---- the wanted states (06p_police.js, policeFrame) ----
-  reportExpire: 45,                       // a call nobody follows up (REPORTED) is closed after this long
+  reportExpire: 60,                       // a call nobody follows up (REPORTED) is closed after this long
   scent: 2.0,                             // out of sight this long, they still know where you are; then SEARCH
   searchR: [0, 450, 600, 750, 950, 1150], // the search circle's radius
   escapeTime: [0, 8, 12, 18, 25, 32],     // out of the circle (or hidden) this long and they give up
@@ -33,7 +33,20 @@ const POLICE = {
   callout: 2.6, calloutHold: 1.6,                         // the crime's name under the stars: how long, and how long before a lesser one replaces it
 
   // ---- witnesses phoning it in (05c_people.js, pedWitness) ----
-  witness: { range: 380, minD: 70, brave: 0.3, cooldown: 20, skip: 0.35, callT: 5.5 },
+  witness: { range: 450, minD: 70, brave: 0.3, cooldown: 8, skip: 0.15, callT: 2.5 },
+  // another call while they already want you (a spree): this much more on the meter, so it climbs toward the next star
+  reportEsc: 0.25,
+
+  // ---- patrols: police cars driving in ordinary traffic, by what is built round you (06p_police.js, polPatrol) ----
+  // (they see crimes like any unit, and the nearest answers a call at once, before any car is sent from further off)
+  patrol: {
+    // across the river by the buildings' area (world.areaAt), in St. Charles by its street style (world.styleAt)
+    area: { downtown: 6, clayton: 4, midtown: 4, southcity: 3, northcity: 3, hill: 2, innerring: 2, strip: 2, metroeast: 2, industrial: 2 },
+    by: { downtown: 5, midrise: 4, commercial: 3, oldtown: 3, campus: 2, town: 2, industrial: 2, suburb: 1, park: 1 }, other: 1,
+    look: 500,         // where the spot itself is built up by nothing (a park, a stadium), the busiest spot this far round counts
+    reach: 700,        // counted within viewR() + this
+    respondR: 3000,    // a patrol car this near where they are making for answers the call
+  },
 
   // ---- seeing you (unitSees) ----
   see: {
@@ -55,8 +68,8 @@ const POLICE = {
 
   // ---- dispatch (managePolice) ----
   dispatch: {
-    first: [0, 18, 13, 10, 7, 5], firstVar: [0.85, 1.15],  // the first unit's delay
-    every: [0, 26, 15, 9, 5.5, 3.6], chaseK: 0.45,         // backup: every / (1 + chaseK x units chasing)
+    first: [0, 8, 7, 6, 5, 4], firstVar: [0.85, 1.15],  // the first unit's delay
+    every: [0, 16, 11, 8, 5, 3.6], chaseK: 0.45,         // backup: every / (1 + chaseK x units chasing)
     cap: [0, 2, 4, 8, 13, 18],                             // most units chasing at once
     foot: [0, 1, 2, 3, 3, 4],                              // officers on foot walking in
     footEvery: 7, footR: [380, 620], footNear: 520,        // a walk-in: how often, how far from the target, nearest on screen
